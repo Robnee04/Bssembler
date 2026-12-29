@@ -90,6 +90,11 @@ export class Codegen {
   }
 }
 
+const U16_ARG_INSTRUCTIONS = {
+  'FPS16': [0],
+  'RAMH16': [0],
+};
+
 export class Bssemblygen {
   constructor() {
     this.indent = 0;
@@ -244,9 +249,19 @@ export class Bssemblygen {
       //TODO: fix width height
        args = node.args.slice(0, 2);
     }
-    args.map((arg) => {
-      if(arg.type == 'NumericLiteral') pointers.push(this.generate(arg));
-      else if(arg.type == 'Identifier') pointers.push(this.generate(arg));
+    const u16ArgPositions = U16_ARG_INSTRUCTIONS[node.name.toUpperCase()] || [];
+    args.map((arg, index) => {
+      if(arg.type == 'NumericLiteral') {
+        if(u16ArgPositions.includes(index)) pointers.push(this.parseParam(arg.value, 'u16'));
+        else pointers.push(this.generate(arg));
+      }
+      else if(arg.type == 'Identifier') {
+        const knownType = this.varTypes[arg.value];
+        if(u16ArgPositions.includes(index) && knownType && knownType != 'u16') {
+          throw new Error(`Expected a u16 variable for argument ${index + 1} of ${node.name} at line ${arg.line}`);
+        }
+        pointers.push(this.generate(arg));
+      }
       else if(arg.type == 'Location') pointers.push(this.generate(arg));
       else {
         const [pre, pointer] = this.getPointer(arg);

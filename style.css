@@ -249,6 +249,11 @@ button  {
   cursor: pointer;
 }
 
+#emulate-overclock.active {
+  background-color: #2e7d32;
+  color: #fff;
+}
+
 /*  editor. */
 
 .term {

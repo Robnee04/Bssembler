@@ -760,6 +760,9 @@ const ARGs = {
   'COS16': 2,
   'TIME16': 1,
   'FRAME16': 1,
+  'OCLK': 1,
+  'FPS16': 1,
+  'RAMH16': 1,
 }
 
 const CMDs = Object.keys(ARGs);

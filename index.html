@@ -143,6 +143,9 @@ GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;
 DLT - delta time &lt;target&gt;
 TIME16 - millisecond timer &lt;target16&gt; (wraps at 65536)
 FRAME16 - rendered-frame counter &lt;target16&gt; (wraps at 65536)
+OCLK - set overclock &lt;flag&gt; (0 off, nonzero on)
+FPS16 - set target FPS &lt;rate16&gt; (0 = rAF, 1-360)
+RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)
 MPOS - mouse position &lt;x-target&gt; &lt;y-target&gt;
 MBTN - is mouse btn down &lt;mouse-btn&gt; &lt;target&gt;
 PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;
@@ -160,7 +163,9 @@ OR16 - bitwise OR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
 XOR16 - bitwise XOR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
 NOT16 - bitwise NOT &lt;source16&gt; &lt;target16&gt;
 TIME16 - read millisecond timer &lt;target16&gt; (wraps at 65536)
-FRAME16 - read frame counter &lt;target16&gt; (wraps at 65536)</pre>
+FRAME16 - read frame counter &lt;target16&gt; (wraps at 65536)
+FPS16 - set target FPS &lt;rate16&gt; (0 = rAF, 1-360)
+RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
           </details>
           <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
           <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->
@@ -188,7 +193,7 @@ FRAME16 - read frame counter &lt;target16&gt; (wraps at 65536)</pre>
           <textarea id="copy-rom-text" style="display:none"></textarea><br/>
           Cursor: <span id="cursor-pos">0</span>
           Command: <span id="command">0</span><br/>
-          RAM Height: <input id="memory-height" type="number" value="128"/>
+          RAM Height: <input id="memory-height" type="number" value="128" min="1" max="2048" step="1" title="Rows of 256 bits (32 bytes); 128 rows = 4 KB, 2048 rows = 64 KB"/>
           <h1>ROM <span class="closer">></span></h1>
           <div class="scroll" style="height:400px;">
             <div class="code-container" id="hdd-container">

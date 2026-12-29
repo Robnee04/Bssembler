@@ -21,6 +21,18 @@ let width = 256;
 let height = 128;
 let ramHeight = 8;
 let bits = 8;
+const MAX_RAM_HEIGHT = 2048; // 2048 rows * 32 bytes = 65536 bytes (64 KB)
+const MAX_TARGET_FPS = 360;
+let userMemoryHeight = 128;
+let userTargetFps = 0;
+let targetFps = 0;
+let userOverclocked = false;
+let renderTimeout = 0;
+let renderRaf = 0;
+let memoryDirty = true;
+let lastMemoryDraw = 0;
+let memoryBaseCv = document.createElement("canvas");
+let memoryBaseCtx = memoryBaseCv.getContext("2d");
 
 let emulatorTime = performance.now();
 // Hardware timer block: a free-running millisecond counter and a rendered
@@ -44,7 +56,30 @@ document.getElementById("screen-color").value = screenColor;
 let logElt = document.getElementById("log");
 let fpsElt = document.getElementById("screen-fps");
 let targetElt = document.getElementById("target-fps");
-targetElt.value = localStorage.getItem("targetFps") || 0;
+let overclockBtn = document.getElementById("emulate-overclock");
+let memoryHeightElt = document.getElementById("memory-height");
+
+function normalizeTargetFps(value) {
+  let rate = parseInt(value, 10);
+  if(!Number.isFinite(rate) || rate < 0) rate = 0;
+  if(rate > MAX_TARGET_FPS) rate = MAX_TARGET_FPS;
+  return rate;
+}
+
+function normalizeRamHeight(value) {
+  let rows = parseInt(value, 10);
+  if(!Number.isFinite(rows)) rows = 128;
+  if(rows < 1) rows = 1;
+  if(rows > MAX_RAM_HEIGHT) rows = MAX_RAM_HEIGHT;
+  return rows;
+}
+
+userTargetFps = normalizeTargetFps(localStorage.getItem("targetFps") || 0);
+targetFps = userTargetFps;
+targetElt.value = targetFps;
+userMemoryHeight = normalizeRamHeight(memoryHeightElt.value);
+height = userMemoryHeight;
+memoryHeightElt.value = height;
 let cursorElt = document.getElementById("cursor-pos");
 let commandElt = document.getElementById("command");
 let lastTime = performance.now();
@@ -70,40 +105,140 @@ let colors = [
 ];
 
 function initData() {
-  for(let y = 0; y < ramHeight; y++) {
-    for(let x = 0; x < width; x++) {
-      rData[y*width+x] = 0;
+  rData.length = width * ramHeight;
+  rData.fill(0);
+  mData.length = width * height;
+  mData.fill(0);
+  memoryDirty = true;
+}
+
+function markMemoryDirty() {
+  memoryDirty = true;
+}
+
+function setMemoryHeight(rows, preserve) {
+  rows = normalizeRamHeight(rows);
+  const newLength = width * rows;
+  if(preserve && rows === height && mData.length === newLength) return;
+  if(preserve) {
+    if(newLength > mData.length) {
+      const oldLength = mData.length;
+      mData.length = newLength;
+      mData.fill(0, oldLength);
+    } else if(newLength < mData.length) {
+      mData.length = newLength;
     }
+  } else {
+    mData.length = newLength;
+    mData.fill(0);
   }
-  for(let y = 0; y < height; y++) {
-    for(let x = 0; x < width; x++) {
-      mData[y*width+x] = 0;
-    }
+  height = rows;
+  memoryHeightElt.value = rows;
+  resize();
+  markMemoryDirty();
+}
+
+function applyOverclock(flag, updateUser) {
+  overclocked = !!flag;
+  if(updateUser) userOverclocked = overclocked;
+  overclockBtn.classList.toggle("active", overclocked);
+  overclockBtn.setAttribute("aria-pressed", overclocked ? "true" : "false");
+}
+
+function cancelNextRender() {
+  if(renderRaf) {
+    cancelAnimationFrame(renderRaf);
+    renderRaf = 0;
+  }
+  if(renderTimeout) {
+    clearTimeout(renderTimeout);
+    renderTimeout = 0;
   }
 }
+
+function scheduleNextRender() {
+  cancelNextRender();
+  if(targetFps <= 0) {
+    renderRaf = requestAnimationFrame(render);
+  } else {
+    renderTimeout = setTimeout(render, 1000 / targetFps);
+  }
+}
+
+function applyTargetFps(rate, updateUser) {
+  targetFps = normalizeTargetFps(rate);
+  targetElt.value = targetFps;
+  if(updateUser) userTargetFps = targetFps;
+  localStorage.setItem("targetFps", targetFps);
+  scheduleNextRender();
+}
+
+function programRamHeight(rows) {
+  if(rows <= 0) return;
+  rows = normalizeRamHeight(rows);
+  const newBytes = rows * (width / 8);
+  const binaryBytes = Math.ceil(bin.length / 8);
+  if(newBytes < binaryBytes || cursor >= newBytes) return;
+  setMemoryHeight(rows, true);
+}
+
 initData();
 
-document.getElementById("memory-height").addEventListener("change", function() {
-  height = +this.value;
-  for(let y = 0; y < height; y++) {
-    for(let x = 0; x < width; x++) {
-      mData[y*width+x] = 0;
-    }
-  }
-  resize();
+memoryHeightElt.addEventListener("change", function() {
+  const rows = normalizeRamHeight(this.value);
+  this.value = rows;
+  userMemoryHeight = rows;
+  setMemoryHeight(rows, false);
 });
 
+targetElt.addEventListener("input", function() {
+  const rate = normalizeTargetFps(this.value);
+  targetFps = rate;
+  userTargetFps = rate;
+  localStorage.setItem("targetFps", rate);
+  scheduleNextRender();
+});
+targetElt.addEventListener("change", function() {
+  const rate = normalizeTargetFps(this.value);
+  this.value = rate;
+  targetFps = rate;
+  userTargetFps = rate;
+  localStorage.setItem("targetFps", rate);
+  scheduleNextRender();
+});
+
+function redrawMemoryBase() {
+  if(memoryBaseCv.width !== width || memoryBaseCv.height !== height) {
+    memoryBaseCv.width = width;
+    memoryBaseCv.height = height;
+    memoryBaseCtx.imageSmoothingEnabled = false;
+    memoryDirty = true;
+  }
+  if(!memoryDirty) return;
+  const imgData = memoryBaseCtx.createImageData(width, height);
+  let idx = 0;
+  for (let i = 0; i < imgData.data.length; i += 4) {
+    const bit = mData[idx] || 0;
+    imgData.data[i + 0] = bit * 255;
+    if(idx % 8 != 0) {
+      imgData.data[i + 1] = bit * 255;
+      imgData.data[i + 2] = bit * 255;
+    }
+    imgData.data[i + 3] = 255;
+    idx++;
+  }
+  memoryBaseCtx.putImageData(imgData, 0, 0);
+  memoryDirty = false;
+}
+
 function render() {
+  renderRaf = 0;
+  renderTimeout = 0;
   let time = performance.now();
   frameCounter = (frameCounter + 1) & 0xFFFF;
   fpsElt.innerText = Math.floor(1000/(time-lastTime));
   lastTime = time;
-  if(targetElt.value == 0) {
-    requestAnimationFrame(render);
-  } else {
-    setTimeout(render, 1000/targetElt.value);
-    localStorage.setItem("targetFps", targetElt.value)
-  }
+  scheduleNextRender();
   let imgData = rCtx.createImageData(width, ramHeight);
   let idx = 0;
   for (let i = 0; i < imgData.data.length; i += 4) {
@@ -115,34 +250,34 @@ function render() {
   }
   rCtx.putImageData(imgData, 0, 0);
   rCtx.drawImage(rCtx.canvas, 0, 0, width, ramHeight, 0, 0, width*scale, ramHeight*scale);
-  imgData = mCtx.createImageData(width, height);
-  idx = 0;
-  for (let i = 0; i < imgData.data.length; i += 4) {
-    imgData.data[i + 0] = mData[idx]*255;
-    if(idx%8 != 0) {
-      imgData.data[i + 1] = mData[idx]*255;
-      imgData.data[i + 2] = mData[idx]*255;
-    }
-    imgData.data[i + 3] = 255;
-    idx++;
+  const largeMemory = height > 512;
+  if(!largeMemory || time - lastMemoryDraw >= 100) {
+    redrawMemoryBase();
+    mCtx.imageSmoothingEnabled = false;
+    mCtx.drawImage(memoryBaseCv, 0, 0, width, height, 0, 0, mCv.width, mCv.height);
+    mCtx.fillStyle = "#f90";
+    mCtx.fillRect((cursor*8)%width*scale, Math.floor(cursor*8/width)*scale, scale, scale);
+    lastMemoryDraw = time;
   }
-  mCtx.putImageData(imgData, 0, 0);
-  mCtx.drawImage(mCtx.canvas, 0, 0, width, height, 0, 0, width*scale, height*scale);
-  mCtx.fillStyle = "#f90";
-  mCtx.fillRect((cursor*8)%width*scale, Math.floor(cursor*8/width)*scale, scale, scale);
   if(toSync) {
     toSync = false;
     nextExecute(1);
   }
 }
-requestAnimationFrame(render);
+scheduleNextRender();
 
 function emulate(str) {
+  // Restore the user's panel defaults. Programs can override these live with
+  // OCLK, FPS16 and RAMH16, but a reset starts from the panel settings again.
+  applyOverclock(userOverclocked, false);
+  applyTargetFps(userTargetFps, false);
+  setMemoryHeight(userMemoryHeight, false);
   bin = str.replace(/\n/g, "");
   initData();
   for(let i=0; i<bin.length; i++) {
     mData[i] = +(bin[i] ?? 0);
   }
+  markMemoryDirty();
   hdd = hddElt.value.replace(/\n+/g, "").split("");
   cursor = 0;
   timerStartTime = performance.now();
@@ -249,6 +384,7 @@ function execute() {
         for (let i = 0; i < length; i++) {
           mData[target+i] = hdd[source+i]-0;
         }
+        markMemoryDirty();
       })();
       cursor+=7;
       break;
@@ -501,6 +637,7 @@ function execute() {
         for (let i = 0; i < length; i++) {
           mData[target+i] = (hdd[source+i]??0)-0;
         }
+        markMemoryDirty();
       })();
       cursor+=4;
       break;
@@ -706,6 +843,18 @@ function execute() {
       writePointer16(cursor+1, dec2bin(frameCounter));
       cursor+=2;
     break;
+    case CMDs.indexOf("OCLK")://OCLK
+      applyOverclock(bin2dec(readPointer(cursor+1)) !== 0, false);
+      cursor+=2;
+    break;
+    case CMDs.indexOf("FPS16")://FPS16
+      applyTargetFps(bin2dec(readPointer16(cursor+1)), false);
+      cursor+=2;
+    break;
+    case CMDs.indexOf("RAMH16")://RAMH16
+      programRamHeight(bin2dec(readPointer16(cursor+1)));
+      cursor+=2;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -730,6 +879,7 @@ function readByte(cpos, inMemory=true) {
 
 function writeByte(cpos, byte, inMemory=true) {
   if(inMemory) {
+    markMemoryDirty();
     for(let i=0; i<bits; i++) {
       if(cpos*8+i >= mData.length) break;
       mData[cpos*8+i] = +(byte[i] ?? 0);
@@ -1135,8 +1285,8 @@ document.getElementById("emulate-step").addEventListener("click", () => {
   document.getElementById("emulate-stop").innerText = "Resume";
 });
 
-document.getElementById("emulate-overclock").addEventListener("click", () => {
-  overclocked = !overclocked;
+overclockBtn.addEventListener("click", () => {
+  applyOverclock(!overclocked, true);
 });
 
 document.getElementById("copy-rom").addEventListener("click", () => {
