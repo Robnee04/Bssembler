@@ -45,9 +45,11 @@ function compileBscript(code) {
     bssemblyElt.value = bssemblyCode.replace(/(jmp)\n/ig, "$1 ");
     updateLines(bssemblyLines, bssemblyElt.value);
     console.log(bssemblygen.registries);
+    setBuildState("compiled");
   } catch (error) {
     console.log(error);
     document.getElementById("compiler-errors").innerText += error.message;
+    setBuildState("error");
   }
 }
 

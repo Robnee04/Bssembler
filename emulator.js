@@ -1,12 +1,21 @@
 let rCv = document.getElementById("registries");
-let mCv = document.getElementById("memory");
 let sCv = document.getElementById("screen");
 let tCv = new OffscreenCanvas(256, 256);
 let rCtx = rCv.getContext("2d");
-let mCtx = mCv.getContext("2d");
 let sCtx = sCv.getContext("2d");
 let tCtx = tCv.getContext("2d");
 let aCtx = null;
+// Registers are reflowed into four bands of 64 registers so the visual stays
+// readable in the side rail instead of becoming a 256-pixel-wide strip.
+const REGISTER_BAND_COUNT = 4;
+const REGISTER_BAND_COLS = 64;
+const REGISTER_BAND_GAP = 1;
+const REGISTER_GRID_W = REGISTER_BAND_COLS;
+const REGISTER_GRID_H = REGISTER_BAND_COUNT * 8 + (REGISTER_BAND_COUNT - 1) * REGISTER_BAND_GAP;
+const registerBaseCv = document.createElement("canvas");
+registerBaseCv.width = REGISTER_GRID_W;
+registerBaseCv.height = REGISTER_GRID_H;
+const registerBaseCtx = registerBaseCv.getContext("2d");
 // Cache decoded TEX16 textures for the current RAM contents/color.
 let textureVersion = 0;
 let textureCacheVersion = -1;
@@ -25,9 +34,11 @@ const ROM_SIZE = ROM_BANK_SIZE * ROM_BANK_COUNT; // 16 MB
 let romImage = new Uint8Array(ROM_SIZE);
 let romBank = 0;
 const ROM_PAGE_DISPLAY = document.getElementById("rom-bank");
+const STATUS_ROM_BANK = document.getElementById("status-rom-bank");
 
 function updateRomBankDisplay() {
   if (ROM_PAGE_DISPLAY) ROM_PAGE_DISPLAY.textContent = romBank;
+  if (STATUS_ROM_BANK) STATUS_ROM_BANK.textContent = romBank;
 }
 
 function setRomBank(bank) {
@@ -165,6 +176,20 @@ let lastMemoryDraw = 0;
 let memoryBaseCv = document.createElement("canvas");
 let memoryBaseCtx = memoryBaseCv.getContext("2d");
 
+// The memory bitmap lives in a separate quality window (with an in-page modal
+// fallback if popups are blocked). The main page only renders it while open.
+const MEMORY_VIEW_CELL_CSS = 2;
+let memoryWindow = null;
+let memoryWindowAttachTimer = 0;
+let memoryWindowCanvas = null;
+let memoryWindowCtx = null;
+let memoryWindowPixel = 0;
+let memoryWindowResizeBound = false;
+let memoryFallbackOpen = false;
+let memoryFallbackCanvas = null;
+let memoryFallbackCtx = null;
+let memoryFallbackPixel = 0;
+
 let emulatorTime = performance.now();
 // Hardware timer block: a free-running millisecond counter and a rendered
 // frame counter, both 16-bit and reset with the machine.
@@ -176,20 +201,102 @@ let mouseY = 0;
 let keys = [];
 let btns = [];
 
-let scale = +(localStorage.getItem("scale") ?? 2);
-document.getElementById("scale").value = scale;
+const MIN_SCALE = 1;
+const MAX_SCALE = 8;
+let scaleMode = localStorage.getItem("scaleMode") === "manual" ? "manual" : "fit";
+let scale = normalizeScale(localStorage.getItem("scale") ?? 2);
 let cursor = 0;
 let exeTimeout = 0;
 let overclocked = false;
 let fontMode = 0;
 let toSync = false;
+const RUN_STATE_LABELS = {
+  ready: "Ready",
+  running: "Running",
+  paused: "Paused",
+  halted: "Halted",
+};
+let runState = "ready";
+let executionHalted = false;
 let screenColor = localStorage.getItem("screenColor") ?? "#ffffff";
 document.getElementById("screen-color").value = screenColor;
+let popupElt = document.getElementById("popup");
+let stageElt = document.getElementById("screen-stage");
 let logElt = document.getElementById("log");
 let fpsElt = document.getElementById("screen-fps");
 let targetElt = document.getElementById("target-fps");
 let overclockBtn = document.getElementById("emulate-overclock");
 let memoryHeightElt = document.getElementById("memory-height");
+let stopBtnElt = document.getElementById("emulate-stop");
+let runStatePillElt = document.getElementById("run-state");
+let statusStateElt = document.getElementById("status-state");
+let statusTargetFpsElt = document.getElementById("status-target-fps");
+let scaleValueElt = document.getElementById("scale-value");
+let scaleFitBtn = document.getElementById("scale-fit");
+let scaleDownBtn = document.getElementById("scale-down");
+let scaleUpBtn = document.getElementById("scale-up");
+let memorySizeElt = document.getElementById("memory-size");
+let statusRamElt = document.getElementById("status-ram");
+let memoryWindowOpenBtn = document.getElementById("memory-window-open");
+let memoryWindowOpenLabel = document.getElementById("memory-window-open-label");
+let memoryWindowStatusElt = document.getElementById("memory-window-status");
+let memoryModalElt = document.getElementById("memory-modal");
+let memoryModalTitleElt = document.getElementById("memory-modal-title");
+
+function normalizeScale(value) {
+  let s = parseInt(value, 10);
+  if(!Number.isFinite(s)) s = 2;
+  if(s < MIN_SCALE) s = MIN_SCALE;
+  if(s > MAX_SCALE) s = MAX_SCALE;
+  return s;
+}
+
+function formatByteSize(bytes) {
+  if(bytes >= 1024) {
+    const kb = bytes / 1024;
+    return (Number.isInteger(kb) ? kb : kb.toFixed(1)) + " KB";
+  }
+  return bytes + " B";
+}
+
+function memoryViewTitle() {
+  const rowLabel = height === 1 ? "row" : "rows";
+  return "Memory — " + height + " " + rowLabel + " × " + width + " bits (" + formatByteSize(height * 32) + ")";
+}
+
+function updateMemoryWindowTitle() {
+  if(memoryWindow && !memoryWindow.closed && memoryWindowCanvas) {
+    try { memoryWindow.document.title = memoryViewTitle(); } catch(e) {}
+  }
+  if(memoryFallbackOpen && memoryModalTitleElt) {
+    memoryModalTitleElt.textContent = memoryViewTitle();
+  }
+}
+
+function updateMemoryInfo() {
+  const size = formatByteSize(height * 32);
+  if(memorySizeElt) memorySizeElt.textContent = size;
+  if(statusRamElt) statusRamElt.textContent = height + (height === 1 ? " row" : " rows") + " · " + size;
+  updateMemoryWindowTitle();
+}
+
+function updateStatusTargetFps() {
+  if(statusTargetFpsElt) statusTargetFpsElt.textContent = targetFps;
+}
+
+function setRunState(state) {
+  if(!Object.prototype.hasOwnProperty.call(RUN_STATE_LABELS, state)) state = "ready";
+  runState = state;
+  if(runStatePillElt) {
+    runStatePillElt.textContent = RUN_STATE_LABELS[state];
+    runStatePillElt.dataset.state = state;
+  }
+  if(statusStateElt) {
+    statusStateElt.textContent = RUN_STATE_LABELS[state];
+    statusStateElt.dataset.state = state;
+  }
+  if(popupElt) popupElt.dataset.runState = state;
+}
 
 function normalizeTargetFps(value) {
   let rate = parseInt(value, 10);
@@ -212,6 +319,9 @@ targetElt.value = targetFps;
 userMemoryHeight = normalizeRamHeight(memoryHeightElt.value);
 height = userMemoryHeight;
 memoryHeightElt.value = height;
+updateMemoryInfo();
+updateStatusTargetFps();
+setRunState("ready");
 let cursorElt = document.getElementById("cursor-pos");
 let commandElt = document.getElementById("command");
 let lastTime = performance.now();
@@ -267,6 +377,7 @@ function setMemoryHeight(rows, preserve) {
   }
   height = rows;
   memoryHeightElt.value = rows;
+  updateMemoryInfo();
   textureVersion++;
   resize();
   markMemoryDirty();
@@ -304,6 +415,7 @@ function applyTargetFps(rate, updateUser) {
   targetElt.value = targetFps;
   if(updateUser) userTargetFps = targetFps;
   localStorage.setItem("targetFps", targetFps);
+  updateStatusTargetFps();
   scheduleNextRender();
 }
 
@@ -472,6 +584,7 @@ targetElt.addEventListener("input", function() {
   targetFps = rate;
   userTargetFps = rate;
   localStorage.setItem("targetFps", rate);
+  updateStatusTargetFps();
   scheduleNextRender();
 });
 targetElt.addEventListener("change", function() {
@@ -480,6 +593,7 @@ targetElt.addEventListener("change", function() {
   targetFps = rate;
   userTargetFps = rate;
   localStorage.setItem("targetFps", rate);
+  updateStatusTargetFps();
   scheduleNextRender();
 });
 
@@ -507,6 +621,267 @@ function redrawMemoryBase() {
   memoryDirty = false;
 }
 
+function layoutRegisterCanvas() {
+  if(!rCv) return;
+  const host = rCv.parentElement;
+  const availCss = host ? Math.max(0, host.clientWidth - 16) : 0;
+  if(availCss < 16) return;
+  const ratio = window.devicePixelRatio || 1;
+  let pixel = Math.floor((availCss * ratio) / REGISTER_GRID_W);
+  pixel = Math.max(1, Math.min(16, pixel));
+  const backingW = REGISTER_GRID_W * pixel;
+  const backingH = REGISTER_GRID_H * pixel;
+  if(rCv.width !== backingW || rCv.height !== backingH) {
+    rCv.width = backingW;
+    rCv.height = backingH;
+  }
+  rCv.style.width = (backingW / ratio) + "px";
+  rCv.style.height = (backingH / ratio) + "px";
+  rCtx.imageSmoothingEnabled = false;
+}
+
+function renderRegisters() {
+  const imgData = registerBaseCtx.createImageData(REGISTER_GRID_W, REGISTER_GRID_H);
+  const data = imgData.data;
+  for(let reg = 0; reg < 256; reg++) {
+    const band = reg >> 6;
+    const col = reg & 63;
+    for(let bit = 0; bit < 8; bit++) {
+      const y = band * 9 + bit;
+      const p = (y * REGISTER_GRID_W + col) * 4;
+      const c = rData[reg * 8 + bit] ? 255 : 0;
+      data[p] = c;
+      data[p + 1] = c;
+      data[p + 2] = c;
+      data[p + 3] = 255;
+    }
+  }
+  registerBaseCtx.putImageData(imgData, 0, 0);
+  if(!rCv.width || !rCv.height) return;
+  rCtx.clearRect(0, 0, rCv.width, rCv.height);
+  rCtx.imageSmoothingEnabled = false;
+  rCtx.drawImage(
+    registerBaseCv,
+    0, 0, REGISTER_GRID_W, REGISTER_GRID_H,
+    0, 0, rCv.width, rCv.height
+  );
+}
+
+function updateMemoryViewUi() {
+  const windowOpen = !!(memoryWindow && !memoryWindow.closed);
+  const open = windowOpen || memoryFallbackOpen;
+  if(memoryWindowOpenBtn) memoryWindowOpenBtn.classList.toggle("active", open);
+  if(memoryWindowOpenLabel) {
+    memoryWindowOpenLabel.textContent = open ? "Focus memory view" : "Open memory window";
+  }
+  if(memoryWindowStatusElt) {
+    memoryWindowStatusElt.textContent = windowOpen ? "Window open" : (memoryFallbackOpen ? "In-page view open" : "Window closed");
+    memoryWindowStatusElt.dataset.state = open ? "open" : "closed";
+  }
+}
+
+function layoutMemoryCanvas(canvas, dpr) {
+  const ratio = dpr > 0 ? dpr : 1;
+  const pixel = Math.max(1, Math.round(MEMORY_VIEW_CELL_CSS * ratio));
+  const backingW = width * pixel;
+  const backingH = height * pixel;
+  if(canvas.width !== backingW || canvas.height !== backingH) {
+    canvas.width = backingW;
+    canvas.height = backingH;
+  }
+  canvas.style.width = (backingW / ratio) + "px";
+  canvas.style.height = (backingH / ratio) + "px";
+  const ctx = canvas.getContext("2d");
+  if(ctx) ctx.imageSmoothingEnabled = false;
+  return pixel;
+}
+
+function layoutMemoryWindowCanvas() {
+  if(!memoryWindowCanvas || !memoryWindow || memoryWindow.closed) return;
+  memoryWindowPixel = layoutMemoryCanvas(memoryWindowCanvas, memoryWindow.devicePixelRatio || 1);
+  memoryWindowCtx = memoryWindowCanvas.getContext("2d");
+  if(memoryWindowCtx) memoryWindowCtx.imageSmoothingEnabled = false;
+}
+
+function layoutMemoryFallbackCanvas() {
+  if(!memoryFallbackCanvas) return;
+  memoryFallbackPixel = layoutMemoryCanvas(memoryFallbackCanvas, window.devicePixelRatio || 1);
+  memoryFallbackCtx = memoryFallbackCanvas.getContext("2d");
+  if(memoryFallbackCtx) memoryFallbackCtx.imageSmoothingEnabled = false;
+}
+
+function layoutActiveMemoryViews() {
+  if(memoryWindow && !memoryWindow.closed && memoryWindowCanvas) layoutMemoryWindowCanvas();
+  if(memoryFallbackOpen && memoryFallbackCanvas) layoutMemoryFallbackCanvas();
+}
+
+function drawMemoryToActiveTarget(time, force) {
+  let canvas = null;
+  let ctx = null;
+  let pixel = 0;
+  if(memoryWindow) {
+    if(memoryWindow.closed) {
+      detachMemoryWindow(false);
+      return;
+    }
+    if(!memoryWindowCanvas) return;
+    canvas = memoryWindowCanvas;
+    ctx = memoryWindowCtx;
+    pixel = memoryWindowPixel;
+  } else if(memoryFallbackOpen && memoryFallbackCanvas) {
+    canvas = memoryFallbackCanvas;
+    ctx = memoryFallbackCtx;
+    pixel = memoryFallbackPixel;
+  } else {
+    return;
+  }
+  if(!canvas || !ctx || !pixel) return;
+  const largeMemory = height > 512;
+  if(!force && largeMemory && time - lastMemoryDraw < 100) return;
+  redrawMemoryBase();
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(memoryBaseCv, 0, 0, width, height, 0, 0, width * pixel, height * pixel);
+  ctx.fillStyle = "#f90";
+  const bitIndex = cursor * 8;
+  const cx = (bitIndex % width) * pixel;
+  const cy = Math.floor(bitIndex / width) * pixel;
+  if(cy < height * pixel) ctx.fillRect(cx, cy, pixel, pixel);
+  lastMemoryDraw = time;
+}
+
+function attachMemoryWindow() {
+  if(memoryWindowAttachTimer) {
+    clearTimeout(memoryWindowAttachTimer);
+    memoryWindowAttachTimer = 0;
+  }
+  if(!memoryWindow || memoryWindow.closed) {
+    detachMemoryWindow(false);
+    return;
+  }
+  let doc = null;
+  try { doc = memoryWindow.document; } catch(e) { doc = null; }
+  if(!doc) {
+    detachMemoryWindow(false);
+    return;
+  }
+  const canvas = doc.getElementById("memory-view");
+  if(!canvas) {
+    memoryWindowAttachTimer = setTimeout(attachMemoryWindow, 50);
+    return;
+  }
+  memoryWindowCanvas = canvas;
+  memoryWindowCtx = canvas.getContext("2d");
+  try { doc.title = memoryViewTitle(); } catch(e) {}
+  if(!memoryWindowResizeBound) {
+    try {
+      memoryWindow.addEventListener("resize", handleMemoryWindowResize);
+      memoryWindowResizeBound = true;
+    } catch(e) {}
+  }
+  layoutMemoryWindowCanvas();
+  lastMemoryDraw = 0;
+  drawMemoryToActiveTarget(performance.now(), true);
+  updateMemoryViewUi();
+}
+
+function handleMemoryWindowResize() {
+  if(!memoryWindow || memoryWindow.closed || !memoryWindowCanvas) return;
+  layoutMemoryWindowCanvas();
+  lastMemoryDraw = 0;
+  drawMemoryToActiveTarget(performance.now(), true);
+}
+
+function detachMemoryWindow(closeWindow) {
+  if(memoryWindowAttachTimer) {
+    clearTimeout(memoryWindowAttachTimer);
+    memoryWindowAttachTimer = 0;
+  }
+  const win = memoryWindow;
+  const shouldClose = closeWindow && win && !win.closed;
+  memoryWindow = null;
+  memoryWindowCanvas = null;
+  memoryWindowCtx = null;
+  memoryWindowPixel = 0;
+  memoryWindowResizeBound = false;
+  lastMemoryDraw = 0;
+  if(shouldClose) {
+    try { win.close(); } catch(e) {}
+  }
+  updateMemoryViewUi();
+}
+
+function openMemoryFallback() {
+  if(!memoryModalElt || memoryFallbackOpen) return;
+  memoryFallbackOpen = true;
+  memoryModalElt.classList.remove("hidden");
+  memoryFallbackCanvas = document.getElementById("memory-modal-canvas");
+  memoryFallbackCtx = memoryFallbackCanvas ? memoryFallbackCanvas.getContext("2d") : null;
+  layoutMemoryFallbackCanvas();
+  updateMemoryInfo();
+  lastMemoryDraw = 0;
+  drawMemoryToActiveTarget(performance.now(), true);
+  updateMemoryViewUi();
+  const closeBtn = document.getElementById("memory-modal-close");
+  if(closeBtn) closeBtn.focus({ preventScroll: true });
+}
+
+function closeMemoryFallback() {
+  if(!memoryFallbackOpen) return;
+  memoryFallbackOpen = false;
+  if(memoryModalElt) memoryModalElt.classList.add("hidden");
+  memoryFallbackCanvas = null;
+  memoryFallbackCtx = null;
+  memoryFallbackPixel = 0;
+  updateMemoryViewUi();
+}
+
+function openMemoryView() {
+  if(memoryWindow && !memoryWindow.closed) {
+    if(!memoryWindowCanvas) attachMemoryWindow();
+    try { memoryWindow.focus(); } catch(e) {}
+    return;
+  }
+  if(memoryFallbackOpen) {
+    const closeBtn = document.getElementById("memory-modal-close");
+    if(closeBtn) closeBtn.focus({ preventScroll: true });
+    return;
+  }
+  let win = null;
+  try {
+    const ratio = window.devicePixelRatio || 1;
+    const pixel = Math.max(1, Math.round(MEMORY_VIEW_CELL_CSS * ratio));
+    const canvasCssWidth = width * pixel / ratio;
+    const popupWidth = Math.max(560, Math.ceil(canvasCssWidth) + 64);
+    win = window.open(
+      "memory.html",
+      "bssembler-memory",
+      "popup=yes,width=" + popupWidth + ",height=720,resizable=yes,scrollbars=yes"
+    );
+  } catch(e) {
+    win = null;
+  }
+  if(!win) {
+    openMemoryFallback();
+    return;
+  }
+  memoryWindow = win;
+  memoryWindowCanvas = null;
+  memoryWindowCtx = null;
+  memoryWindowPixel = 0;
+  memoryWindowResizeBound = false;
+  memoryWindowAttachTimer = 0;
+  lastMemoryDraw = 0;
+  updateMemoryViewUi();
+  attachMemoryWindow();
+  try { win.focus(); } catch(e) {}
+}
+
+function closeMemoryViews(closeWindow) {
+  if(memoryWindow) detachMemoryWindow(closeWindow);
+  closeMemoryFallback();
+}
+
 function render() {
   renderRaf = 0;
   renderTimeout = 0;
@@ -515,26 +890,9 @@ function render() {
   fpsElt.innerText = Math.floor(1000/(time-lastTime));
   lastTime = time;
   scheduleNextRender();
-  let imgData = rCtx.createImageData(width, ramHeight);
-  let idx = 0;
-  for (let i = 0; i < imgData.data.length; i += 4) {
-    imgData.data[i + 0] = rData[idx]*255;
-    imgData.data[i + 1] = rData[idx]*255;
-    imgData.data[i + 2] = rData[idx]*255;
-    imgData.data[i + 3] = 255;
-    idx++;
-  }
-  rCtx.putImageData(imgData, 0, 0);
-  rCtx.drawImage(rCtx.canvas, 0, 0, width, ramHeight, 0, 0, width*scale, ramHeight*scale);
-  const largeMemory = height > 512;
-  if(!largeMemory || time - lastMemoryDraw >= 100) {
-    redrawMemoryBase();
-    mCtx.imageSmoothingEnabled = false;
-    mCtx.drawImage(memoryBaseCv, 0, 0, width, height, 0, 0, mCv.width, mCv.height);
-    mCtx.fillStyle = "#f90";
-    mCtx.fillRect((cursor*8)%width*scale, Math.floor(cursor*8/width)*scale, scale, scale);
-    lastMemoryDraw = time;
-  }
+  renderRegisters();
+  if(memoryWindow && memoryWindow.closed) detachMemoryWindow(false);
+  drawMemoryToActiveTarget(time, false);
   if(toSync) {
     toSync = false;
     nextExecute(1);
@@ -543,6 +901,9 @@ function render() {
 scheduleNextRender();
 
 function emulate(str) {
+  clearTimeout(exeTimeout);
+  toSync = false;
+  executionHalted = false;
   // Restore the user's panel defaults. Programs can override these live with
   // OCLK, FPS16 and RAMH16, but a reset starts from the panel settings again.
   applyOverclock(userOverclocked, false);
@@ -557,25 +918,33 @@ function emulate(str) {
   markMemoryDirty();
   setRomBank(0);
   cursor = 0;
+  if(cursorElt) cursorElt.innerText = "0";
+  if(commandElt) commandElt.innerText = "0";
   timerStartTime = performance.now();
   frameCounter = 0;
   setFontMode(0);
-  document.getElementById("emulate-stop").innerText = "Stop";
+  stopBtnElt.innerText = "Stop";
   resetSoundVoices();
-  document.getElementById("log").innerText  = "";
+  logElt.innerText = "";
   prevLog = "";
+  setRunState("ready");
   // nextExecute(1); don't auto execute
 }
 
 let jumpMode = 0;
 
 function execute() {
+  executionHalted = false;
   let time = performance.now();
   let delta = time-emulatorTime;
   emulatorTime = time;
   let loops = 0;
   while(loops < 10000) {
-  if(cursor >= width*height/8) return;
+  if(cursor >= width*height/8) {
+    executionHalted = true;
+    setRunState("halted");
+    return;
+  }
   let command = bin2dec(readByte(cursor));
   if(loops == 0) {
     cursorElt.innerText = cursor;
@@ -583,6 +952,8 @@ function execute() {
   }
   switch(command) {
     case 0://EXT
+      executionHalted = true;
+      setRunState("halted");
       return;
     case 1://SET
       writePointer(cursor+1, readByte(cursor+2), false);
@@ -1535,6 +1906,12 @@ function isFormControl(target) {
 // select-all, Ctrl+S, scrolling, button activation, etc.) do not fire.
 window.addEventListener('keydown', keyDown, true);
 function keyDown(e) {
+  if(memoryFallbackOpen && e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMemoryFallback();
+    return;
+  }
   if(popupVisible()) {
     if(isFormControl(e.target)) return;
     e.preventDefault();
@@ -1568,25 +1945,85 @@ function mouseUp(e) {
   btns[e.button] = false;
 }
 
-function canvasSize (cv, w, h, scale=1) {
-  const ratio = window.devicePixelRatio;
-  cv.style.width = Math.round(w/ratio*scale)+'px';
-  cv.style.height = Math.round(h/ratio*scale)+'px';
-  cv.width = w*scale;
-  cv.height = h*scale;
+function canvasSize (cv, w, h, s=1) {
+  const ratio = window.devicePixelRatio || 1;
+  const backingW = w * s;
+  const backingH = h * s;
+  cv.style.width = Math.round(w / ratio * s) + 'px';
+  cv.style.height = Math.round(h / ratio * s) + 'px';
+  if(cv.width !== backingW || cv.height !== backingH) {
+    cv.width = backingW;
+    cv.height = backingH;
+  }
+}
+
+function computeFitScale() {
+  if(!stageElt) return scale;
+  const dpr = window.devicePixelRatio || 1;
+  const style = window.getComputedStyle(stageElt);
+  const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const availW = stageElt.clientWidth - padX - 8;
+  const availH = stageElt.clientHeight - padY - 8;
+  if(availW < 64 || availH < 64) return scale;
+  for(let s = MAX_SCALE; s >= MIN_SCALE; s--) {
+    const cssSize = Math.round(256 / dpr * s);
+    if(cssSize <= availW && cssSize <= availH) return s;
+  }
+  return MIN_SCALE;
+}
+
+function updateScaleUi() {
+  if(scaleValueElt) scaleValueElt.textContent = scale + "×";
+  const isFit = scaleMode === "fit";
+  if(scaleFitBtn) {
+    scaleFitBtn.classList.toggle("active", isFit);
+    scaleFitBtn.setAttribute("aria-pressed", isFit ? "true" : "false");
+  }
+  if(scaleDownBtn) scaleDownBtn.disabled = scale <= MIN_SCALE;
+  if(scaleUpBtn) scaleUpBtn.disabled = scale >= MAX_SCALE;
+}
+
+function applyScaleChange(nextScale, mode) {
+  scaleMode = mode === "manual" ? "manual" : "fit";
+  scale = normalizeScale(nextScale);
+  localStorage.setItem("scaleMode", scaleMode);
+  if(scaleMode === "manual") localStorage.setItem("scale", scale);
+  resize();
+}
+
+function resize() {
+  if(scaleMode === "fit") scale = computeFitScale();
+  canvasSize(sCv, 256, 256, scale);
+  sCtx.imageSmoothingEnabled = false;
+  tCtx.imageSmoothingEnabled = false;
+  layoutRegisterCanvas();
+  layoutActiveMemoryViews();
+  updateScaleUi();
 }
 
 window.addEventListener('resize', resize);
-function resize() {
-  canvasSize(rCv, width, ramHeight, scale); 
-  canvasSize(mCv, width, height, scale);
-  canvasSize(sCv, 256, 256, scale);
-  rCtx.imageSmoothingEnabled = false;
-  mCtx.imageSmoothingEnabled = false;
-  sCtx.imageSmoothingEnabled = false;
-  tCtx.imageSmoothingEnabled = false;
-}
 resize();
+
+if(typeof ResizeObserver !== "undefined") {
+  if(stageElt) {
+    const stageResizeObserver = new ResizeObserver(() => {
+      if(!popupVisible()) return;
+      if(scaleMode === "fit") {
+        const fit = computeFitScale();
+        if(fit !== scale) resize();
+      }
+    });
+    stageResizeObserver.observe(stageElt);
+  }
+  if(rCv && rCv.parentElement) {
+    const registerResizeObserver = new ResizeObserver(() => {
+      if(!popupVisible()) return;
+      layoutRegisterCanvas();
+    });
+    registerResizeObserver.observe(rCv.parentElement);
+  }
+}
 
 // document.getElementById("binary-emulate").addEventListener("click", () => {
 //   document.getElementById("log").innerText  = "";
@@ -1598,10 +2035,12 @@ resize();
 //   emulate(binary.value);
 // });
 document.getElementById("popup-close").addEventListener("click", () => {
-  document.getElementById("popup").classList.toggle("hidden");
+  popupElt.classList.add("hidden");
   document.getElementById("main").style.display = "";
   clearTimeout(exeTimeout);
   toSync = false;
+  closeMemoryViews(true);
+  setRunState("ready");
 });
 
 document.getElementById("emulate-reset").addEventListener("click", () => {
@@ -1611,17 +2050,19 @@ document.getElementById("emulate-reset").addEventListener("click", () => {
 document.getElementById("emulate-execute").addEventListener("click", () => {
   emulate(binary.value);
   nextExecute(1);
+  setRunState("running");
 });
 
 document.getElementById("emulate-stop").addEventListener("click", () => {
-  const stopBtn = document.getElementById("emulate-stop");
-  if (stopBtn.innerText === "Resume") {
+  if (stopBtnElt.innerText === "Resume") {
     nextExecute(1);
-    stopBtn.innerText = "Stop";
+    stopBtnElt.innerText = "Stop";
+    setRunState("running");
   } else {
     clearTimeout(exeTimeout);
     toSync = false;
-    stopBtn.innerText = "Resume";
+    stopBtnElt.innerText = "Resume";
+    setRunState("paused");
   }
 });
 
@@ -1629,23 +2070,78 @@ document.getElementById("emulate-step").addEventListener("click", () => {
   execute();
   clearTimeout(exeTimeout);
   toSync = false;
-  document.getElementById("emulate-stop").innerText = "Resume";
+  stopBtnElt.innerText = "Resume";
+  if(!executionHalted) setRunState("paused");
 });
 
 overclockBtn.addEventListener("click", () => {
   applyOverclock(!overclocked, true);
 });
 
-
-
 document.getElementById("screen-color").addEventListener("change", (e) => {
   screenColor = e.target.value;
   localStorage.setItem("screenColor", screenColor);
 });
-document.getElementById("scale").addEventListener("change", (e) => {
-  scale = +e.target.value;
-  localStorage.setItem("scale", scale);
+
+if(scaleFitBtn) {
+  scaleFitBtn.addEventListener("click", () => applyScaleChange(scale, "fit"));
+}
+if(scaleDownBtn) {
+  scaleDownBtn.addEventListener("click", () => applyScaleChange(scale - 1, "manual"));
+}
+if(scaleUpBtn) {
+  scaleUpBtn.addEventListener("click", () => applyScaleChange(scale + 1, "manual"));
+}
+
+if(memoryWindowOpenBtn) {
+  memoryWindowOpenBtn.addEventListener("click", openMemoryView);
+}
+const memoryModalCloseBtn = document.getElementById("memory-modal-close");
+if(memoryModalCloseBtn) {
+  memoryModalCloseBtn.addEventListener("click", closeMemoryFallback);
+}
+
+const volumeElt = document.getElementById("volume");
+const volumeValueElt = document.getElementById("volume-value");
+function updateVolumeLabel() {
+  if(!volumeElt || !volumeValueElt) return;
+  const value = Math.max(0, Math.min(1, parseFloat(volumeElt.value) || 0));
+  volumeValueElt.textContent = Math.round(value * 100) + "%";
+}
+if(volumeElt) {
+  volumeElt.addEventListener("input", updateVolumeLabel);
+  updateVolumeLabel();
+}
+
+const staticJumpElt = document.getElementById("static-jump");
+if(staticJumpElt) {
+  jumpMode = staticJumpElt.checked ? 1 : 0;
+  staticJumpElt.addEventListener("change", () => {
+    jumpMode = staticJumpElt.checked ? 1 : 0;
+  });
+}
+
+function setSideTab(name) {
+  if(!popupElt) return;
+  if(name !== "inspect" && name !== "output" && name !== "settings") name = "inspect";
+  popupElt.dataset.sideTab = name;
+  const tabs = document.querySelectorAll("[data-side-tab-button]");
+  for(const tab of tabs) {
+    tab.setAttribute("aria-selected", tab.dataset.sideTabButton === name ? "true" : "false");
+  }
+  requestAnimationFrame(() => {
+    if(popupVisible()) resize();
+  });
+}
+for(const tab of document.querySelectorAll("[data-side-tab-button]")) {
+  tab.addEventListener("click", () => setSideTab(tab.dataset.sideTabButton));
+}
+
+window.addEventListener("pagehide", () => {
+  closeMemoryViews(true);
 });
+
+updateMemoryViewUi();
 
 const keyCode = {
   "ArrowLeft":1,

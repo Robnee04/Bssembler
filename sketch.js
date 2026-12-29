@@ -7,6 +7,29 @@ let storedVars = {};
 let constants = {};
 let insts = [];
 let constSets = "";
+let editorFitRaf = 0;
+
+const BUILD_STATE_LABELS = {
+  ready: "Ready",
+  compiled: "Compiled",
+  assembled: "Assembled",
+  error: "Compile error",
+};
+
+function setBuildState(state) {
+  if(!Object.prototype.hasOwnProperty.call(BUILD_STATE_LABELS, state)) state = "ready";
+  const el = document.getElementById("build-state");
+  if(!el) return;
+  el.textContent = BUILD_STATE_LABELS[state];
+  el.dataset.state = state;
+}
+
+function updateEditorRowCollapseState() {
+  const row = document.querySelector("#left .editor-bottom-row");
+  if(!row) return;
+  const cards = Array.from(row.children);
+  row.classList.toggle("all-collapsed", cards.length > 0 && cards.every(card => card.classList.contains("collapsed")));
+}
 
 function setup() {
   // let pre = document.getElementById("documentation");
@@ -47,6 +70,9 @@ function setup() {
     bscriptFile = await openFile();
     let fileData = await bscriptFile.getFile();
     bscriptElt.value = await fileData.text();
+    updateLines(bscriptLines, bscriptElt.value, 1);
+    document.getElementById("bscript-syntax").innerHTML = syntaxBscript(bscriptElt.value);
+    scheduleEditorFit();
   }
   document.getElementById("bscript-save").onclick = ()=>{
     saveFile(bscriptFile, bscriptElt.value);
@@ -70,6 +96,7 @@ function setup() {
     localStorage.setItem("code", bssemblyElt.value);
     bssembly(bssemblyElt.value);
     readable(bssemblyElt.value);
+    setBuildState("assembled");
   });
   download1 = document.getElementById("bssembly-download");
   download1.addEventListener("mousedown", (event)=>{
@@ -84,6 +111,8 @@ function setup() {
     bssemblyFile = await openFile();
     let fileData = await bssemblyFile.getFile();
     bssemblyElt.value = await fileData.text();
+    updateLines(bssemblyLines, bssemblyElt.value);
+    scheduleEditorFit();
   }
   document.getElementById("bssembly-save").onclick = ()=>{
     saveFile(bssemblyFile, bssemblyElt.value);
@@ -97,10 +126,8 @@ function setup() {
   // Binary
   binaryLines = document.getElementById("binary-lines");
   binary = document.getElementById("binary-code");
-  binary.style.width = "80px";
-  binary.style.flex = "none";
   binary.placeholder = "Binary Output";
-  decimal = document.getElementById("readable-code");;
+  decimal = document.getElementById("readable-code");
   decimal.placeholder = "Readable Output";
   //bscript(bscriptElt.value);
   // compileBscript(bscriptElt.value);
@@ -134,6 +161,8 @@ function setup() {
     binaryFile = await openFile();
     let fileData = await binaryFile.getFile();
     binary.value = await fileData.text();
+    updateLines(binaryLines, binary.value);
+    scheduleEditorFit();
   }
   document.getElementById("binary-save").onclick = ()=>{
     saveFile(binaryFile, binary.value);
@@ -144,14 +173,34 @@ function setup() {
     document.getElementById("binary-save").classList.remove("hidden");
   }
 
-  let closers = document.getElementsByClassName("closer");
-  let areas = document.getElementsByClassName("scroll");
-  for(let i = 0; i <closers.length; i++) {
-    closers[i].addEventListener("click", () => {
-      closers[i].classList.toggle("rotated");
-      areas[i].classList.toggle("hidden");
+  for (const closer of document.querySelectorAll("#main .closer")) {
+    const targetId = closer.dataset.target;
+    const target = targetId ? document.getElementById(targetId) : null;
+    closer.addEventListener("click", () => {
+      const card = closer.closest(".app-card");
+      let collapsed;
+      if(target) {
+        collapsed = target.classList.toggle("hidden");
+      } else {
+        collapsed = closer.classList.toggle("collapsed");
+      }
+      closer.classList.toggle("collapsed", collapsed);
+      closer.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      if(card) card.classList.toggle("collapsed", collapsed);
+      updateEditorRowCollapseState();
+      scheduleEditorFit();
     });
   }
+
+  if(typeof ResizeObserver !== "undefined") {
+    const editorResizeObserver = new ResizeObserver(() => scheduleEditorFit());
+    for (const scroll of document.querySelectorAll("#main .editor-scroll")) {
+      editorResizeObserver.observe(scroll);
+    }
+  }
+  updateEditorRowCollapseState();
+  window.addEventListener("resize", scheduleEditorFit);
+  scheduleEditorFit();
 
   // ROM image import/export (.bsrom text file)
   const romFile = document.getElementById("rom-file");
@@ -356,6 +405,7 @@ function readable(code) {
     else if(!isNaN(parseInt(a, 2))) return parseInt(a, 2);
     else return a;
   }).join("\n");
+  scheduleEditorFit();
 }
 
 function bscript(code) {
@@ -567,7 +617,11 @@ function makeLines(elt, str) {
 function updateLines(elt, str, start=0) {
   let len = 1;
   if(str.match(/\n/g)) len = str.match(/\n/g).length+1;
-  if(len > 2000) return;
+  if(len > 2000) {
+    if(elt.childElementCount) elt.innerHTML = "";
+    scheduleEditorFit();
+    return;
+  }
   let spans = '';
   let i = elt.childElementCount;
   while (len > i) {
@@ -580,6 +634,135 @@ function updateLines(elt, str, start=0) {
   while (len < elt.childElementCount) {
     elt.lastChild.remove();
   }
+  scheduleEditorFit();
+}
+
+function editorLineCount(str) {
+  const value = String(str ?? "");
+  const matches = value.match(/\n/g);
+  return 1 + (matches ? matches.length : 0);
+}
+
+function editorMaxLineLength(str) {
+  let max = 1;
+  const lines = String(str ?? "").split("\n");
+  for (const line of lines) {
+    const len = line.replace(/\t/g, "  ").length;
+    if(len > max) max = len;
+  }
+  return max;
+}
+
+function editorMetrics(ta) {
+  const style = getComputedStyle(ta);
+  const container = ta.closest(".code-container");
+  const containerStyle = container ? getComputedStyle(container) : null;
+  return {
+    lineHeight: parseFloat(style.lineHeight) || 20,
+    padX: (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0),
+    padY: containerStyle
+      ? (parseFloat(containerStyle.paddingTop) || 0) + (parseFloat(containerStyle.paddingBottom) || 0)
+      : 0,
+  };
+}
+
+// Measure how many visual rows each logical line occupies at the given
+// content width. The mirror uses the same wrapping rules as the textarea so
+// line numbers can grow with wrapped lines and stay aligned with the code.
+function measureWrappedRows(ta, contentWidth, lines, lineHeight) {
+  const style = getComputedStyle(ta);
+  const mirror = document.createElement("div");
+  mirror.setAttribute("aria-hidden", "true");
+  mirror.style.cssText =
+    "position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;" +
+    "margin:0;padding:0;border:0;box-sizing:border-box;white-space:pre-wrap;" +
+    "overflow-wrap:anywhere;word-break:normal;" +
+    "font-family:" + style.fontFamily + ";font-size:" + style.fontSize +
+    ";font-weight:" + style.fontWeight + ";font-style:" + style.fontStyle +
+    ";line-height:" + style.lineHeight + ";letter-spacing:" + style.letterSpacing +
+    ";tab-size:" + style.tabSize + ";width:" + contentWidth + "px;";
+  const rowEls = [];
+  for(let i = 0; i < lines.length; i++) {
+    const row = document.createElement("div");
+    row.style.cssText =
+      "margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;min-height:" + lineHeight + "px;";
+    row.textContent = lines[i].length ? lines[i] : "\u200b";
+    mirror.appendChild(row);
+    rowEls.push(row);
+  }
+  document.body.appendChild(mirror);
+  const rows = new Array(lines.length);
+  for(let i = 0; i < rowEls.length; i++) {
+    const height = rowEls[i].getBoundingClientRect().height;
+    rows[i] = Math.max(1, Math.round(height / lineHeight));
+  }
+  mirror.remove();
+  return rows;
+}
+
+// The editors auto-size their textareas to their wrapped content and let the
+// surrounding .editor-scroll element own vertical scrolling. This keeps line
+// numbers, the syntax overlay, and the editable text in lockstep.
+function fitSingleEditor(ta, scroll) {
+  if(!ta || !scroll) return;
+  if(ta.closest(".hidden")) return;
+  if(scroll.clientWidth <= 0 || scroll.clientHeight <= 0) return;
+  const metrics = editorMetrics(ta);
+  const lines = ta.value.split("\n");
+  const container = ta.closest(".code-container");
+  const gutter = container ? container.querySelector(".line-numbers") : null;
+  const hasGutter = !!(gutter && gutter.childElementCount);
+  const gutterWidth = hasGutter ? gutter.getBoundingClientRect().width : 0;
+  const width = Math.max(80, scroll.clientWidth - gutterWidth);
+  ta.style.width = width + "px";
+  const contentWidth = Math.max(1, width - metrics.padX);
+  const rows = (!hasGutter && lines.length > 1000)
+    ? lines.map(() => 1)
+    : measureWrappedRows(ta, contentWidth, lines, metrics.lineHeight);
+  let totalRows = 0;
+  for(let i = 0; i < rows.length; i++) totalRows += rows[i];
+  if(hasGutter && gutter.children.length === rows.length) {
+    for(let i = 0; i < rows.length; i++) {
+      gutter.children[i].style.height = (rows[i] * metrics.lineHeight) + "px";
+    }
+  }
+  const minHeight = Math.max(metrics.lineHeight, scroll.clientHeight - metrics.padY);
+  ta.style.height = Math.max(minHeight, totalRows * metrics.lineHeight) + "px";
+}
+
+function fitBinaryEditors() {
+  if(!binary || !decimal) return;
+  const scroll = document.getElementById("binary-scroll");
+  if(!scroll || scroll.classList.contains("hidden")) return;
+  if(scroll.clientWidth <= 0 || scroll.clientHeight <= 0) return;
+  const binaryMetrics = editorMetrics(binary);
+  const readableMetrics = editorMetrics(decimal);
+  const lines = Math.max(editorLineCount(binary.value), editorLineCount(decimal.value));
+  const container = document.getElementById("binary-container");
+  const gutter = container ? container.querySelector(".line-numbers") : null;
+  const gutterWidth = gutter && gutter.childElementCount ? gutter.getBoundingClientRect().width : 0;
+  const binaryWidth = binary.offsetWidth || (8 * (parseFloat(getComputedStyle(binary).fontSize) || 13) + binaryMetrics.padX);
+  const readableMin = Math.max(80, scroll.clientWidth - gutterWidth - binaryWidth);
+  const readableLen = editorMaxLineLength(decimal.value);
+  decimal.style.width = `max(${readableMin}px, calc(${readableLen}ch + ${readableMetrics.padX}px))`;
+  const minHeight = Math.max(binaryMetrics.lineHeight, scroll.clientHeight - binaryMetrics.padY);
+  const height = Math.max(minHeight, lines * binaryMetrics.lineHeight) + "px";
+  binary.style.height = height;
+  decimal.style.height = height;
+}
+
+function fitAllEditors() {
+  fitSingleEditor(bscriptElt, document.getElementById("bscript-scroll"));
+  fitSingleEditor(bssemblyElt, document.getElementById("bssembly-scroll"));
+  fitBinaryEditors();
+}
+
+function scheduleEditorFit() {
+  if(editorFitRaf) return;
+  editorFitRaf = requestAnimationFrame(() => {
+    editorFitRaf = 0;
+    fitAllEditors();
+  });
 }
 
 /*  Syntax highlighting */
@@ -607,10 +790,9 @@ function syntaxBscript(code) {
   .replace(/(\w+)(\.)/g, "{'obj'{$1}'obj'}$2")
   .replace(/\{'(str)'\{(.*?)\}'str'\}/g, removeRegex)
   .replace(/\{'(cmnt)'\{(.*?)\}'cmnt'\}/g, removeRegex)
-  .replace(/\&/g, '&amp;')
-  .replace(/ /g, '&nbsp;');
+  .replace(/\&/g, '&amp;');
   while(res.match(/\{'.*?'\{.*?\}'.*?'\}/g)) res = res.replace(/\{'(.*?)'\{(.*?)\}'.*?'\}/g, "<span class='$1'>$2</span>");
-  return res.replace(/\n/g, "<br>")+"<br>";
+  return res.replace(/\n/g, "<br>");
 }
 
 /**

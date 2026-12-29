@@ -18,59 +18,123 @@
   </head>
   <body>
     <div id="main">
-      <div id="left">
-        <h1>Bscript <span class="closer">></span></h1>
-        <div class="scroll">
-          <div class="code-container" id="bscript-container">
-            <div class="line-numbers" id="bscript-lines"></div>
-            <div class="syntax-container">
-              <textarea class="code" id="bscript-code" placeholder="Bscript Code" spellcheck="false"></textarea>
-              <code id="bscript-syntax" class="syntax"></code>
+      <header id="app-topbar">
+        <div class="app-brand">
+          <span class="app-mark" aria-hidden="true">B</span>
+          <span class="app-title">Bssembler</span>
+          <span class="app-subtitle">Bscript workspace</span>
+          <span id="build-state" class="app-state-pill" data-state="ready">Ready</span>
+        </div>
+        <div class="app-topbar-actions">
+          <a class="app-btn app-link-btn" href="./documentation.html" target="_blank" rel="noopener">Documentation <span aria-hidden="true">↗</span></a>
+          <button id="binary-emulate-v2" class="app-btn app-btn-primary" type="button" title="Compile and open the emulator">Emulate</button>
+        </div>
+      </header>
+
+      <div id="workspace">
+        <div id="left" class="editor-workspace">
+          <section class="app-card editor-card source-card" id="bscript-card" aria-labelledby="bscript-heading">
+            <div class="app-card-head">
+              <div class="app-card-title-group">
+                <h2 id="bscript-heading">Bscript</h2>
+                <span class="app-badge">Source</span>
+              </div>
+              <div class="app-card-actions">
+                <button id="bscript-compile-v2" class="app-btn app-btn-small app-btn-accent" type="button" title="Compile Bscript into Bssembly and binary">Compile</button>
+                <button id="bscript-open" class="app-btn app-btn-small" type="button">Open</button>
+                <button id="bscript-save" class="app-btn app-btn-small hidden" type="button">Save</button>
+                <button id="bscript-save-as" class="app-btn app-btn-small" type="button">Save As</button>
+                <button id="bscript-download" class="app-btn app-btn-small" type="button">Download</button>
+                <button class="app-btn app-btn-icon closer" type="button" data-target="bscript-scroll" aria-expanded="true" aria-label="Collapse Bscript panel" title="Collapse panel">▾</button>
+              </div>
             </div>
-          </div>
-          <div class="buttons">
-            <!-- <button id="bscript-compile">Compile</button> -->
-            <button id="bscript-compile-v2">Compile</button>
-            <button id="bscript-download">Download</button>
-            <button id="bscript-open">Open</button>
-            <button id="bscript-save" class="hidden">Save</button>
-            <button id="bscript-save-as">Save As</button>
+            <div class="scroll editor-scroll" id="bscript-scroll">
+              <div class="code-container" id="bscript-container">
+                <div class="line-numbers" id="bscript-lines" aria-hidden="true"></div>
+                <div class="syntax-container">
+                  <textarea class="code" id="bscript-code" placeholder="Bscript Code" spellcheck="false" wrap="soft" aria-label="Bscript source code"></textarea>
+                  <code id="bscript-syntax" class="syntax" aria-hidden="true"></code>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div class="editor-bottom-row">
+            <section class="app-card editor-card asm-card" id="bssembly-card" aria-labelledby="bssembly-heading">
+              <div class="app-card-head">
+                <div class="app-card-title-group">
+                  <h2 id="bssembly-heading">Bssembly</h2>
+                  <span class="app-badge">Assembly</span>
+                </div>
+                <div class="app-card-actions">
+                  <button id="bssembly-compile" class="app-btn app-btn-small app-btn-accent" type="button" title="Assemble Bssembly into binary">Compile</button>
+                  <button id="bssembly-open" class="app-btn app-btn-small" type="button">Open</button>
+                  <button id="bssembly-save" class="app-btn app-btn-small hidden" type="button">Save</button>
+                  <button id="bssembly-save-as" class="app-btn app-btn-small" type="button">Save As</button>
+                  <button id="bssembly-download" class="app-btn app-btn-small" type="button">Download</button>
+                  <button class="app-btn app-btn-icon closer" type="button" data-target="bssembly-scroll" aria-expanded="true" aria-label="Collapse Bssembly panel" title="Collapse panel">▾</button>
+                </div>
+              </div>
+              <div class="scroll editor-scroll" id="bssembly-scroll">
+                <div class="code-container" id="bssembly-container">
+                  <div class="line-numbers" id="bssembly-lines" aria-hidden="true"></div>
+                  <textarea class="code" id="bssembly-code" placeholder="Bssembly Code" spellcheck="false" wrap="soft" aria-label="Bssembly code"></textarea>
+                </div>
+              </div>
+            </section>
+
+            <section class="app-card editor-card binary-card" id="binary-card" aria-labelledby="binary-heading">
+              <div class="app-card-head">
+                <div class="app-card-title-group">
+                  <h2 id="binary-heading">Binary</h2>
+                  <span class="app-badge">Bits / Listing</span>
+                </div>
+                <div class="app-card-actions">
+                  <button id="binary-open" class="app-btn app-btn-small" type="button">Open</button>
+                  <button id="binary-save" class="app-btn app-btn-small hidden" type="button">Save</button>
+                  <button id="binary-save-as" class="app-btn app-btn-small" type="button">Save As</button>
+                  <button id="binary-download" class="app-btn app-btn-small" type="button">Download</button>
+                  <button class="app-btn app-btn-icon closer" type="button" data-target="binary-scroll" aria-expanded="true" aria-label="Collapse Binary panel" title="Collapse panel">▾</button>
+                </div>
+              </div>
+              <div class="scroll editor-scroll" id="binary-scroll">
+                <div class="code-container editor-dual" id="binary-container">
+                  <div class="line-numbers" id="binary-lines" aria-hidden="true"></div>
+                  <textarea class="code" id="binary-code" placeholder="Binary Output" spellcheck="false" wrap="off" aria-label="Binary bits"></textarea>
+                  <textarea class="code" id="readable-code" placeholder="Readable Output" spellcheck="false" wrap="off" aria-label="Readable binary listing" disabled></textarea>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
-        <h1>Bssembly <span class="closer">></span></h1>
-        <div class="scroll">
-          <div class="code-container" id="bssembly-container">
-            <div class="line-numbers" id="bssembly-lines"></div>
-            <textarea class="code" id="bssembly-code" placeholder="Bssembly Code" spellcheck="false"></textarea>
-          </div>
-          <div class="buttons">
-            <button id="bssembly-compile">Compile</button>
-            <button id="bssembly-download">Download</button>
-            <button id="bssembly-open">Open</button>
-            <button id="bssembly-save" class="hidden">Save</button>
-            <button id="bssembly-save-as">Save As</button>
-          </div>
-        </div>
-        <h1>Binary <span class="closer">></span></h1>
-        <div class="scroll">
-          <div class="code-container" id="binary-container">
-            <div class="line-numbers" id="binary-lines"></div>
-            <textarea class="code" id="binary-code" placeholder="Binary Output" spellcheck="false"></textarea>
-            <textarea class="code" id="readable-code" placeholder="Readable Output" spellcheck="false" disabled></textarea>
-          </div>
-          <div class="buttons">
-            <button id="binary-download">Download</button>
-            <button id="binary-open">Open</button>
-            <button id="binary-save" class="hidden">Save</button>
-            <button id="binary-save-as">Save As</button>
-          </div>
-        </div>
-      </div>
-      <div id="right">
-        <div id="documentation">
-          <a href="./documentation.html" target="_blank">Documentation<span class="pxl">!</span></a>
-          <details id="cheat-sheet" open>
-            <summary title="Collapse or expand the instruction cheat sheet">Cheat sheet</summary>
+
+        <aside id="right" class="app-sidebar" aria-label="Diagnostics and reference">
+          <section class="app-card diagnostics-card" aria-labelledby="diagnostics-heading">
+            <div class="app-card-head">
+              <h2 id="diagnostics-heading">Diagnostics</h2>
+              <span class="app-badge">Compiler</span>
+            </div>
+            <div id="compiler-errors" role="status" aria-live="polite"></div>
+          </section>
+
+          <div id="documentation">
+            <section class="app-card links-card" aria-labelledby="reference-heading">
+              <div class="app-card-head">
+                <h2 id="reference-heading">Reference</h2>
+                <span class="app-badge">Docs</span>
+              </div>
+              <div class="app-link-list">
+                <a href="./documentation.html" target="_blank" rel="noopener"><span>Documentation <span class="pxl">!</span></span><span aria-hidden="true">↗</span></a>
+                <a href="./bitmapDrawer/" target="_blank" rel="noopener"><span>Bitmap drawer</span><span aria-hidden="true">↗</span></a>
+                <a href="./romEditor/" target="_blank" rel="noopener"><span>ROM editor</span><span aria-hidden="true">↗</span></a>
+              </div>
+            </section>
+
+            <details id="cheat-sheet" class="app-card cheat-card" open>
+              <summary class="app-card-head">
+                <span class="app-card-title">Cheat sheet</span>
+                <span class="app-badge">Instructions</span>
+              </summary>
           <pre>
 Datatypes:
 pointer = &lt;&gt;
@@ -169,51 +233,177 @@ TIME16 - read millisecond timer &lt;target16&gt; (wraps at 65536)
 FRAME16 - read frame counter &lt;target16&gt; (wraps at 65536)
 FPS16 - set target FPS &lt;rate16&gt; (0 = rAF, 1-360)
 RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
-          </details>
-          <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
-          <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->
-          <a href="./bitmapDrawer/" target="_blank">bitmap drawer</a><br/>
-          <a href="./romEditor/" target="_blank">ROM editor</a>
-          
-        </div>
-        <!-- <button id="binary-emulate">Emulate</button> -->
-        <button id="binary-emulate-v2">Emulate</button>
-        <div id="compiler-errors"></div>
+            </details>
+          </div>
+        </aside>
       </div>
     </div>
-    <div id="popup" class="hidden">
-      <button id="popup-close">Close</button>
-      <div id="columns">
-        <div>
-          <canvas id="registries" width="240" height="9"></canvas>
-          <canvas id="memory" width="240" height="90"></canvas>
-          <button id="emulate-execute">Execute</button>
-          <button id="emulate-stop">Stop</button>
-          <button id="emulate-reset">Reset</button>
-          <button id="emulate-overclock">Overclock</button>
-          <button id="emulate-step">Step</button>
-          Cursor: <span id="cursor-pos">0</span>
-          Command: <span id="command">0</span><br/>
-          RAM Height: <input id="memory-height" type="number" value="128" min="1" max="2048" step="1" title="Rows of 256 bits (32 bytes); 128 rows = 4 KB, 2048 rows = 64 KB"/>
-          <h1>ROM: <span id="rom-bank">0</span></h1>
-          <div class="buttons">
-            <button id="rom-import">Import .bsrom</button>
-            <button id="rom-export">Export .bsrom</button>
-            <input id="rom-file" type="file" accept=".bsrom,text/plain" style="display:none">
+    <div id="popup" class="hidden" data-run-state="ready" data-side-tab="inspect">
+      <header id="emulator-topbar">
+        <div class="emu-topbar-left">
+          <button id="popup-close" type="button" title="Return to editor"><span aria-hidden="true">←</span> Editor</button>
+          <div class="emu-title-group">
+            <span class="emu-title">Emulator</span>
+            <span id="run-state" class="emu-state-pill" data-state="ready">Ready</span>
           </div>
         </div>
-        <div id="screen-container">
-          <canvas id="screen" width="256" height="256" tabindex="0" style="background-color: #000; image-rendering: pixelated; image-rendering: crisp-edges;"></canvas>
-          <div>
-            <input id="screen-color" type="color" value="#ffffff">
-            Scale <input type="range" id="scale" value="2" min="1" max="8" step="1"><br/>
-            target fps <input id="target-fps" type="number" value="0" min="0" max="360">
-            fps: <span id="screen-fps"></span><br/>
-            Static Jump <input type="checkbox" onclick="jumpMode = +!jumpMode">
-            Volume <input type="range" id="volume" value="0.2" min="0" max="1" step="0.01">
-          </div>
-          <div id="log">
+        <div class="emu-transport" role="group" aria-label="Execution controls">
+          <button id="emulate-execute" class="emu-btn emu-btn-primary" type="button">Execute</button>
+          <button id="emulate-stop" class="emu-btn" type="button">Stop</button>
+          <button id="emulate-step" class="emu-btn" type="button">Step</button>
+          <button id="emulate-reset" class="emu-btn" type="button">Reset</button>
+          <span class="emu-toolbar-sep" aria-hidden="true"></span>
+          <button id="emulate-overclock" class="emu-btn emu-toggle" type="button" aria-pressed="false" title="Run up to 10,000 instructions per tick">Overclock<span class="emu-toggle-state" aria-hidden="true"></span></button>
+        </div>
+      </header>
 
+      <div class="emu-workspace">
+        <aside id="emu-rail-left" class="emu-rail emu-rail-left" aria-label="Machine inspector">
+          <section class="emu-card" aria-labelledby="registers-heading">
+            <div class="emu-card-head">
+              <h2 id="registers-heading">Registers</h2>
+              <span class="emu-badge">256 × 8 bits</span>
+            </div>
+            <div class="emu-card-body">
+              <div id="register-host" class="emu-canvas-host">
+                <canvas id="registries" width="256" height="35" aria-label="Register bits"></canvas>
+              </div>
+              <p class="emu-hint">Four bands of 64 registers. White = 1, black = 0.</p>
+            </div>
+          </section>
+
+          <section class="emu-card" aria-labelledby="memory-heading">
+            <div class="emu-card-head">
+              <h2 id="memory-heading">Memory</h2>
+              <span id="memory-size" class="emu-badge">4 KB</span>
+            </div>
+            <div class="emu-card-body">
+              <div class="emu-field-row">
+                <label for="memory-height">RAM height</label>
+                <span class="emu-input-affix">
+                  <input id="memory-height" type="number" value="128" min="1" max="2048" step="1" title="Rows of 256 bits (32 bytes); 128 rows = 4 KB, 2048 rows = 64 KB"/>
+                  <span>rows</span>
+                </span>
+              </div>
+              <button id="memory-window-open" class="emu-btn emu-btn-wide" type="button">
+                <span id="memory-window-open-label">Open memory window</span>
+                <span aria-hidden="true">↗</span>
+              </button>
+              <div class="emu-memory-status">
+                <span id="memory-window-status" class="emu-window-status" data-state="closed">Window closed</span>
+              </div>
+              <p class="emu-hint">Opens a live, memory-only view in its own window.</p>
+            </div>
+          </section>
+
+          <section class="emu-card" aria-labelledby="rom-heading">
+            <div class="emu-card-head">
+              <h2 id="rom-heading">ROM</h2>
+              <span class="emu-badge">Bank <span id="rom-bank">0</span></span>
+            </div>
+            <div class="emu-card-body">
+              <div class="emu-meta">256 banks × 64 KB · 16 MB</div>
+              <div class="emu-button-row">
+                <button id="rom-import" class="emu-btn" type="button">Import .bsrom</button>
+                <button id="rom-export" class="emu-btn" type="button">Export .bsrom</button>
+              </div>
+              <input id="rom-file" type="file" accept=".bsrom,text/plain" style="display:none">
+            </div>
+          </section>
+        </aside>
+
+        <div id="emu-side-tabs" class="emu-side-tabs" role="tablist" aria-label="Side panels">
+          <button type="button" class="emu-tab" role="tab" data-side-tab-button="inspect" aria-selected="true">Inspect</button>
+          <button type="button" class="emu-tab" role="tab" data-side-tab-button="output" aria-selected="false">Output</button>
+          <button type="button" class="emu-tab" role="tab" data-side-tab-button="settings" aria-selected="false">Settings</button>
+        </div>
+
+        <main id="emu-stage" class="emu-card" aria-labelledby="display-heading">
+          <div class="emu-card-head">
+            <h2 id="display-heading">Display</h2>
+            <span class="emu-badge">256 × 256</span>
+          </div>
+          <div id="screen-stage" class="emu-screen-stage">
+            <div class="emu-screen-wrap">
+              <canvas id="screen" width="256" height="256" tabindex="0" aria-label="Emulator screen" style="background-color: #000; image-rendering: pixelated; image-rendering: crisp-edges;"></canvas>
+            </div>
+          </div>
+          <div class="emu-display-bar">
+            <div class="emu-control-group" role="group" aria-label="Display scale">
+              <span class="emu-control-label">Scale</span>
+              <button id="scale-fit" class="emu-btn emu-btn-small active" type="button" aria-pressed="true" title="Fit screen to the available display area">Fit</button>
+              <button id="scale-down" class="emu-btn emu-btn-icon" type="button" aria-label="Decrease display scale" title="Decrease scale">−</button>
+              <output id="scale-value" class="emu-scale-value" for="scale-fit scale-down scale-up">2×</output>
+              <button id="scale-up" class="emu-btn emu-btn-icon" type="button" aria-label="Increase display scale" title="Increase scale">+</button>
+            </div>
+            <span class="emu-toolbar-sep" aria-hidden="true"></span>
+            <label class="emu-color-control" for="screen-color">
+              <span class="emu-control-label">Draw color</span>
+              <input id="screen-color" type="color" value="#ffffff">
+            </label>
+          </div>
+        </main>
+
+        <aside id="emu-rail-right" class="emu-rail emu-rail-right" aria-label="Output and settings">
+          <section id="output-card" class="emu-card emu-output-card" aria-labelledby="output-heading">
+            <div class="emu-card-head">
+              <h2 id="output-heading">Output</h2>
+              <span class="emu-badge">OUT</span>
+            </div>
+            <div id="log" aria-label="Program output"></div>
+          </section>
+
+          <section id="settings-card" class="emu-card emu-settings-card" aria-labelledby="settings-heading">
+            <div class="emu-card-head">
+              <h2 id="settings-heading">Settings</h2>
+            </div>
+            <div class="emu-card-body">
+              <div class="emu-field-row">
+                <label for="target-fps">Target FPS</label>
+                <span class="emu-input-affix">
+                  <input id="target-fps" type="number" value="0" min="0" max="360" title="Target frames per second; 0 uses the display refresh rate"/>
+                  <span>0 = rAF</span>
+                </span>
+              </div>
+              <div class="emu-field-row emu-field-slider">
+                <label for="volume">Volume</label>
+                <input type="range" id="volume" value="0.2" min="0" max="1" step="0.01">
+                <output id="volume-value" for="volume">20%</output>
+              </div>
+              <details id="advanced-settings" class="emu-advanced">
+                <summary>Advanced</summary>
+                <label class="emu-check-row" for="static-jump">
+                  <input type="checkbox" id="static-jump">
+                  <span>Static Jump<small>Use absolute jump addresses (debug mode)</small></span>
+                </label>
+              </details>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <footer id="emulator-status" aria-label="Emulator status">
+        <span class="emu-status-item emu-status-state"><span class="emu-state-dot" aria-hidden="true"></span><span id="status-state" data-state="ready">Ready</span></span>
+        <span class="emu-status-sep" aria-hidden="true">·</span>
+        <span class="emu-status-item">Cursor <strong id="cursor-pos">0</strong></span>
+        <span class="emu-status-sep" aria-hidden="true">·</span>
+        <span class="emu-status-item">CMD <strong id="command">0</strong></span>
+        <span class="emu-status-sep" aria-hidden="true">·</span>
+        <span class="emu-status-item">FPS <strong id="screen-fps">0</strong> / target <strong id="status-target-fps">0</strong></span>
+        <span class="emu-status-sep" aria-hidden="true">·</span>
+        <span class="emu-status-item">RAM <strong id="status-ram">128 rows · 4 KB</strong></span>
+        <span class="emu-status-sep" aria-hidden="true">·</span>
+        <span class="emu-status-item">ROM bank <strong id="status-rom-bank">0</strong></span>
+      </footer>
+
+      <div id="memory-modal" class="memory-modal hidden" role="dialog" aria-modal="true" aria-labelledby="memory-modal-title">
+        <div class="memory-modal-panel">
+          <div class="memory-modal-head">
+            <h2 id="memory-modal-title">Memory</h2>
+            <button id="memory-modal-close" class="emu-btn emu-btn-small" type="button">Close</button>
+          </div>
+          <div id="memory-modal-body" class="memory-modal-body">
+            <canvas id="memory-modal-canvas" aria-label="Memory bits"></canvas>
           </div>
         </div>
       </div>
