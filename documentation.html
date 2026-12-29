@@ -117,6 +117,20 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
 <span class="fun">div16</span>(big, <span class="num">10u16</span>, result) <span class="cmnt">; 16-bit quotient</span>
 <span class="fun">rnd16</span>(<span class="num">0u16</span>, <span class="num">65535u16</span>, result) <span class="cmnt">; inclusive 16-bit random</span></pre>
     <p><code>rnd16(min, max, target)</code> returns an inclusive random 16-bit value. <code>sin16(angle, target)</code> and <code>cos16(angle, target)</code> take a full-turn angle from 0 to 65535 and return an unsigned 16-bit wave value from 0 to 65535, with 32768 as the centre (zero crossing).</p>
+    <h3>Text and fonts</h3>
+    <p><code>TXT</code> and <code>TXT16</code> draw printable ASCII (32-126) using built-in bitmap fonts. The <code>x, y</code> position is the top-left corner of the character cell. Both instructions use the current text mode; each character occupies a fixed cell with built-in spacing, so rows and columns never overlap when spaced by the cell size.</p>
+    <ul>
+      <li>Mode 0 - Large uppercase: 8 x 12 cell, 8 px advance, 12 px line pitch (original 16 px font; letters forced to uppercase; screen fits 32 x 21)</li>
+      <li>Mode 1 - Large lowercase: 8 x 12 cell, 8 px advance, 12 px line pitch (original 16 px font; letters forced to lowercase; screen fits 32 x 21)</li>
+      <li>Mode 2 - Small uppercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to uppercase; screen fits 51 x 28)</li>
+      <li>Mode 3 - Small lowercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to lowercase; screen fits 51 x 28)</li>
+    </ul>
+    <p>The large font uses the original 16 px <code>slkscr</code> glyphs. Only the six glyphs that overflowed the 12 px cell height (<code>$</code>, <code>%</code>, <code>^</code>, <code>`</code>, <code>i</code>, <code>j</code>) are shortened, nudged or clipped to fit. Normal mode is 0. Reset/Execute restores mode 0. Use <code>font(mode)</code> to change the mode while the program is running; it affects all later text draws without clearing the screen. Values above 3 clamp to 3.</p>
+    <pre>
+<span class="fun">font</span>(<span class="num">0</span>) <span class="cmnt">; large uppercase (default)</span>
+<span class="fun">font</span>(<span class="num">1</span>) <span class="cmnt">; large lowercase</span>
+<span class="fun">font</span>(<span class="num">2</span>) <span class="cmnt">; small uppercase</span>
+<span class="fun">font</span>(<span class="num">3</span>) <span class="cmnt">; small lowercase</span></pre>
     <h3>Hardware timers</h3>
     <p>The timer block provides two free-running 16-bit counters that start at 0 when the machine is reset and wrap around at 65536. Reads are atomic, so the low and high bytes are always from the same count.</p>
     <p><code>time16(target)</code> reads the millisecond counter. It advances in real time (1 tick per ms) whether the program is running or stopped, and wraps every 65.536 seconds. <code>frame16(target)</code> reads the rendered-frame counter, which increments once per rendered frame and wraps every 65536 frames (about 18 minutes at 60 FPS). Because both counters wrap, compare each reading with the previous one and treat a smaller reading as a wrap.</p>
@@ -182,8 +196,9 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>RND16 - 16-bit random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
       <li>BSL - shift left &lt;source&gt; &lt;target&gt;</li>
       <li>BSR - shift right &lt;source&gt; &lt;target&gt;</li>
-      <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt;</li>
-      <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt;</li>
+      <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos is top-left of glyph cell)</li>
+      <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos is top-left of glyph cell)</li>
+      <li>FONT - select text mode &lt;mode&gt; (0 large uppercase, 1 large lowercase, 2 small uppercase, 3 small lowercase)</li>
       <li>DLT - delta time &lt;target&gt;</li>
       <li>SYN - sync with screen refresh</li>
       <li>TIME16 - read the 16-bit millisecond timer &lt;target&gt;</li>
@@ -225,6 +240,7 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>OCLK - 1 (set overclock &lt;flag&gt;)</li>
       <li>FPS16 - 1 (set target FPS &lt;rate16&gt;)</li>
       <li>RAMH16 - 1 (set RAM height &lt;rows16&gt;)</li>
+      <li>FONT - 1 (select text mode &lt;mode&gt;: 0 large uppercase, 1 large lowercase, 2 small uppercase, 3 small lowercase)</li>
       <li>BSL16 - 2</li>
       <li>BSR16 - 2</li>
       <li>EQL16 - 3</li>

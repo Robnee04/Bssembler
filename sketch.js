@@ -763,6 +763,7 @@ const ARGs = {
   'OCLK': 1,
   'FPS16': 1,
   'RAMH16': 1,
+  'FONT': 1,
 }
 
 const CMDs = Object.keys(ARGs);

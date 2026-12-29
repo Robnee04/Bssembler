@@ -50,6 +50,7 @@ document.getElementById("scale").value = scale;
 let cursor = 0;
 let exeTimeout = 0;
 let overclocked = false;
+let fontMode = 0;
 let toSync = false;
 let screenColor = localStorage.getItem("screenColor") ?? "#ffffff";
 document.getElementById("screen-color").value = screenColor;
@@ -182,6 +183,127 @@ function programRamHeight(rows) {
   setMemoryHeight(rows, true);
 }
 
+function normalizeFontMode(mode) {
+  mode = parseInt(mode, 10);
+  if(!Number.isFinite(mode) || mode < 0) return 0;
+  if(mode > 3) return 3;
+  return mode;
+}
+
+function setFontMode(mode) {
+  fontMode = normalizeFontMode(mode);
+}
+
+function mapGlyphCode(code, upper) {
+  if(code >= 97 && code <= 122) return upper ? code - 32 : code;
+  if(code >= 65 && code <= 90) return upper ? code : code + 32;
+  return code;
+}
+
+const LARGE_SPECIAL_SHIFT = { 37: 1, 94: 2, 96: 2 }; // %, ^, `
+const LARGE_DOLLAR_ROWS = [
+  "...##...",
+  "..####..",
+  ".##..##.",
+  ".##.....",
+  "..##....",
+  "...##...",
+  "....##..",
+  ".....##.",
+  ".##..##.",
+  "..####..",
+  "...##...",
+  "........",
+];
+
+function addGlyphToPath(rows, width, height, cellX, py) {
+  for(let row = 0; row < height; row++) {
+    const line = rows[row];
+    let runStart = -1;
+    for(let col = 0; col <= width; col++) {
+      const lit = col < width && line.charCodeAt(col) === 35;
+      if(lit && runStart < 0) runStart = col;
+      else if(!lit && runStart >= 0) {
+        sCtx.rect(cellX + runStart * scale, py + row * scale, (col - runStart) * scale, scale);
+        runStart = -1;
+      }
+    }
+  }
+}
+
+function drawLargeGlyph(code, x, y) {
+  const cx = x * scale;
+  const cy = y * scale;
+  sCtx.fillStyle = screenColor;
+  if(code === 36) { // $: shortened top/bottom stems to fit the 12 px cell
+    sCtx.beginPath();
+    addGlyphToPath(LARGE_DOLLAR_ROWS, 8, 12, cx, cy);
+    sCtx.fill();
+    return;
+  }
+  sCtx.font = (16 * scale) + "px slkscr";
+  sCtx.textBaseline = "alphabetic";
+  const shift = LARGE_SPECIAL_SHIFT[code] || 0;
+  const baseline = (y + BSS_FONTS.large.baseline + shift) * scale;
+  if(code === 105 || code === 106) { // i, j: clip the overflowing top dot row
+    sCtx.save();
+    sCtx.beginPath();
+    sCtx.rect(cx, cy, 8 * scale, 12 * scale);
+    sCtx.clip();
+    sCtx.fillText(String.fromCharCode(code), cx, baseline);
+    sCtx.restore();
+  } else {
+    sCtx.fillText(String.fromCharCode(code), cx, baseline);
+  }
+}
+
+function drawLargeText(text, x, y, upper) {
+  sCtx.fillStyle = screenColor;
+  sCtx.font = (16 * scale) + "px slkscr";
+  sCtx.textBaseline = "alphabetic";
+  let runStart = -1;
+  let run = "";
+  const flush = () => {
+    if(!run.length) return;
+    sCtx.fillText(run, (x + runStart * 8) * scale, (y + BSS_FONTS.large.baseline) * scale);
+    run = "";
+    runStart = -1;
+  };
+  for(let i = 0; i < text.length; i++) {
+    let code = mapGlyphCode(text.charCodeAt(i), upper);
+    if(code < 32 || code > 126) code = 32;
+    if(code === 36 || code === 37 || code === 94 || code === 96 || code === 105 || code === 106) {
+      flush();
+      drawLargeGlyph(code, x + i * 8, y);
+    } else {
+      if(runStart < 0) runStart = i;
+      run += String.fromCharCode(code);
+    }
+  }
+  flush();
+}
+
+function drawSmallText(text, x, y, upper) {
+  const font = BSS_FONTS.small;
+  const px = Math.round(x * scale);
+  const py = Math.round(y * scale);
+  sCtx.fillStyle = screenColor;
+  sCtx.beginPath();
+  for(let i = 0; i < text.length; i++) {
+    let code = mapGlyphCode(text.charCodeAt(i), upper);
+    if(code < 32 || code > 126) code = 32;
+    addGlyphToPath(font.rows[code - 32], font.width, font.height, px + i * font.advance * scale, py);
+  }
+  sCtx.fill();
+}
+
+function drawBitmapText(text, x, y) {
+  const mode = normalizeFontMode(fontMode);
+  const upper = (mode & 1) === 0;
+  if(mode >= 2) drawSmallText(text, x, y, upper);
+  else drawLargeText(text, x, y, upper);
+}
+
 initData();
 
 memoryHeightElt.addEventListener("change", function() {
@@ -282,6 +404,7 @@ function emulate(str) {
   cursor = 0;
   timerStartTime = performance.now();
   frameCounter = 0;
+  setFontMode(0);
   document.getElementById("emulate-stop").innerText = "Stop";
   resetSoundVoices();
   document.getElementById("log").innerText  = "";
@@ -499,9 +622,11 @@ function execute() {
       cursor+=7;
       break;
     case 31://TXT
-      sCtx.fillStyle = screenColor;
-      sCtx.font = (16*scale)+"px slkscr";
-      sCtx.fillText(String.fromCharCode(bin2dec(readPointer(cursor+3))), bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale+11*scale);
+      drawBitmapText(
+        String.fromCharCode(bin2dec(readPointer(cursor+3))),
+        bin2dec(readPointer(cursor+1)),
+        bin2dec(readPointer(cursor+2))
+      );
       cursor+=4;
       break;
     case 32://DLT
@@ -676,17 +801,13 @@ function execute() {
       break;
     case CMDs.indexOf("TXT16")://TXT16
       (()=>{
-      	let length = bin2dec(readPointer16(cursor+4));
-		let pointer = 0;
-		let text = 0;
-		let loc = bin2dec(readPointer16(cursor+3));
-		while(pointer < length) {
-	        let char = bin2dec(readByte(loc+pointer));
-	        text += String.fromCharCode(char);
-		}
-		sCtx.fillStyle = screenColor;
-        sCtx.font = (16*scale)+"px slkscr";
-		sCtx.fillText(text, bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale)+11*scale;
+        let length = bin2dec(readPointer16(cursor+4));
+        let loc = bin2dec(readPointer16(cursor+3));
+        let text = "";
+        for(let pointer = 0; pointer < length; pointer++) {
+          text += String.fromCharCode(bin2dec(readByte(loc+pointer)));
+        }
+        drawBitmapText(text, bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)));
       })();
       cursor+=5;
       break;
@@ -853,6 +974,10 @@ function execute() {
     break;
     case CMDs.indexOf("RAMH16")://RAMH16
       programRamHeight(bin2dec(readPointer16(cursor+1)));
+      cursor+=2;
+    break;
+    case CMDs.indexOf("FONT")://FONT
+      setFontMode(bin2dec(readPointer(cursor+1)));
       cursor+=2;
     break;
   }

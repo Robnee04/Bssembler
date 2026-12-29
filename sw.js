@@ -12,6 +12,7 @@ self.addEventListener("install", (event) => {
       "./style.css",
       "./documentation.css",
       "./sketch.js",
+      "./bitmap_font.js",
       "./emulator.js",
       "./index.js",
       "./parser.js",

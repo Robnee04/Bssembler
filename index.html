@@ -4,6 +4,7 @@
     <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/p5.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/addons/p5.sound.min.js"></script> -->
     <script src="sketch.js" defer></script>
+    <script src="bitmap_font.js" defer></script>
     <script src="emulator.js" defer></script>
     <script src="bresenham.js" defer></script>
     <!-- <script src="tokenizer.js" defer></script>
@@ -125,8 +126,9 @@ LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;
 PNT - point &lt;posx&gt; &lt;posy&gt;
 POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;}
 POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;
-TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt;
-TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt;
+TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos = top-left of cell)
+TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos = top-left of cell)
+FONT - text mode &lt;mode&gt; (0 large upper 8x12, 1 large lower 8x12, 2 small upper 5x9, 3 small lower 5x9)
 SYN - sync with screen refresh
 
 IO:
