@@ -1,0 +1,432 @@
+﻿; flappy_3d.bs
+;
+; 3D-styled Flappy Bird using the POLY instruction.
+; Models (9 rotated bird poses with baked wing, solid pipe shaft, wider pipe
+; tip, background, and ground) live in ROM as face lists and are copied one
+; at a time into a small shared RAM buffer only while they are being rendered.
+; Game state uses just a 6-byte pipe table in RAM; everything else lives in
+; registers.
+;
+; Controls:
+;   Space or Up arrow -> flap
+;   After "GAME OVER": release and tap Space/Up to restart
+;
+; Model ROM layout (see flappy_bird_rom.txt):
+;   0..1304   9 bird poses, 145 bytes each (velocity -4..+4, tilt -24..+24 deg)
+;   1305..1353 pipe shaft  (49 bytes, tiles seamlessly as a solid shaft)
+;   1354..1418 pipe tip    (65 bytes, wider octagonal collar)
+;   1419..1571 background  (153 bytes: sky bands, octagonal sun, clouds, hills)
+;   1572..1596 ground      (25 bytes: foreground strip)
+;
+; RAM layout (default 128 memory height = 4096 bytes):
+;   3300..3555  shared model render buffer
+;   3600..3631  polygon vertex scratch buffer
+;   3640..3645  2 pipes * (x, gapTop, scored)
+
+; --- ROM model constants ---
+var BIRD_ROM:u16 = 0u16
+var PIPE_ROM:u16 = 1305u16
+var CAP_ROM:u16 = 1354u16
+var BG_ROM:u16 = 1419u16
+var GROUND_ROM:u16 = 1572u16
+var BIRD_LEN:u16 = 145u16
+var PIPE_LEN:u16 = 49u16
+var CAP_LEN:u16 = 65u16
+var BG_LEN:u16 = 153u16
+var GROUND_LEN:u16 = 25u16
+
+; --- RAM scratch addresses ---
+var MODELBUF:u16 = 3300u16
+var POLYBUF:u16 = 3600u16
+var PIPEBASE:u16 = 3640u16
+var C3u16:u16 = 3u16
+
+; --- 16-bit math constants (physics uses 1/16 pixel fixed point) ---
+var C32767:u16 = 32767u16
+var ONE16:u16 = 1u16
+var SHIFT4:u16 = 4u16
+var POSEBIAS:u16 = 64u16    ; +4 px in fixed point for pose mapping
+var GA_MAX:u16 = 8u16       ; max gravity acceleration (0.5 px/frame^2)
+var YMAX:u16 = 3520u16      ; 220 px * 16
+var YMIN:u16 = 128u16       ; 8 px * 16
+var FLAPV:u16 = 65512u16    ; -1.5 px/frame in 1/16 fixed point
+
+; --- 16-bit working variables ---
+var by:u16 = 0              ; bird y position, fixed point (px * 16)
+var bv:u16 = 0              ; bird velocity, fixed point (signed, px/frame * 16)
+var ga:u16 = 1u16           ; gravity acceleration (ramps while falling)
+var yShift:u16 = 0          ; scratch for converting fixed y to screen y
+var pp:u16 = 0              ; pipe record pointer
+var mp:u16 = 0              ; model pointer in renderer
+var tp:u16 = 0              ; polygon buffer pointer in renderer
+var pose16:u16 = 0          ; pose index scratch
+var bAddr:u16 = 0           ; ROM address of current bird pose model
+
+; --- input / game state ---
+var k1 = 0
+var k2 = 0
+var key = 0
+var prevKey = 0
+var newpress = 0
+var dead = 0
+var birdY = 120
+var btop = 0
+var bbot = 0
+var pose = 0                ; 0..8 bird tilt pose
+var flag = 0
+var scoreTens = 0
+var scoreOnes = 0
+
+; --- pipe update / render variables ---
+var pi = 0
+var px = 0
+var gtop = 0
+var psc = 0
+var gbot = 0
+var sy = 0
+var capY = 0
+
+; --- renderer variables ---
+var fcnt = 0
+var fi = 0
+var vcount = 0
+var vi = 0
+var cr = 0
+var cg = 0
+var cb = 0
+var vx = 0
+var vy = 0
+var dx = 0
+var dy = 0
+
+; ============================================================
+; Startup / reset
+; ============================================================
+jmp(to:resetgame)
+
+loc:resetgame
+; initialize 2 pipe records: x = 219, 109; random gap; not scored
+cpy16(PIPEBASE, pp)
+px = 219
+pi = 0
+loc:reset_loop
+rnd(0, 3, gtop)
+mlt(gtop, 16, gtop)
+add(gtop, 48, gtop)
+put16(px, pp)
+inc16(pp)
+put16(gtop, pp)
+inc16(pp)
+put16(0, pp)
+inc16(pp)
+add(px, 146, px)            ; next pipe 110px to the left
+inc(pi)
+lth(pi, 2, to:reset_loop)
+
+by = 1920                   ; 120 px in 1/16 fixed point
+bv = 0
+ga = 1
+birdY = 120
+scoreTens = 0
+scoreOnes = 0
+dead = 0
+jmp(to:frame)
+
+; ============================================================
+; Main game loop
+; ============================================================
+loc:frame
+clb()
+
+; --- flap input: Space or Up arrow ---
+btn(32, k1)
+btn(38, k2)
+add(k1, k2, key)
+
+; newpress = 1 only on a fresh key press
+newpress = 0
+eql(key, 0, to:skip_newpress)
+eql(prevKey, 0, to:set_newpress)
+jmp(to:skip_newpress)
+loc:set_newpress
+newpress = 1
+loc:skip_newpress
+cpy(key, prevKey)
+
+; --- dead state ---
+eql(dead, 0, to:alive)
+eql(newpress, 0, to:dead_render)
+jmp(to:resetgame)
+loc:dead_render
+jmp(to:renderstart)
+
+; --- alive state ---
+loc:alive
+eql(newpress, 0, to:no_flap)
+cpy16(FLAPV, bv)
+cpy16(ONE16, ga)
+loc:no_flap
+
+; bird physics (fixed point, 1/16 px):
+;   acceleration ga is low while rising, then ramps up every frame
+;   the bird is falling, velocity bv integrates ga, position by integrates bv.
+add16(by, bv, by)
+add16(bv, ga, bv)
+; ramp gravity acceleration while falling/at apex, never while rising
+gth16(bv, C32767, flag)
+eql(flag, 1, to:no_ramp)
+lth16(ga, GA_MAX, flag)
+eql(flag, 0, to:no_ramp)
+add16(ga, ONE16, ga)
+loc:no_ramp
+
+; bounds / crash
+gth16(by, YMAX, flag)
+eql(flag, 1, to:bird_die)
+lth16(by, YMIN, flag)
+eql(flag, 1, to:bird_die)
+jmp(to:bird_ok)
+loc:bird_die
+dead = 1
+gth16(by, C32767, flag)
+eql(flag, 1, to:die_top)
+cpy16(YMAX, by)
+jmp(to:bird_ok)
+loc:die_top
+cpy16(YMIN, by)
+loc:bird_ok
+
+; convert fixed-point y to integer screen y, then hitbox [birdY+5, birdY+22]
+cpy16(by, yShift)
+bsr16(yShift, SHIFT4)
+cpy(yShift, birdY)
+add(birdY, 5, btop)
+add(birdY, 22, bbot)
+
+; --- update and collide both pipes ---
+cpy16(PIPEBASE, pp)
+pi = 0
+loc:pipeloopp
+ret16(pp, px)
+inc16(pp)
+ret16(pp, gtop)
+inc16(pp)
+ret16(pp, psc)
+; pp now points at scored byte
+
+lth(px, 1, to:p_respawn)
+add(px, 255, px)            ; move left 1 pixel
+
+; score when the pipe tip passes the bird (tip width 36: x+36 < 40)
+gth(px, 3, to:p_noscore)
+eql(psc, 1, to:p_noscore)
+inc(scoreOnes)
+lth(scoreOnes, 10, to:p_nocarry)
+scoreOnes = 0
+inc(scoreTens)
+loc:p_nocarry
+psc = 1
+loc:p_noscore
+
+; collision only when pipe x overlaps bird hitbox x [40..65]
+gth(px, 4, to:p_col2)
+jmp(to:p_store)
+loc:p_col2
+lth(px, 66, to:p_coltest)
+jmp(to:p_store)
+loc:p_coltest
+; top pipe hit if bird top < gapTop
+lth(btop, gtop, to:p_hit)
+; bottom pipe hit if bird bottom > gapTop + 96
+add(gtop, 96, gbot)
+gth(bbot, gbot, to:p_hit)
+jmp(to:p_store)
+loc:p_hit
+dead = 1
+jmp(to:p_store)
+
+loc:p_respawn
+px = 219
+rnd(0, 3, gtop)
+mlt(gtop, 16, gtop)
+add(gtop, 48, gtop)
+psc = 0
+
+loc:p_store
+put16(psc, pp)
+dec16(pp)
+put16(gtop, pp)
+dec16(pp)
+put16(px, pp)
+add16(pp, C3u16, pp)
+inc(pi)
+lth(pi, 2, to:pipeloopp)
+
+; ============================================================
+; Render everything
+; ============================================================
+loc:renderstart
+
+; --- background (sky, sun, clouds, hills) ---
+ipt16(BG_ROM, MODELBUF, BG_LEN)
+dx = 0
+dy = 0
+psh(3)
+jmp(to:render)
+
+; --- pipe shafts: load once, tile seamlessly for each pipe ---
+ipt16(PIPE_ROM, MODELBUF, PIPE_LEN)
+cpy16(PIPEBASE, pp)
+pi = 0
+loc:pipedraw_body_loop
+ret16(pp, px)
+inc16(pp)
+ret16(pp, gtop)
+inc16(pp)
+inc16(pp)                   ; skip scored byte
+dx = px
+add(gtop, 240, capY)        ; capY = gapTop - 16
+
+; top pipe shaft: segments from 0 to capY-1, step 16
+sy = 0
+loc:top_seg_loop
+dy = sy
+psh(3)
+jmp(to:render)
+add(sy, 16, sy)
+lth(sy, capY, to:top_seg_loop)
+
+; bottom pipe shaft: from gapTop+112 to bottom, step 16
+add(gtop, 112, sy)
+loc:bot_seg_loop
+dy = sy
+psh(3)
+jmp(to:render)
+add(sy, 16, sy)
+lth(sy, 240, to:bot_seg_loop) ; stop before 240+16 wraps to 0
+
+inc(pi)
+lth(pi, 2, to:pipedraw_body_loop)
+
+; --- pipe tips: wider octagonal collars, 2 per pipe ---
+ipt16(CAP_ROM, MODELBUF, CAP_LEN)
+cpy16(PIPEBASE, pp)
+pi = 0
+loc:pipedraw_cap_loop
+ret16(pp, px)
+inc16(pp)
+ret16(pp, gtop)
+inc16(pp)
+inc16(pp)
+dx = px
+add(gtop, 240, capY)        ; top tip at gapTop - 16
+dy = capY
+psh(3)
+jmp(to:render)
+add(gtop, 96, dy)           ; bottom tip at gapBottom
+psh(3)
+jmp(to:render)
+inc(pi)
+lth(pi, 2, to:pipedraw_cap_loop)
+
+; --- foreground ground strip (covers pipe bottoms) ---
+ipt16(GROUND_ROM, MODELBUF, GROUND_LEN)
+dx = 0
+dy = 0
+psh(3)
+jmp(to:render)
+
+; --- bird pose from fixed-point vertical velocity: (bv + 4px) >> 4, clamped 0..8 ---
+add16(bv, POSEBIAS, pose16)
+bsr16(pose16, SHIFT4)
+cpy(pose16, pose)
+lth(pose, 9, to:pose_ok)
+pose = 8
+loc:pose_ok
+clr16(bAddr)
+cpy(pose, bAddr)
+mlt16(bAddr, BIRD_LEN, bAddr)
+add16(bAddr, BIRD_ROM, bAddr)
+ipt16(bAddr, MODELBUF, BIRD_LEN)
+dx = 32
+add(birdY, 253, dy)         ; local pivot y=16 maps to birdY+13
+psh(3)
+jmp(to:render)
+
+; ============================================================
+; HUD / game over overlay
+; ============================================================
+eql(dead, 0, to:draw_score)
+
+; "GAME OVER" in white using single-character TXT
+rgb(255, 255, 255)
+px = 72
+txt(px, 112, 71)            ; G
+add(px, 12, px)
+txt(px, 112, 65)            ; A
+add(px, 12, px)
+txt(px, 112, 77)            ; M
+add(px, 12, px)
+txt(px, 112, 69)            ; E
+add(px, 12, px)
+txt(px, 112, 32)            ; space
+add(px, 12, px)
+txt(px, 112, 79)            ; O
+add(px, 12, px)
+txt(px, 112, 86)            ; V
+add(px, 12, px)
+txt(px, 112, 69)            ; E
+add(px, 12, px)
+txt(px, 112, 82)            ; R
+jmp(to:after_overlay)
+
+loc:draw_score
+rgb(255, 255, 255)
+add(scoreTens, 48, cr)
+add(scoreOnes, 48, cg)
+txt(116, 10, cr)
+txt(132, 10, cg)
+
+loc:after_overlay
+syn()
+jmp(to:frame)
+
+; ============================================================
+; Render a ROM-loaded model from MODELBUF at translation (dx, dy)
+; Model format: faceCount, then per face: r,g,b,vertCount,(x,y)...
+; ============================================================
+loc:render
+cpy16(MODELBUF, mp)
+ret16(mp, fcnt)
+inc16(mp)
+fi = 0
+loc:face_loop
+ret16(mp, cr)
+inc16(mp)
+ret16(mp, cg)
+inc16(mp)
+ret16(mp, cb)
+inc16(mp)
+ret16(mp, vcount)
+inc16(mp)
+rgb(cr, cg, cb)
+cpy16(POLYBUF, tp)
+vi = 0
+loc:vert_loop
+ret16(mp, vx)
+inc16(mp)
+ret16(mp, vy)
+inc16(mp)
+add(vx, dx, vx)
+add(vy, dy, vy)
+put16(vx, tp)
+inc16(tp)
+put16(vy, tp)
+inc16(tp)
+inc(vi)
+lth(vi, vcount, to:vert_loop)
+poly(0, vcount, POLYBUF)
+inc(fi)
+lth(fi, fcnt, to:face_loop)
+pop()
+

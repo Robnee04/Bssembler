@@ -615,6 +615,14 @@ function execute() {
     })();
     cursor+=4;
     break;
+    case CMDs.indexOf("POLY")://POLY
+      drawPolygon(
+        bin2dec(readPointer16(cursor+3)),
+        bin2dec(readPointer(cursor+2)),
+        bin2dec(readPointer(cursor+1))
+      );
+      cursor+=4;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -697,6 +705,60 @@ function nextExecute(time) {
 function setPixel(x, y) {
   sCtx.fillStyle = screenColor;
   sCtx.fillRect(x*scale, y*scale, scale, scale);
+}
+
+// POLY helper: draws a polygon whose vertices are stored in RAM as
+// consecutive (x, y) byte pairs starting at byte address `base`.
+// mode 0 = filled, 1 = outline, 2 = filled then outlined.
+function drawPolygon(base, count, mode) {
+  if(count < 3) return;
+  const xs = new Array(count);
+  const ys = new Array(count);
+  for(let i = 0; i < count; i++) {
+    xs[i] = bin2dec(readByte(base + i*2));
+    ys[i] = bin2dec(readByte(base + i*2 + 1));
+  }
+  if(mode === 0 || mode === 2) {
+    let minY = 255;
+    let maxY = 0;
+    for(let i = 0; i < count; i++) {
+      if(ys[i] < minY) minY = ys[i];
+      if(ys[i] > maxY) maxY = ys[i];
+    }
+    minY = Math.max(0, minY);
+    maxY = Math.min(255, maxY);
+    sCtx.fillStyle = screenColor;
+    const hits = [];
+    for(let y = minY; y <= maxY; y++) {
+      const yc = y + 0.5;
+      hits.length = 0;
+      for(let i = 0; i < count; i++) {
+        const j = (i + 1) % count;
+        const y0 = ys[i], y1 = ys[j];
+        if((y0 <= yc && y1 > yc) || (y1 <= yc && y0 > yc)) {
+          const x0 = xs[i], x1 = xs[j];
+          hits.push(x0 + (yc - y0) * (x1 - x0) / (y1 - y0));
+        }
+      }
+      hits.sort((a, b) => a - b);
+      for(let k = 0; k + 1 < hits.length; k += 2) {
+        let x0 = Math.ceil(hits[k] - 0.5);
+        let x1 = Math.floor(hits[k + 1] - 0.5);
+        if(x1 < 0 || x0 > 255) continue;
+        if(x0 < 0) x0 = 0;
+        if(x1 > 255) x1 = 255;
+        if(x1 >= x0) {
+          sCtx.fillRect(x0*scale, y*scale, (x1 - x0 + 1)*scale, scale);
+        }
+      }
+    }
+  }
+  if(mode === 1 || mode === 2) {
+    for(let i = 0; i < count; i++) {
+      const j = (i + 1) % count;
+      plotLine(xs[i], ys[i], xs[j], ys[j]);
+    }
+  }
 }
 
 function gamepadAxis(gamepad, axis) {

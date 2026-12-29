@@ -730,6 +730,7 @@ const ARGs = {
   'XPT16': 3,
   'GPBTN': 3,
   'GPJOY': 3,
+  'POLY': 3,
 }
 
 const CMDs = Object.keys(ARGs);

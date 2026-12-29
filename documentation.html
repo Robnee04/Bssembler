@@ -70,6 +70,25 @@ foobar = foo + bar
 <span class="fun">ret16</span>(<span class="num">256u16</span>, baz)
 <span class="fun">out</span>(baz)<span class="cmnt">; -> <span class="num">69</span></span>
 <span class="fun">out16</span>(bar)<span class="cmnt">; -> <span class="num">1024</span></span></pre>
+    <h3>Drawing polygons</h3>
+    <p>Use <code>poly</code> to draw a whole polygon in a single instruction. It draws with the current screen color. Vertices are stored in RAM as consecutive pairs of bytes: an X coordinate followed by a Y coordinate (0-255). The arguments are the drawing mode, the number of vertices, and the 16-bit RAM address of the first vertex.</p>
+    <ul>
+      <li>mode 0 - filled polygon</li>
+      <li>mode 1 - outlined polygon (wireframe)</li>
+      <li>mode 2 - filled and outlined</li>
+    </ul>
+    <p>Concave and self-intersecting polygons are supported (even-odd fill). Triangles (3 vertices) are the building block of 3D graphics: project your vertices, sort the faces, set the shade with <code>rgb</code>, then fill each face with one <code>poly</code> call.</p>
+    <pre>
+var mode = 0
+var count = 3
+put16(128, 512u16) <span class="cmnt">; vertex 0 x</span>
+put16(20, 513u16)  <span class="cmnt">; vertex 0 y</span>
+put16(220, 514u16) <span class="cmnt">; vertex 1 x</span>
+put16(40, 515u16)  <span class="cmnt">; vertex 1 y</span>
+put16(160, 516u16) <span class="cmnt">; vertex 2 x</span>
+put16(220, 517u16) <span class="cmnt">; vertex 2 y</span>
+<span class="fun">rgb</span>(<span class="num">80</span>, <span class="num">200</span>, <span class="num">120</span>)
+<span class="fun">poly</span>(mode, count, <span class="num">512u16</span>)</pre>
     <h3>Playing sound</h3>
     <p>Use 5 different waves to make noises.</p>
     <pre>
@@ -79,7 +98,7 @@ foobar = foo + bar
 <span class="fun">snd</span>(<span class="num">3</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;noise</span>
 <span class="fun">snd</span>(<span class="num">4</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;sine</span></pre>
     <h3>Instructions</h3>
-    <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. There are 59 instructions, each with a unique number. The instructions are listed below.</p>
+    <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
     <ul>
       <li>EXT - exit</li>
       <li>SET - set &lt;target&gt; [byte]</li>
@@ -109,6 +128,7 @@ foobar = foo + bar
       <li>COL - color &lt;source&gt;</li>
       <li>LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;</li>
       <li>PNT - point &lt;posx&gt; &lt;posy&gt;</li>
+      <li>POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} (mode 0 fill, 1 outline, 2 both)</li>
       <li>BTN - is key down &lt;keycode&gt; &lt;target&gt;</li>
       <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
       <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>

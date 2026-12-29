@@ -1,0 +1,476 @@
+; rotating_octahedron.bs
+;
+; A rotating 3D octahedron drawn with the POLY instruction.
+; Each of the 8 triangular faces has its own RGB color, and the faces
+; are back-face culled, so only the visible half is drawn each frame.
+;
+; Controls:
+;   Left / Right arrows -> rotate around Y axis
+;   Up / Down arrows    -> rotate around X axis
+;
+; Uses the default RAM height (128 -> 4096 bytes). Vertex and face data
+; live at byte address 2048, far above this program's binary.
+; Tip: turn Overclock on for smooth real-time animation.
+
+; --- 16-bit math constants (two's complement) ---
+var NEGBIAS:u16 = 65456u16  ; -80: removes stored vertex bias
+var NEG127:u16 = 65409u16   ; -127: converts sin/cos raw to signed
+var NEG1:u16 = 65535u16     ; -1: negation via MLT16
+var C32767:u16 = 32767u16   ; sign test for 16-bit values
+var C127:u16 = 127u16       ; sign test for sign-extending bytes
+var C7:u16 = 7u16           ; sin/cos fixed-point shift
+var CCORR7:u16 = 65024u16   ; signed-shift correction for >> 7
+var C128:u16 = 128u16       ; screen center
+var C1:u16 = 1u16           ; shift by 1 (index * 2)
+var CFF00:u16 = 65280u16    ; sign-extension high byte
+var C3:u16 = 3u16           ; color bytes per face
+
+; --- RAM addresses ---
+var VBASE:u16 = 2048u16     ; 6 vertices * 3 biased coords
+var FBASE:u16 = 2066u16     ; 8 faces * (3 indices + 3 RGB)
+var PBASE:u16 = 2120u16     ; 6 projected (x, y) pairs
+var T0:u16 = 2140u16        ; temporary triangle buffer
+var T1:u16 = 2141u16
+var T2:u16 = 2142u16
+var T3:u16 = 2143u16
+var T4:u16 = 2144u16
+var T5:u16 = 2145u16
+
+; --- animation / input state ---
+var ay = 0                  ; Y rotation angle (0-255)
+var ax = 0                  ; X rotation angle (0-255)
+var key = 0
+var tmp8 = 0
+var vi = 0
+var fi = 0
+
+; --- 16-bit sin/cos and working values ---
+var sinY:u16 = 0
+var cosY:u16 = 0
+var sinX:u16 = 0
+var cosX:u16 = 0
+var x:u16 = 0
+var y:u16 = 0
+var z:u16 = 0
+var t1:u16 = 0
+var t2:u16 = 0
+var t3:u16 = 0
+var t4:u16 = 0
+var xr:u16 = 0
+var zr:u16 = 0
+var yr:u16 = 0
+var flag16:u16 = 0
+var vp:u16 = 0
+var op:u16 = 0
+var fp:u16 = 0
+var addr:u16 = 0
+
+; --- face gather variables ---
+var x0 = 0
+var y0 = 0
+var x1 = 0
+var y1 = 0
+var x2 = 0
+var y2 = 0
+var cr = 0
+var cg = 0
+var cb = 0
+var nx0 = 0
+var ny0 = 0
+var d1x = 0
+var d1y = 0
+var d2x = 0
+var d2y = 0
+var flag8 = 0
+var neg = 0
+var s1x:u16 = 0
+var s1y:u16 = 0
+var s2x:u16 = 0
+var s2y:u16 = 0
+
+; ============================================================
+; Initialize vertex and face tables in RAM
+; Vertices are stored biased by +80 so every byte is positive.
+; ============================================================
+var dp:u16 = 2048u16
+
+; vertex 0: (+80, 0, 0)
+put16(160, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+; vertex 1: (-80, 0, 0)
+put16(0, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+; vertex 2: (0, +80, 0)
+put16(80, dp)
+inc16(dp)
+put16(160, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+; vertex 3: (0, -80, 0)
+put16(80, dp)
+inc16(dp)
+put16(0, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+; vertex 4: (0, 0, +80)
+put16(80, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+put16(160, dp)
+inc16(dp)
+; vertex 5: (0, 0, -80)
+put16(80, dp)
+inc16(dp)
+put16(80, dp)
+inc16(dp)
+put16(0, dp)
+inc16(dp)
+
+; face 0: (0,2,4) red
+put16(0, dp)
+inc16(dp)
+put16(2, dp)
+inc16(dp)
+put16(4, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+put16(70, dp)
+inc16(dp)
+put16(70, dp)
+inc16(dp)
+; face 1: (0,5,2) orange
+put16(0, dp)
+inc16(dp)
+put16(5, dp)
+inc16(dp)
+put16(2, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+put16(150, dp)
+inc16(dp)
+put16(40, dp)
+inc16(dp)
+; face 2: (0,4,3) yellow
+put16(0, dp)
+inc16(dp)
+put16(4, dp)
+inc16(dp)
+put16(3, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+put16(230, dp)
+inc16(dp)
+put16(60, dp)
+inc16(dp)
+; face 3: (0,3,5) green
+put16(0, dp)
+inc16(dp)
+put16(3, dp)
+inc16(dp)
+put16(5, dp)
+inc16(dp)
+put16(90, dp)
+inc16(dp)
+put16(230, dp)
+inc16(dp)
+put16(90, dp)
+inc16(dp)
+; face 4: (1,4,2) cyan
+put16(1, dp)
+inc16(dp)
+put16(4, dp)
+inc16(dp)
+put16(2, dp)
+inc16(dp)
+put16(50, dp)
+inc16(dp)
+put16(220, dp)
+inc16(dp)
+put16(220, dp)
+inc16(dp)
+; face 5: (1,2,5) blue
+put16(1, dp)
+inc16(dp)
+put16(2, dp)
+inc16(dp)
+put16(5, dp)
+inc16(dp)
+put16(70, dp)
+inc16(dp)
+put16(120, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+; face 6: (1,3,4) violet
+put16(1, dp)
+inc16(dp)
+put16(3, dp)
+inc16(dp)
+put16(4, dp)
+inc16(dp)
+put16(170, dp)
+inc16(dp)
+put16(90, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+; face 7: (1,5,3) magenta
+put16(1, dp)
+inc16(dp)
+put16(5, dp)
+inc16(dp)
+put16(3, dp)
+inc16(dp)
+put16(255, dp)
+inc16(dp)
+put16(90, dp)
+inc16(dp)
+put16(210, dp)
+inc16(dp)
+
+; ============================================================
+; Main animation loop
+; ============================================================
+loc:frame
+clb()
+
+; --- arrow key controls ---
+btn(37, key)                ; left
+eql(key, 0, to:noleft)
+add(ay, 253, ay)            ; -3 mod 256
+loc:noleft
+btn(39, key)                ; right
+eql(key, 0, to:noright)
+add(ay, 3, ay)
+loc:noright
+btn(38, key)                ; up
+eql(key, 0, to:noup)
+add(ax, 253, ax)
+loc:noup
+btn(40, key)                ; down
+eql(key, 0, to:nodown)
+add(ax, 3, ax)
+loc:nodown
+
+; --- compute sin/cos tables as signed 16-bit values ---
+sin(ay, tmp8)
+clr16(sinY)
+cpy(tmp8, sinY)
+add16(sinY, NEG127, sinY)
+cos(ay, tmp8)
+clr16(cosY)
+cpy(tmp8, cosY)
+add16(cosY, NEG127, cosY)
+sin(ax, tmp8)
+clr16(sinX)
+cpy(tmp8, sinX)
+add16(sinX, NEG127, sinX)
+cos(ax, tmp8)
+clr16(cosX)
+cpy(tmp8, cosX)
+add16(cosX, NEG127, cosX)
+
+; --- transform and project the 6 vertices ---
+cpy16(VBASE, vp)
+cpy16(PBASE, op)
+vi = 0
+loc:vloop
+
+; load biased vertex coordinates and convert to signed 16-bit
+clr16(x)
+ret16(vp, x)
+inc16(vp)
+add16(x, NEGBIAS, x)
+clr16(y)
+ret16(vp, y)
+inc16(vp)
+add16(y, NEGBIAS, y)
+clr16(z)
+ret16(vp, z)
+inc16(vp)
+add16(z, NEGBIAS, z)
+
+; rotate around Y: xr = x*cosY + z*sinY, zr = -x*sinY + z*cosY
+mlt16(x, cosY, t1)
+mlt16(z, sinY, t2)
+add16(t1, t2, xr)
+mlt16(x, sinY, t3)
+mlt16(t3, NEG1, t3)
+mlt16(z, cosY, t4)
+add16(t3, t4, zr)
+
+; signed divide xr by 128 (>> 7)
+gth16(xr, C32767, neg)
+bsr16(xr, C7)
+clr16(flag16)
+cpy(neg, flag16)
+mlt16(flag16, CCORR7, flag16)
+add16(xr, flag16, xr)
+
+; signed divide zr by 128 (>> 7)
+gth16(zr, C32767, neg)
+bsr16(zr, C7)
+clr16(flag16)
+cpy(neg, flag16)
+mlt16(flag16, CCORR7, flag16)
+add16(zr, flag16, zr)
+
+; rotate around X: yr = y*cosX - zr*sinX
+mlt16(y, cosX, t1)
+mlt16(zr, sinX, t2)
+mlt16(t2, NEG1, t2)
+add16(t1, t2, yr)
+
+; signed divide yr by 128 (>> 7)
+gth16(yr, C32767, neg)
+bsr16(yr, C7)
+clr16(flag16)
+cpy(neg, flag16)
+mlt16(flag16, CCORR7, flag16)
+add16(yr, flag16, yr)
+
+; project to screen center (128,128) and store x,y bytes
+add16(xr, C128, xr)
+put16(xr, op)
+inc16(op)
+add16(yr, C128, yr)
+put16(yr, op)
+inc16(op)
+
+inc(vi)
+lth(vi, 6, to:vloop)
+
+; --- draw the 8 faces ---
+cpy16(FBASE, fp)
+fi = 0
+loc:facedraw
+
+; gather vertex index 0 from face table
+clr16(addr)
+ret16(fp, addr)
+inc16(fp)
+bsl16(addr, C1)
+add16(addr, PBASE, addr)
+ret16(addr, x0)
+inc16(addr)
+ret16(addr, y0)
+
+; gather vertex index 1
+clr16(addr)
+ret16(fp, addr)
+inc16(fp)
+bsl16(addr, C1)
+add16(addr, PBASE, addr)
+ret16(addr, x1)
+inc16(addr)
+ret16(addr, y1)
+
+; gather vertex index 2
+clr16(addr)
+ret16(fp, addr)
+inc16(fp)
+bsl16(addr, C1)
+add16(addr, PBASE, addr)
+ret16(addr, x2)
+inc16(addr)
+ret16(addr, y2)
+
+; signed 2D cross product for back-face culling
+; d1x = x1 - x0 (bytes, mod 256), etc.
+mlt(x0, 255, nx0)
+mlt(y0, 255, ny0)
+add(x1, nx0, d1x)
+add(y1, ny0, d1y)
+add(x2, nx0, d2x)
+add(y2, ny0, d2y)
+
+; sign-extend d1x to 16-bit
+clr16(s1x)
+cpy(d1x, s1x)
+gth16(s1x, C127, flag8)
+clr16(flag16)
+cpy(flag8, flag16)
+mlt16(flag16, CFF00, flag16)
+add16(s1x, flag16, s1x)
+
+; sign-extend d1y
+clr16(s1y)
+cpy(d1y, s1y)
+gth16(s1y, C127, flag8)
+clr16(flag16)
+cpy(flag8, flag16)
+mlt16(flag16, CFF00, flag16)
+add16(s1y, flag16, s1y)
+
+; sign-extend d2x
+clr16(s2x)
+cpy(d2x, s2x)
+gth16(s2x, C127, flag8)
+clr16(flag16)
+cpy(flag8, flag16)
+mlt16(flag16, CFF00, flag16)
+add16(s2x, flag16, s2x)
+
+; sign-extend d2y
+clr16(s2y)
+cpy(d2y, s2y)
+gth16(s2y, C127, flag8)
+clr16(flag16)
+cpy(flag8, flag16)
+mlt16(flag16, CFF00, flag16)
+add16(s2y, flag16, s2y)
+
+; cross = s1x*s2y - s1y*s2x
+mlt16(s1x, s2y, t1)
+mlt16(s1y, s2x, t2)
+mlt16(t2, NEG1, t2)
+add16(t1, t2, t1)
+gth16(t1, C32767, neg)
+
+; negative signed area = back face -> skip
+eql(neg, 1, to:skipface)
+
+; read this face's RGB color
+ret16(fp, cr)
+inc16(fp)
+ret16(fp, cg)
+inc16(fp)
+ret16(fp, cb)
+inc16(fp)
+rgb(cr, cg, cb)
+
+; write triangle vertices into contiguous polygon buffer
+put16(x0, T0)
+put16(y0, T1)
+put16(x1, T2)
+put16(y1, T3)
+put16(x2, T4)
+put16(y2, T5)
+
+poly(0, 3, T0)              ; filled, 3 vertices, at T0
+jmp(to:faceend)
+
+loc:skipface
+add16(fp, C3, fp)           ; skip this face's RGB bytes
+
+loc:faceend
+inc(fi)
+lth(fi, 8, to:facedraw)
+
+; --- present frame ---
+syn()
+jmp(to:frame)
