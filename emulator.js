@@ -623,6 +623,16 @@ function execute() {
       );
       cursor+=4;
     break;
+    case CMDs.indexOf("POLYAT")://POLYAT
+      drawPolygon(
+        bin2dec(readPointer16(cursor+3)),
+        bin2dec(readPointer(cursor+2)),
+        bin2dec(readPointer(cursor+1)),
+        signed16(bin2dec(readPointer16(cursor+4))),
+        signed16(bin2dec(readPointer16(cursor+5)))
+      );
+      cursor+=6;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -678,6 +688,8 @@ function writePointer16(cpos, byte, inMemory=false) {
 
 function bin2dec(bin) {return parseInt(bin, 2);}
 
+function signed16(value) {return value >= 32768 ? value - 65536 : value;}
+
 function hexToRgb(hex) {
   var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
   return result ? {
@@ -707,20 +719,21 @@ function setPixel(x, y) {
   sCtx.fillRect(x*scale, y*scale, scale, scale);
 }
 
-// POLY helper: draws a polygon whose vertices are stored in RAM as
-// consecutive (x, y) byte pairs starting at byte address `base`.
+// POLY / POLYAT helper: draws a polygon whose local vertices are stored in
+// RAM as consecutive (x, y) byte pairs starting at byte address `base`.
+// originX/originY are signed screen-space offsets added to every vertex.
 // mode 0 = filled, 1 = outline, 2 = filled then outlined.
-function drawPolygon(base, count, mode) {
+function drawPolygon(base, count, mode, originX = 0, originY = 0) {
   if(count < 3) return;
   const xs = new Array(count);
   const ys = new Array(count);
   for(let i = 0; i < count; i++) {
-    xs[i] = bin2dec(readByte(base + i*2));
-    ys[i] = bin2dec(readByte(base + i*2 + 1));
+    xs[i] = originX + bin2dec(readByte(base + i*2));
+    ys[i] = originY + bin2dec(readByte(base + i*2 + 1));
   }
   if(mode === 0 || mode === 2) {
-    let minY = 255;
-    let maxY = 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
     for(let i = 0; i < count; i++) {
       if(ys[i] < minY) minY = ys[i];
       if(ys[i] > maxY) maxY = ys[i];
@@ -756,8 +769,25 @@ function drawPolygon(base, count, mode) {
   if(mode === 1 || mode === 2) {
     for(let i = 0; i < count; i++) {
       const j = (i + 1) % count;
-      plotLine(xs[i], ys[i], xs[j], ys[j]);
+      drawPolygonEdge(xs[i], ys[i], xs[j], ys[j]);
     }
+  }
+}
+
+// Bresenham edge for polygon outlines that clips by skipping pixels outside
+// the 256x256 screen. Polygon local coordinates are bytes, so every edge
+// takes at most 255 steps even when the origin is far off-screen.
+function drawPolygonEdge(x0, y0, x1, y1) {
+  var dx = Math.abs(x1-x0), sx = x0<x1 ? 1 : -1;
+  var dy = -Math.abs(y1-y0), sy = y0<y1 ? 1 : -1;
+  var err = dx+dy, e2;
+
+  for (;;) {
+    if (x0 >= 0 && x0 <= 255 && y0 >= 0 && y0 <= 255) setPixel(x0, y0);
+    if (x0 == x1 && y0 == y1) break;
+    e2 = 2*err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
   }
 }
 

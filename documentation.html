@@ -89,6 +89,11 @@ put16(160, 516u16) <span class="cmnt">; vertex 2 x</span>
 put16(220, 517u16) <span class="cmnt">; vertex 2 y</span>
 <span class="fun">rgb</span>(<span class="num">80</span>, <span class="num">200</span>, <span class="num">120</span>)
 <span class="fun">poly</span>(mode, count, <span class="num">512u16</span>)</pre>
+    <p>To move a polygon past the edges of the screen, use <code>polyat</code>. It takes the same byte-sized local vertices, plus signed 16-bit origin X and Y offsets. The screen position of each vertex is its local vertex plus the origin, and any part outside the 256x256 screen is clipped. Negative origins are written in two's complement, so -24 is <code>65512u16</code>.</p>
+    <pre>
+var ox:u16 = 65512u16 <span class="cmnt">; origin x = -24</span>
+var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
+<span class="fun">polyat</span>(mode, count, <span class="num">512u16</span>, ox, oy)</pre>
     <h3>Playing sound</h3>
     <p>Use 5 different waves to make noises.</p>
     <pre>
@@ -129,6 +134,7 @@ put16(220, 517u16) <span class="cmnt">; vertex 2 y</span>
       <li>LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;</li>
       <li>PNT - point &lt;posx&gt; &lt;posy&gt;</li>
       <li>POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} (mode 0 fill, 1 outline, 2 both)</li>
+      <li>POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;</li>
       <li>BTN - is key down &lt;keycode&gt; &lt;target&gt;</li>
       <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
       <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>

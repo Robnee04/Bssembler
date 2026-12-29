@@ -199,7 +199,7 @@ function bssembly(code) {
     const bin = dec2bin(match);
     return bin.padStart(Math.ceil(bin.length/8)*8, '0').match(/.{1,8}/g).join("\n");
   });
-  code = code.replaceP(/^[A-Z][0-9A-Z]{2,4}$/gi, match => {
+  code = code.replaceP(/^[A-Z][0-9A-Z]{2,5}$/gi, match => {
     if(CMDs.indexOf(match.toUpperCase()) != -1) return dec2bin(CMDs.indexOf(match.toUpperCase())).padStart(8, '0');
     else return match;
   });
@@ -731,6 +731,7 @@ const ARGs = {
   'GPBTN': 3,
   'GPJOY': 3,
   'POLY': 3,
+  'POLYAT': 5,
 }
 
 const CMDs = Object.keys(ARGs);
