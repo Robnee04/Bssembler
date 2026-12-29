@@ -23,6 +23,10 @@ let ramHeight = 8;
 let bits = 8;
 
 let emulatorTime = performance.now();
+// Hardware timer block: a free-running millisecond counter and a rendered
+// frame counter, both 16-bit and reset with the machine.
+let timerStartTime = performance.now();
+let frameCounter = 0;
 let posStack = [];
 let mouseX = 0;
 let mouseY = 0;
@@ -91,6 +95,7 @@ document.getElementById("memory-height").addEventListener("change", function() {
 
 function render() {
   let time = performance.now();
+  frameCounter = (frameCounter + 1) & 0xFFFF;
   fpsElt.innerText = Math.floor(1000/(time-lastTime));
   lastTime = time;
   if(targetElt.value == 0) {
@@ -140,6 +145,9 @@ function emulate(str) {
   }
   hdd = hddElt.value.replace(/\n+/g, "").split("");
   cursor = 0;
+  timerStartTime = performance.now();
+  frameCounter = 0;
+  document.getElementById("emulate-stop").innerText = "Stop";
   resetSoundVoices();
   document.getElementById("log").innerText  = "";
   prevLog = "";
@@ -690,6 +698,14 @@ function execute() {
       writePointer16(cursor+2, dec2bin(Math.round((Math.cos(bin2dec(readPointer16(cursor+1)) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9)));
       cursor+=3;
     break;
+    case CMDs.indexOf("TIME16")://TIME16
+      writePointer16(cursor+1, dec2bin(Math.floor(performance.now() - timerStartTime) & 0xFFFF));
+      cursor+=2;
+    break;
+    case CMDs.indexOf("FRAME16")://FRAME16
+      writePointer16(cursor+1, dec2bin(frameCounter));
+      cursor+=2;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -1101,14 +1117,22 @@ document.getElementById("emulate-execute").addEventListener("click", () => {
 });
 
 document.getElementById("emulate-stop").addEventListener("click", () => {
-  clearTimeout(exeTimeout);
-  toSync = false;
+  const stopBtn = document.getElementById("emulate-stop");
+  if (stopBtn.innerText === "Resume") {
+    nextExecute(1);
+    stopBtn.innerText = "Stop";
+  } else {
+    clearTimeout(exeTimeout);
+    toSync = false;
+    stopBtn.innerText = "Resume";
+  }
 });
 
 document.getElementById("emulate-step").addEventListener("click", () => {
   execute();
   clearTimeout(exeTimeout);
   toSync = false;
+  document.getElementById("emulate-stop").innerText = "Resume";
 });
 
 document.getElementById("emulate-overclock").addEventListener("click", () => {

@@ -141,6 +141,8 @@ BTN - is key down &lt;keycode&gt; &lt;target&gt;
 GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;
 GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;
 DLT - delta time &lt;target&gt;
+TIME16 - millisecond timer &lt;target16&gt; (wraps at 65536)
+FRAME16 - rendered-frame counter &lt;target16&gt; (wraps at 65536)
 MPOS - mouse position &lt;x-target&gt; &lt;y-target&gt;
 MBTN - is mouse btn down &lt;mouse-btn&gt; &lt;target&gt;
 PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;
@@ -156,7 +158,9 @@ MOD16 - unsigned modulo &lt;dividend16&gt; &lt;divisor16&gt; &lt;target16&gt; (d
 AND16 - bitwise AND &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
 OR16 - bitwise OR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
 XOR16 - bitwise XOR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
-NOT16 - bitwise NOT &lt;source16&gt; &lt;target16&gt;</pre>
+NOT16 - bitwise NOT &lt;source16&gt; &lt;target16&gt;
+TIME16 - read millisecond timer &lt;target16&gt; (wraps at 65536)
+FRAME16 - read frame counter &lt;target16&gt; (wraps at 65536)</pre>
           </details>
           <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
           <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->

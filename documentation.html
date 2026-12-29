@@ -117,6 +117,13 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
 <span class="fun">div16</span>(big, <span class="num">10u16</span>, result) <span class="cmnt">; 16-bit quotient</span>
 <span class="fun">rnd16</span>(<span class="num">0u16</span>, <span class="num">65535u16</span>, result) <span class="cmnt">; inclusive 16-bit random</span></pre>
     <p><code>rnd16(min, max, target)</code> returns an inclusive random 16-bit value. <code>sin16(angle, target)</code> and <code>cos16(angle, target)</code> take a full-turn angle from 0 to 65535 and return an unsigned 16-bit wave value from 0 to 65535, with 32768 as the centre (zero crossing).</p>
+    <h3>Hardware timers</h3>
+    <p>The timer block provides two free-running 16-bit counters that start at 0 when the machine is reset and wrap around at 65536. Reads are atomic, so the low and high bytes are always from the same count.</p>
+    <p><code>time16(target)</code> reads the millisecond counter. It advances in real time (1 tick per ms) whether the program is running or stopped, and wraps every 65.536 seconds. <code>frame16(target)</code> reads the rendered-frame counter, which increments once per rendered frame and wraps every 65536 frames (about 18 minutes at 60 FPS). Because both counters wrap, compare each reading with the previous one and treat a smaller reading as a wrap.</p>
+    <pre>
+<span class="fun">time16</span>(now) <span class="cmnt">; current millisecond count (wraps at 65536)</span>
+<span class="fun">sub16</span>(now, start, elapsed) <span class="cmnt">; elapsed ms, while now >= start</span>
+<span class="fun">frame16</span>(frame) <span class="cmnt">; current frame count</span></pre>
     <h3>Instructions</h3>
     <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
     <ul>
@@ -167,6 +174,8 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt;</li>
       <li>DLT - delta time &lt;target&gt;</li>
       <li>SYN - sync with screen refresh</li>
+      <li>TIME16 - read the 16-bit millisecond timer &lt;target&gt;</li>
+      <li>FRAME16 - read the 16-bit rendered-frame counter &lt;target&gt;</li>
       <li>PSH - save cursor position &lt;offset&gt;</li>
       <li>POP - load cursor position</li>
       <li>NEQ - not equal &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
@@ -196,6 +205,8 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>RND16 - 3 (16-bit random &lt;min&gt; &lt;max&gt; &lt;target&gt;)</li>
       <li>SIN16 - 2 (16-bit sinus &lt;angle&gt; &lt;y&gt;)</li>
       <li>COS16 - 2 (16-bit cosinus &lt;angle&gt; &lt;x&gt;)</li>
+      <li>TIME16 - 1 (read 16-bit millisecond timer &lt;target&gt;)</li>
+      <li>FRAME16 - 1 (read 16-bit frame counter &lt;target&gt;)</li>
       <li>BSL16 - 2</li>
       <li>BSR16 - 2</li>
       <li>EQL16 - 3</li>

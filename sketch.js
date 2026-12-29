@@ -208,7 +208,7 @@ function bssembly(code) {
     const bin = dec2bin(match);
     return bin.padStart(Math.ceil(bin.length/8)*8, '0').match(/.{1,8}/g).join("\n");
   });
-  code = code.replaceP(/^[A-Z][0-9A-Z]{1,5}$/gi, match => {
+  code = code.replaceP(/^[A-Z][0-9A-Z]{1,6}$/gi, match => {
     if(CMDs.indexOf(match.toUpperCase()) != -1) return dec2bin(CMDs.indexOf(match.toUpperCase())).padStart(8, '0');
     else return match;
   });
@@ -758,6 +758,8 @@ const ARGs = {
   'RND16': 3,
   'SIN16': 2,
   'COS16': 2,
+  'TIME16': 1,
+  'FRAME16': 1,
 }
 
 const CMDs = Object.keys(ARGs);
