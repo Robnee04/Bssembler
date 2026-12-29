@@ -120,17 +120,21 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
     <h3>Text and fonts</h3>
     <p><code>TXT</code> and <code>TXT16</code> draw printable ASCII (32-126) using built-in bitmap fonts. The <code>x, y</code> position is the top-left corner of the character cell. Both instructions use the current text mode; each character occupies a fixed cell with built-in spacing, so rows and columns never overlap when spaced by the cell size.</p>
     <ul>
-      <li>Mode 0 - Large uppercase: 8 x 12 cell, 8 px advance, 12 px line pitch (original 16 px font; letters forced to uppercase; screen fits 32 x 21)</li>
-      <li>Mode 1 - Large lowercase: 8 x 12 cell, 8 px advance, 12 px line pitch (original 16 px font; letters forced to lowercase; screen fits 32 x 21)</li>
+      <li>Mode 0 - Large uppercase: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; letters forced to uppercase; screen fits 32 x 25)</li>
+      <li>Mode 1 - Large lowercase: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; letters forced to lowercase; screen fits 32 x 25)</li>
       <li>Mode 2 - Small uppercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to uppercase; screen fits 51 x 28)</li>
       <li>Mode 3 - Small lowercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to lowercase; screen fits 51 x 28)</li>
+      <li>Mode 4 - Large mixed case: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; preserves typed letter case; screen fits 32 x 25)</li>
+      <li>Mode 5 - Small mixed case: 4 x 8 glyph, 5 px advance, 9 px line pitch (preserves typed letter case; screen fits 51 x 28)</li>
     </ul>
-    <p>The large font uses the original 16 px <code>slkscr</code> glyphs. Only the six glyphs that overflowed the 12 px cell height (<code>$</code>, <code>%</code>, <code>^</code>, <code>`</code>, <code>i</code>, <code>j</code>) are shortened, nudged or clipped to fit. Normal mode is 0. Reset/Execute restores mode 0. Use <code>font(mode)</code> to change the mode while the program is running; it affects all later text draws without clearing the screen. Values above 3 clamp to 3.</p>
+    <p>The large font uses the original 16 px <code>slkscr</code> glyphs. Normal letters occupy rows 0-8 (9 px tall); only glyphs that originally extended above the cap height or below the baseline (<code>$ % ( ) , ; Q [ \ ] _ g j p q y { | }</code>) are shortened, shifted, or clipped to fit that same 9 px band, so all large characters have the same maximum height. Normal mode is 0. Reset/Execute restores mode 0. Use <code>font(mode)</code> to change the mode while the program is running; it affects all later text draws without clearing the screen. Values above 5 clamp to 5.</p>
     <pre>
 <span class="fun">font</span>(<span class="num">0</span>) <span class="cmnt">; large uppercase (default)</span>
 <span class="fun">font</span>(<span class="num">1</span>) <span class="cmnt">; large lowercase</span>
 <span class="fun">font</span>(<span class="num">2</span>) <span class="cmnt">; small uppercase</span>
-<span class="fun">font</span>(<span class="num">3</span>) <span class="cmnt">; small lowercase</span></pre>
+<span class="fun">font</span>(<span class="num">3</span>) <span class="cmnt">; small lowercase</span>
+<span class="fun">font</span>(<span class="num">4</span>) <span class="cmnt">; large mixed case</span>
+<span class="fun">font</span>(<span class="num">5</span>) <span class="cmnt">; small mixed case</span></pre>
     <h3>Hardware timers</h3>
     <p>The timer block provides two free-running 16-bit counters that start at 0 when the machine is reset and wrap around at 65536. Reads are atomic, so the low and high bytes are always from the same count.</p>
     <p><code>time16(target)</code> reads the millisecond counter. It advances in real time (1 tick per ms) whether the program is running or stopped, and wraps every 65.536 seconds. <code>frame16(target)</code> reads the rendered-frame counter, which increments once per rendered frame and wraps every 65536 frames (about 18 minutes at 60 FPS). Because both counters wrap, compare each reading with the previous one and treat a smaller reading as a wrap.</p>
@@ -189,7 +193,7 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>PNT - point &lt;posx&gt; &lt;posy&gt;</li>
       <li>POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} (mode 0 fill, 1 outline, 2 both)</li>
       <li>POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;</li>
-      <li>BTN - is key down &lt;keycode&gt; &lt;target&gt;</li>
+      <li>BTN - is key down &lt;keycode&gt; &lt;target&gt; (Windows virtual-key code: Shift 16, Ctrl 17, Tab 9; while the emulator is open, keys are captured for the program unless a form control is focused)</li>
       <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
       <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>
       <li>RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
@@ -198,7 +202,7 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>BSR - shift right &lt;source&gt; &lt;target&gt;</li>
       <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos is top-left of glyph cell)</li>
       <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos is top-left of glyph cell)</li>
-      <li>FONT - select text mode &lt;mode&gt; (0 large uppercase, 1 large lowercase, 2 small uppercase, 3 small lowercase)</li>
+      <li>FONT - select text mode &lt;mode&gt; (0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)</li>
       <li>DLT - delta time &lt;target&gt;</li>
       <li>SYN - sync with screen refresh</li>
       <li>TIME16 - read the 16-bit millisecond timer &lt;target&gt;</li>
@@ -240,7 +244,7 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>OCLK - 1 (set overclock &lt;flag&gt;)</li>
       <li>FPS16 - 1 (set target FPS &lt;rate16&gt;)</li>
       <li>RAMH16 - 1 (set RAM height &lt;rows16&gt;)</li>
-      <li>FONT - 1 (select text mode &lt;mode&gt;: 0 large uppercase, 1 large lowercase, 2 small uppercase, 3 small lowercase)</li>
+      <li>FONT - 1 (select text mode &lt;mode&gt;: 0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)</li>
       <li>BSL16 - 2</li>
       <li>BSR16 - 2</li>
       <li>EQL16 - 3</li>

@@ -1,10 +1,11 @@
 ﻿const BSS_FONTS = {
-  // Large uses the original 16px slkscr font at runtime (8 x 12 cell).
+  // Large uses the original 16px slkscr font at runtime. All glyphs fit
+  // the normal 9 px letter height (rows 0..8); advance 8, pitch 10.
   large: {
     width: 8,
-    height: 12,
+    height: 9,
     advance: 8,
-    lineHeight: 12,
+    lineHeight: 10,
     baseline: 9,
   },
   // Small: 4 x 8 cell, baseline at row 6 (caps rows 0-5, lowercase x-height 1-5, descenders 6-7)

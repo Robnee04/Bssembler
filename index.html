@@ -128,7 +128,7 @@ POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;}
 POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;
 TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos = top-left of cell)
 TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos = top-left of cell)
-FONT - text mode &lt;mode&gt; (0 large upper 8x12, 1 large lower 8x12, 2 small upper 5x9, 3 small lower 5x9)
+FONT - text mode &lt;mode&gt; (0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)
 SYN - sync with screen refresh
 
 IO:
@@ -211,7 +211,7 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
           </div>
         </div>
         <div id="screen-container">
-          <canvas id="screen" width="256" height="256" style="background-color: #000; image-rendering: pixelated; image-rendering: crisp-edges;"></canvas>
+          <canvas id="screen" width="256" height="256" tabindex="0" style="background-color: #000; image-rendering: pixelated; image-rendering: crisp-edges;"></canvas>
           <div>
             <input id="screen-color" type="color" value="#ffffff">
             Scale <input type="range" id="scale" value="2" min="1" max="8" step="1"><br/>

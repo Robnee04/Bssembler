@@ -80,4 +80,5 @@ document.getElementById("binary-emulate-v2").addEventListener("click", () => {
   }
   readable(bssemblyElt.value);
   emulate(binary.value);
+  document.getElementById("screen").focus({ preventScroll: true });
 });

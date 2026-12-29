@@ -1,5 +1,20 @@
 ; terminal-paged.bs v2.5.1 - Vaffellim's terminal expanded with ROM pages
 ;
+; lowercase support: startup selects mixed-case large font font(4). Unshifted
+; A-Z keys type lowercase (97..122), SHIFT+A-Z types uppercase (65..90).
+; cursor underline blinks on/off every 512 ms using TIME16.
+; per-page size: F2 toggles the current page between Large and Small.
+; top HUD bar (y 0..9) shows the page number and size; text starts at y=10.
+; Large grid 31x24 at 8x10; Small grid 50x27 at 5x9.
+; Text is inset 4 px from the left (aligned with the HUD) and spaced evenly
+; from the right. Typing wraps whole words to the next line instead of
+; splitting them at the right margin (words longer than a full line still split).
+; editing: Shift+arrows/Home/End selects (yellow bar), Ctrl+A selects the
+; whole page, Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes, Home/End jump within
+; the line. Tab inserts spaces to the next 4-column tab stop. INSERT toggles
+; overwrite/insert mode (HUD shows INS); Delete removes the cell at the
+; cursor and shifts the rest of the row left.
+;
 ; v2.5.1: cursor underline erase in frame now redraws the current cell
 ; and the cell below it (if y < 230). Because the underline sits at
 ; y+11, erasing it in black previously sliced through tall/descender
@@ -46,19 +61,26 @@
 ; switches and startup, split over consecutive frames to fit budget.
 ;
 ; typing auto-advances, backspace (8) deletes, enter (13) new row,
-; pageup (33) / pagedown (34) switch 8 pages of 744 chars (31x24).
+; pageup (33) / pagedown (34) switch 8 pages. F2 toggles page size.
 ; switching exports the working page to ROM (XPT16) and imports the
-; target page back (IPT16). page number shown top-right.
+; target page back (IPT16). HUD bar shown at top.
 ;
-; RAM map (data sits at the top, clear of the ~708-byte binary):
-;   3288..4031  working page, 744 chars
-;   4032..4063  keyboard bitmap, current frame
-;   4064..4095  keyboard bitmap, previous frame
+; RAM map (program calls ramh16(256) at startup for 8192 bytes):
+;   0..5199     program binary, room to grow
+;   5200..5357  checker textures: cell + 4-cell row chunks (A/B phases)
+;   5376..5407  keyboard bitmap, current frame
+;   5408..5439  keyboard bitmap, previous frame
+;   5448..5455  page size flags, one byte per page (0 large, 1 small)
+;   5456..6832  working page buffer (1377-byte ROM block import)
+;   6833..8182  clipboard buffer, up to 1350 chars
 ; ROM map:
-;   page N at address N*744
+;   0..7        page size flags
+;   page N data at address 8 + N*1377
 ;
 ; scancodes are Windows VK style, matching the original terminal:
-; 8 backspace, 13 enter, 33 pgup, 34 pgdn, 37/38/39/40 arrows.
+; 8 backspace, 9 tab, 13 enter, 33 pgup, 34 pgdn, 35 end, 36 home,
+; 37/38/39/40 arrows, 45 insert, 46 delete, 113 F2;
+; Ctrl+A select all, Ctrl+C/X/V copy/cut/paste.
 
 ; ---- vars
 var sc = 0
@@ -84,75 +106,489 @@ var fullrender = 3  ; 3 = arm, 1 = top half next, 2 = bottom half next, 0 = idle
 var flag = 0        ; receives eql16 results
 var page16 :u16 = 0
 var romaddr :u16 = 0
-var memposition :u16 = 3288
+var memposition :u16 = 5456
 var ad :u16 = 0
 var ad2 :u16 = 0
 var t16 :u16 = 0
-var rowleft = 0      ; rows left in the current render half
-var colc = 0         ; render column counter, 0..30
-var pagebase :u16 = 3288
-var mapbase :u16 = 4032
-var prevbase :u16 = 4064
-var kend :u16 = 4031
-var k744 :u16 = 744
-var k4064 :u16 = 4064
-var k4096 :u16 = 4096
+var rowleft = 0      ; rows left in the current render chunk
+var colc = 0         ; render column counter
+var pagebase :u16 = 5456
+var modesbase :u16 = 5448
+var clipbase :u16 = 6833
+var mapbase :u16 = 5376
+var prevbase :u16 = 5408
+var kmapend :u16 = 5440
 var k31 :u16 = 31
-var k372 :u16 = 372  ; 12 rows * 31 cols, buffer offset of row 12
-var k816 :u16 = 8
+var k50 :u16 = 50
+var k1377 :u16 = 1377
+var k8 :u16 = 8
+var kendL :u16 = 6199     ; 5456 + 744 - 1
+var kendS :u16 = 6805     ; 5456 + 1350 - 1
 var shiftbits = 0         ; keyboard-map byte 2 from the current frame
-var shiftaddr :u16 = 4034 ; mapbase + 2: scancodes 16..23, Shift is bit 7
+var shiftaddr :u16 = 5378 ; mapbase + 2: scancodes 16..23, Shift/Ctrl bits
 var redrawcur = 0         ; 1 = redraw wiped cell (print), 0 = leave blank (backspace)
-var bch = 0               ; neighbouring cell glyph during column refresh
-var below :u16 = 0        ; neighbouring cell address during column refresh
+var blinknow :u16 = 0     ; TIME16 reading for cursor blink
+var blinkbit :u16 = 0     ; selected blink time bit
+var k512 :u16 = 512       ; blink half-period: bit 9 toggles every 512 ms
+var kzero :u16 = 0
+; ---- active page layout
+var pmode = 0             ; 0 = large, 1 = small
+var px0 = 4               ; left text margin (matches HUD inset)
+var pcols = 31
+var prows = 24
+var pxstep = 8
+var pystep = 10
+var pxlast = 244
+var pxwrap = 252
+var pylast = 240
+var punder = 9            ; cursor underline offset from cell y
+var pwipeh = 9            ; glyph rows to wipe
+var pcols16 :u16 = 31
+var pageend :u16 = 3398
+var rad :u16 = 0          ; current render buffer address
+var rowsleft = 0          ; total page rows left to render
+var rfirst = 1            ; 1 = clear screen and draw HUD on next render chunk
+var atwrap = 0            ; 1 = cursor just auto-wrapped after filling a line
+var wordlen = 0           ; length of word to move on word wrap
+var wwleft = 0
+var wwpass = 0
+var wwy = 0
+var wwx = 0
+var wwptr :u16 = 0
+var wwdst :u16 = 0
+var wwrow :u16 = 0
+var k1 :u16 = 1
+; ---- selection and clipboard
+var selactive = 0
+var selanch :u16 = 0
+var selstart :u16 = 0
+var selend :u16 = 0
+var selptr :u16 = 0
+var cliplen :u16 = 0
+var clipptr :u16 = 0
+var selcount :u16 = 0
+var cutmode = 0
+var seltmp = 0
+var selx = 0
+var selrow :u16 = 0
+var tabmode = 0
+var tabstep = 32          ; bytes per 4-column tab stop (8 or 5 px cells)
+; ---- animated blue 1x1 checkerboard selection
+var selphase = 0
+var seltick = 0
+var texaddr :u16 = 0
+var texL0 :u16 = 5200
+var texL1 :u16 = 5210
+var texS0 :u16 = 5220
+var texS1 :u16 = 5226
+var texSC0 :u16 = 5232
+var texSC1 :u16 = 5255
+var texLC0 :u16 = 5278
+var texLC1 :u16 = 5318
+var rowfull = 0
+var insmode = 0           ; 0 = overwrite, 1 = insert
+var rowend :u16 = 0
+var shdst :u16 = 0
+var shptr :u16 = 0
+var shcarry = 0
+var shtmp = 0
 
-; ---- init: load page 0 from ROM, zero previous-frame keymap
+; ---- init: request 8 KB RAM, load page size flags and page 0 from ROM, zero keymap
+ramh16(256)
+; ---- build 1x1 checkerboard textures: large 8x10, small 5x9, phases A/B
+cpy16(texL0, t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(80, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(168, t16)
+; ---- 4-cell chunk checker textures (small 20x9, large 32x10; A/B)
+cpy16(texSC0, t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(90, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(90, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(90, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(90, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(80, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(165, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(165, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(165, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(165, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(160, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(170, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+inc16(t16)
+put16(85, t16)
+ipt16(kzero, modesbase, k8)
+cpy(0, pageb)
 cpy(pageb, page16)
-mlt16(page16, k744, romaddr)
-ipt16(romaddr, pagebase, k744)
+add16(modesbase, page16, t16)
+ret16(t16, pmode)
+eql(pmode, 1, to:init_small)
+; ---- apply large layout
+font(4)
+cpy(0, pmode)
+cpy(31, pcols)
+cpy(24, prows)
+cpy(8, pxstep)
+cpy(10, pystep)
+cpy(244, pxlast)
+cpy(252, pxwrap)
+cpy(240, pylast)
+cpy(9, punder)
+cpy(9, pwipeh)
+cpy(32, tabstep)
+cpy16(k31, pcols16)
+cpy16(kendL, pageend)
+jmp(to:init_layoutdone)
+loc:init_small
+; ---- apply small layout
+font(5)
+cpy(1, pmode)
+cpy(50, pcols)
+cpy(27, prows)
+cpy(5, pxstep)
+cpy(9, pystep)
+cpy(249, pxlast)
+cpy(254, pxwrap)
+cpy(244, pylast)
+cpy(8, punder)
+cpy(8, pwipeh)
+cpy(20, tabstep)
+cpy16(k50, pcols16)
+cpy16(kendS, pageend)
+loc:init_layoutdone
+cpy(pageb, page16)
+mlt16(page16, k1377, romaddr)
+add16(romaddr, k8, t16)
+cpy16(t16, romaddr)
+ipt16(romaddr, pagebase, k1377)
 cpy16(prevbase, ad)
 loc:initprev
     put16(0, ad)
     inc16(ad)
-    eql16(ad, k4096, flag)
+    eql16(ad, kmapend, flag)
     eql(flag, 1, to:initprvd)
     jmp(to:initprev)
 loc:initprvd
+cpy16(pagebase, memposition)
+cpy(px0, x)
+cpy(10, y)
+cpy16(pagebase, rad)
+cpy(px0, rx)
+cpy(10, ry)
+cpy(prows, rowsleft)
+cpy(1, rfirst)
+cpy(3, fullrender)
 
 loc:frame
-    ; erase the old cursor underline in black before anything moves
+    ; erase the old cursor underline in black before anything moves.
+    ; underline sits in the blank row below the glyph band, so it touches no glyph.
     rgb(0, 0, 0)
     cpy(y, t)
-    t = t + 11
+    t = t + punder
     cpy(x, t2)
-    t2 = t2 + 7
+    t2 = t2 + pxstep
+    t2 = t2 - 1
     lft(x, t, t2, t)
     ; pen back to text green: dispatch-time txt draws in this color
     rgb(120, 255, 120)
-    ; restore any glyph pixels the cursor underline erase touched
-    ; (y+11 crosses both the current row's tall/descender glyphs
-    ; and row+1's top pixels such as $ and ^).
-    ret16(memposition, bch)
-    eql(bch, 0, to:curcurblank)
-    jmp(to:curcurdraw)
-loc:curcurblank
-    cpy(32, bch)
-loc:curcurdraw
-    txt(x, y, bch)
-    eql(y, 230, to:curnobelow)
-    add16(memposition, k31, below)
-    ret16(below, bch)
-    eql(bch, 0, to:curblwblank)
-    jmp(to:curblwdraw)
-loc:curblwblank
-    cpy(32, bch)
-loc:curblwdraw
-    cpy(y, t)
-    t = t + 10
-    txt(x, t, bch)
-loc:curnobelow
 
-    ; ---- scan 256 scancodes into 4032..4063.
+    ; ---- scan 256 scancodes into 5376..5439.
     ; bytes that changed since last frame get their 8 bits walked,
     ; and newly-pressed keys (set now, clear before) are dispatched.
     cpy(0, sc)
@@ -181,17 +617,67 @@ loc:diffbit
     lth(pb, 128, to:dnew)
     jmp(to:dnext)
 loc:dnew
+    ; modifier bits in keyboard bitmap byte 2: bit7 Shift, bit6 Ctrl
+    ret16(shiftaddr, shiftbits)
+    and(shiftbits, 64, t)
+    eql(t, 64, to:ctrl_key)
+    ; Shift + navigation starts a selection anchor before the cursor moves
+    lth(shiftbits, 128, to:dispatch_keys)
+    eql(wsc, 37, to:sel_anchor)
+    eql(wsc, 39, to:sel_anchor)
+    eql(wsc, 38, to:sel_anchor)
+    eql(wsc, 40, to:sel_anchor)
+    eql(wsc, 36, to:sel_anchor)
+    eql(wsc, 35, to:sel_anchor)
+    jmp(to:dispatch_keys)
+loc:sel_anchor
+    eql(selactive, 1, to:dispatch_keys)
+    cpy(1, selactive)
+    cpy16(memposition, selanch)
+loc:dispatch_keys
     ; ---- dispatch on scancode
     eql(wsc, 37, to:kleft)
     eql(wsc, 39, to:kright)
     eql(wsc, 38, to:kup)
     eql(wsc, 40, to:kdown)
+    eql(wsc, 36, to:keyhome)
+    eql(wsc, 35, to:keyend)
+    eql(wsc, 9, to:tabkey)
     eql(wsc, 33, to:pgup)
     eql(wsc, 34, to:pgdn)
     eql(wsc, 8, to:bksp)
     eql(wsc, 13, to:enterr)
+    eql(wsc, 45, to:keyinsert)
+    eql(wsc, 46, to:keydel)
+    eql(wsc, 113, to:togglefont)
     lth(wsc, 32, to:dnext)
     jmp(to:prn2)
+loc:ctrl_key
+    eql(wsc, 65, to:cmd_selall)
+    eql(wsc, 67, to:cmd_copy)
+    eql(wsc, 88, to:cmd_cut)
+    eql(wsc, 86, to:cmd_paste)
+    jmp(to:dnext)
+loc:cmd_selall
+    ; select the entire active page (end exclusive), cursor at page start
+    cpy(0, atwrap)
+    cpy(0, tabmode)
+    cpy(1, selactive)
+    cpy16(pagebase, selanch)
+    cpy16(pagebase, selstart)
+    add16(pageend, k1, selend)
+    cpy16(pagebase, memposition)
+    cpy(px0, x)
+    cpy(10, y)
+    jmp(to:rerender_page)
+loc:cmd_copy
+    cpy(0, cutmode)
+    jmp(to:copy_start)
+loc:cmd_cut
+    cpy(1, cutmode)
+    jmp(to:copy_start)
+loc:cmd_paste
+    jmp(to:paste_start)
 loc:prn2
     cpy(wsc, ch)                ; default: character is the key itself
     ; ---- translate the virtual-key code into ASCII.
@@ -208,8 +694,14 @@ loc:chkdigit
     gth(wsc, 64, to:chkupper)
     jmp(to:dnext)              ; 58..64: unmapped
 loc:chkupper
-    lth(wsc, 91, to:emit)      ; 65..90: A..Z already uppercase ASCII
+    lth(wsc, 91, to:doletter)  ; 65..90: A..Z
     jmp(to:chkoem)
+loc:doletter
+    lth(shiftbits, 128, to:lowercase) ; SHIFT up (<128): lowercase
+    jmp(to:emit)                      ; SHIFT down (>=128): uppercase
+loc:lowercase
+    ch = wsc + 32              ; ASCII 97..122
+    jmp(to:emit)
 loc:dodigit
     ; digits are ASCII 48..57 when unshifted; map to symbols when shifted
     lth(shiftbits, 128, to:emit)
@@ -348,131 +840,481 @@ loc:urbrack
 loc:uquote
     ch = 39
     jmp(to:emit)
+loc:tabkey
+    ; Tab writes spaces through emit_store until the next 4-column stop.
+    cpy(1, tabmode)
+    cpy(0, atwrap)
+    cpy(32, ch)
+    jmp(to:emit)
+
 loc:emit
+    eql(selactive, 1, to:emit_clearsel)
+    jmp(to:emit_wrap)
+loc:emit_clearsel
+    cpy(0, selactive)
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
+loc:emit_wrap
+    ; Insert mode shifts cells as it types; skip the overwrite word-wrap move.
+    eql(insmode, 1, to:emit_wrap_ins)
+    ; If the cursor just wrapped at the end of a line and this is another
+    ; non-space character, move the previous word down instead of splitting it.
+    eql(atwrap, 1, to:ww_check)
+    jmp(to:emit_store)
+loc:emit_wrap_ins
+    cpy(0, atwrap)
+    jmp(to:emit_store)
+loc:ww_check
+    cpy(0, atwrap)
+    eql(ch, 32, to:emit_store)
+    eql(x, px0, to:ww_check2)
+    jmp(to:emit_store)
+loc:ww_check2
+    eql(y, 10, to:emit_store)
+    ; previous cell must be a non-space character
+    sub16(memposition, k1, t16)
+    ret16(t16, t)
+    eql(t, 0, to:emit_store)
+    eql(t, 32, to:emit_store)
+    ; scan back over the word, up to one full row
+    cpy(0, wordlen)
+    cpy16(t16, wwptr)
+loc:ww_scan
+    ret16(wwptr, t)
+    eql(t, 0, to:ww_scanned)
+    eql(t, 32, to:ww_scanned)
+    inc(wordlen)
+    eql(wordlen, pcols, to:ww_scanned)
+    dec16(wwptr)
+    jmp(to:ww_scan)
+loc:ww_scanned
+    eql(wordlen, 0, to:emit_store)
+    eql(wordlen, pcols, to:emit_store)
+    ; previous row start, then source start = wwptr + 1
+    sub16(memposition, pcols16, wwrow)
+    inc16(wwptr)
+    ; copy word down to current row start (forward, disjoint ranges)
+    cpy16(memposition, wwdst)
+    cpy(wordlen, wwleft)
+loc:ww_copy
+    ret16(wwptr, t)
+    put16(t, wwdst)
+    put16(0, wwptr)
+    inc16(wwptr)
+    inc16(wwdst)
+    wwleft = wwleft - 1
+    gth(wwleft, 0, to:ww_copy)
+    ; advance cursor past the moved word and new char
+    cpy(px0, x)
+    cpy(wordlen, wwleft)
+loc:ww_xloop
+    x = x + pxstep
+    inc16(memposition)
+    wwleft = wwleft - 1
+    gth(wwleft, 0, to:ww_xloop)
+    ; redraw previous and current rows from the buffer
+    cpy(2, wwpass)
+    cpy(y, wwy)
+    wwy = wwy - pystep
+    bxe = pxwrap
+    bxe = bxe - 1
+loc:ww_redraw_row
+    rgb(0, 0, 0)
+    cpy(wwy, t2)
+    cpy(pwipeh, t)
+loc:ww_clear
+    lft(0, t2, bxe, t2)
+    inc(t2)
+    t = t - 1
+    gth(t, 0, to:ww_clear)
+    rgb(120, 255, 120)
+    cpy16(wwrow, wwdst)
+    cpy(px0, wwx)
+    cpy(pcols, wwleft)
+loc:ww_draw
+    ret16(wwdst, t)
+    eql(t, 0, to:ww_spc)
+    jmp(to:ww_txt)
+loc:ww_spc
+    cpy(32, t)
+loc:ww_txt
+    txt(wwx, wwy, t)
+    inc16(wwdst)
+    wwx = wwx + pxstep
+    wwleft = wwleft - 1
+    gth(wwleft, 0, to:ww_draw)
+    wwpass = wwpass - 1
+    eql(wwpass, 0, to:ww_drawdone)
+    wwy = wwy + pystep
+    add16(wwrow, pcols16, t16)
+    cpy16(t16, wwrow)
+    jmp(to:ww_redraw_row)
+loc:ww_drawdone
+loc:emit_store
+    eql(insmode, 1, to:emit_insert)
+    jmp(to:emit_write)
+loc:emit_write
     ; write the ASCII char at the cursor, refresh its column, advance
     put16(ch, memposition)
     cpy(1, redrawcur)
     jmp(to:dotwipe)
+loc:emit_insert
+    ; Shift the rest of the row right to make room. If the row was full,
+    ; carry its last cell into the next row and keep going until a blank
+    ; cell absorbs the shift or the page ends.
+    cpy(ch, shcarry)
+    cpy16(memposition, shdst)
+    sub16(shdst, pagebase, t16)
+    mod16(t16, pcols16, t16)
+    sub16(pcols16, t16, t16)
+    dec16(t16)
+    add16(shdst, t16, rowend)
+loc:ins_row
+    ret16(rowend, shtmp)
+    cpy16(rowend, shptr)
+loc:ins_shift
+    eql16(shptr, shdst, flag)
+    eql(flag, 1, to:ins_shift_done)
+    dec16(shptr)
+    ret16(shptr, t)
+    inc16(shptr)
+    put16(t, shptr)
+    dec16(shptr)
+    jmp(to:ins_shift)
+loc:ins_shift_done
+    put16(shcarry, shdst)
+    cpy(shtmp, shcarry)
+    eql(shcarry, 0, to:ins_finish)
+    eql16(rowend, pageend, flag)
+    eql(flag, 1, to:ins_finish)
+    add16(rowend, k1, shdst)
+    add16(rowend, pcols16, rowend)
+    jmp(to:ins_row)
+loc:ins_finish
+    ; the shifted cells need a page redraw
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
+    jmp(to:emit_write)
 loc:dotwipe
-    ; wipe rows y+1..y+13 black (descenders reach y+14). txt blends,
-    ; so the old glyph must be cleared before the new one is drawn.
+    ; wipe the glyph rows of the current cell black; txt blends, so the old
+    ; glyph must be cleared before the new one is drawn.
     rgb(0, 0, 0)
     cpy(x, bxe)
-    bxe = bxe + 7
+    bxe = bxe + pxstep
+    bxe = bxe - 1
     cpy(y, t2)
-    cpy(14, t)      ; rows y..y+13: top pixels of ^ and $ through descenders
+    cpy(pwipeh, t)
 loc:pwipe
     lft(x, t2, bxe, t2)
     inc(t2)
     t = t - 1
     gth(t, 0, to:pwipe)
     rgb(120, 255, 120)
-
-    ; the tall wipe reaches into the neighbouring rows of this column.
-    ; redraw the cell above (same x, y-10) if there is one.
-    eql(y, 0, to:noabove)
-    sub16(memposition, k31, below)
-    ret16(below, bch)
-    eql(bch, 0, to:aboveblank)
-    jmp(to:drawabove)
-loc:aboveblank
-    cpy(32, bch)
-loc:drawabove
-    cpy(y, t)
-    t = t - 10
-    txt(x, t, bch)
-loc:noabove
-
-    ; redraw the current cell only when printing, not when backspacing.
     eql(redrawcur, 1, to:drawcur)
-    jmp(to:dobelow)
+    jmp(to:refreshend)
 loc:drawcur
     txt(x, y, ch)
-loc:dobelow
-
-    ; redraw the cell below (same x, y+10) if there is one.
-    eql(y, 230, to:refreshend)
-    add16(memposition, k31, below)
-    ret16(below, bch)
-    eql(bch, 0, to:belowblank)
-    jmp(to:drawbelow)
-loc:belowblank
-    cpy(32, bch)
-loc:drawbelow
-    cpy(y, t)
-    t = t + 10
-    txt(x, t, bch)
 loc:refreshend
     eql(redrawcur, 1, to:emitadv)
     jmp(to:dnext)
 loc:emitadv
-    eql16(memposition, kend, flag)
-    eql(flag, 1, to:dnext)
+    eql16(memposition, pageend, flag)
+    eql(flag, 1, to:adv_stop)
     inc16(memposition)
-    x = x + 8
-    eql(x, 248, to:advw)
-    jmp(to:dnext)
+    x = x + pxstep
+    eql(x, pxwrap, to:advw)
+    jmp(to:adv_after)
 loc:advw
-    cpy(0, x)
-    y = y + 10
+    cpy(px0, x)
+    y = y + pystep
+    cpy(1, atwrap)
+    jmp(to:adv_after)
+loc:adv_stop
+    cpy(0, tabmode)
+    jmp(to:dnext)
+loc:adv_after
+    eql(tabmode, 1, to:tab_more)
+    jmp(to:dnext)
+loc:tab_more
+    sub(x, px0, t)
+    mod(t, tabstep, t2)
+    eql(t2, 0, to:tab_done)
+    jmp(to:emit_store)
+loc:tab_done
+    cpy(0, tabmode)
     jmp(to:dnext)
 
 loc:kright
-    eql(x, 240, to:dnext)
-    x = x + 8
+    eql(x, pxlast, to:cursor_moved)
+    x = x + pxstep
     inc16(memposition)
-    jmp(to:dnext)
+    jmp(to:cursor_moved)
 loc:kleft
-    eql(x, 0, to:dnext)
-    x = x - 8
+    eql(x, px0, to:cursor_moved)
+    x = x - pxstep
     dec16(memposition)
-    jmp(to:dnext)
+    jmp(to:cursor_moved)
 loc:kup
-    eql(y, 0, to:dnext)
-    y = y - 10
-    sub16(memposition, k31, t16)
+    eql(y, 10, to:cursor_moved)
+    y = y - pystep
+    sub16(memposition, pcols16, t16)
     cpy16(t16, memposition)
-    jmp(to:dnext)
+    jmp(to:cursor_moved)
 loc:kdown
-    eql(y, 230, to:dnext)
-    y = y + 10
-    add16(memposition, k31, t16)
+    eql(y, pylast, to:cursor_moved)
+    y = y + pystep
+    add16(memposition, pcols16, t16)
     cpy16(t16, memposition)
+    jmp(to:cursor_moved)
+
+loc:keyhome
+    cpy(0, atwrap)
+loc:kh_loop
+    eql(x, px0, to:cursor_moved)
+    x = x - pxstep
+    dec16(memposition)
+    jmp(to:kh_loop)
+
+loc:keyend
+    cpy(0, atwrap)
+    cpy(x, seltmp)
+    cpy16(memposition, selrow)
+loc:ke_back
+    eql(seltmp, px0, to:ke_scanprep)
+    dec16(selrow)
+    seltmp = seltmp - pxstep
+    jmp(to:ke_back)
+loc:ke_scanprep
+    cpy16(selrow, wwptr)
+    cpy16(selrow, wwdst)
+    cpy(px0, selx)
+    cpy(px0, seltmp)
+    cpy(0, t)
+loc:ke_scan
+    ret16(wwptr, t2)
+    eql(t2, 0, to:ke_next)
+    eql(t2, 32, to:ke_next)
+    ; non-space cell updates candidate cursor to the cell after it
+    cpy(t, t2)
+    t2 = t2 + 1
+    eql(t2, pcols, to:ke_lastcell)
+    cpy16(wwptr, wwdst)
+    inc16(wwdst)
+    cpy(seltmp, selx)
+    selx = selx + pxstep
+    jmp(to:ke_next)
+loc:ke_lastcell
+    cpy16(wwptr, wwdst)
+    cpy(seltmp, selx)
+loc:ke_next
+    inc16(wwptr)
+    seltmp = seltmp + pxstep
+    inc(t)
+    eql(t, pcols, to:ke_done)
+    jmp(to:ke_scan)
+loc:ke_done
+    cpy16(wwdst, memposition)
+    cpy(selx, x)
+    jmp(to:cursor_moved)
+
+loc:cursor_moved
+    cpy(0, atwrap)
+    lth(shiftbits, 128, to:cm_noshift)
+    ; Shift held: order anchor/cursor into selstart..selend (end exclusive)
+    cpy16(selanch, t16)
+    lth16(memposition, t16, flag)
+    eql(flag, 1, to:cm_swapped)
+    cpy16(selanch, selstart)
+    cpy16(memposition, selend)
+    jmp(to:rerender_page)
+loc:cm_swapped
+    cpy16(memposition, selstart)
+    cpy16(t16, selend)
+    jmp(to:rerender_page)
+loc:cm_noshift
+    eql(selactive, 1, to:cm_clear)
+    jmp(to:dnext)
+loc:cm_clear
+    cpy(0, selactive)
+    jmp(to:rerender_page)
+loc:rerender_page
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
     jmp(to:dnext)
 
 loc:bksp
+    cpy(0, atwrap)
+    eql(selactive, 1, to:delete_sel)
+    jmp(to:bksp_go)
+loc:bksp_go
     eql16(memposition, pagebase, flag)
     eql(flag, 1, to:dnext)
-    eql(x, 0, to:bkspw)
-    x = x - 8
+    eql(x, px0, to:bkspw)
+    x = x - pxstep
     jmp(to:bkspd)
 loc:bkspw
-    cpy(240, x)
-    y = y - 10
+    cpy(pxlast, x)
+    y = y - pystep
 loc:bkspd
     dec16(memposition)
+    eql(insmode, 1, to:del_go)
     put16(0, memposition)
-    ; wipe the cell and restore any neighbour text the tall wipe covered
     cpy(0, redrawcur)
     jmp(to:dotwipe)
 
+loc:keyinsert
+    cpy(0, atwrap)
+    cpy(0, tabmode)
+    eql(insmode, 1, to:insert_off)
+    cpy(1, insmode)
+    jmp(to:insert_draw)
+loc:insert_off
+    cpy(0, insmode)
+loc:insert_draw
+    jmp(to:rerender_page)
+
+loc:keydel
+    cpy(0, atwrap)
+    cpy(0, tabmode)
+    eql(selactive, 1, to:delete_sel)
+    jmp(to:del_go)
+loc:delete_sel
+    ; Delete/Backspace with an active selection removes the selected range
+    ; [selstart, selend) and leaves the cursor at its start.
+    sub16(selend, selstart, cliplen)
+    eql16(cliplen, kzero, flag)
+    eql(flag, 1, to:ds_empty)
+    ; walk the cursor back to selstart (handles forward selections)
+loc:ds_cursor
+    eql16(memposition, selstart, flag)
+    eql(flag, 1, to:ds_atstart)
+    eql(x, px0, to:ds_wrap)
+    x = x - pxstep
+    jmp(to:ds_dec)
+loc:ds_wrap
+    cpy(pxlast, x)
+    y = y - pystep
+loc:ds_dec
+    dec16(memposition)
+    jmp(to:ds_cursor)
+loc:ds_atstart
+    ; calculate the last cell of selstart's row
+    sub16(selstart, pagebase, t16)
+    mod16(t16, pcols16, t16)
+    sub16(pcols16, t16, t16)
+    dec16(t16)
+    add16(selstart, t16, rowend)
+    ; same-row selection: compact the row left to close the gap
+    add16(rowend, k1, t16)
+    lth16(t16, selend, flag)
+    eql(flag, 1, to:ds_range)
+    cpy16(selstart, shdst)
+    cpy16(selend, shptr)
+loc:ds_rowcopy
+    lth16(rowend, shptr, flag)
+    eql(flag, 1, to:ds_rowzero)
+    ret16(shptr, t)
+    put16(t, shdst)
+    inc16(shptr)
+    inc16(shdst)
+    jmp(to:ds_rowcopy)
+loc:ds_rowzero
+    lth16(rowend, shdst, flag)
+    eql(flag, 1, to:ds_done)
+    put16(0, shdst)
+    inc16(shdst)
+    jmp(to:ds_rowzero)
+loc:ds_range
+    ; multi-row selection: clear every selected cell (including whole-page)
+    cpy16(selstart, shptr)
+    cpy16(cliplen, selcount)
+loc:ds_clearloop
+    put16(0, shptr)
+    inc16(shptr)
+    dec16(selcount)
+    eql16(selcount, kzero, flag)
+    eql(flag, 1, to:ds_done)
+    jmp(to:ds_clearloop)
+loc:ds_done
+    cpy(0, selactive)
+    jmp(to:rerender_page)
+loc:ds_empty
+    cpy(0, selactive)
+    jmp(to:rerender_page)
+loc:del_go
+    ; compute the last cell of the cursor's row
+    sub16(memposition, pagebase, t16)
+    mod16(t16, pcols16, t16)
+    sub16(pcols16, t16, t16)
+    dec16(t16)
+    add16(memposition, t16, rowend)
+    ; shift the cells after the cursor one cell left within this row
+    cpy16(memposition, shptr)
+loc:del_shift
+    eql16(shptr, rowend, flag)
+    eql(flag, 1, to:del_done)
+    inc16(shptr)
+    ret16(shptr, t)
+    dec16(shptr)
+    put16(t, shptr)
+    inc16(shptr)
+    jmp(to:del_shift)
+loc:del_done
+    put16(0, rowend)
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
+    jmp(to:dnext)
+
 loc:enterr
-    eql16(memposition, kend, flag)
+    cpy(0, atwrap)
+    eql(selactive, 1, to:enter_clearsel)
+    jmp(to:enter_go)
+loc:enter_clearsel
+    cpy(0, selactive)
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
+loc:enter_go
+    eql16(memposition, pageend, flag)
     eql(flag, 1, to:dnext)
     inc16(memposition)
-    x = x + 8
-    eql(x, 248, to:enterw)
+    x = x + pxstep
+    eql(x, pxwrap, to:enterw)
     jmp(to:enterr)
 loc:enterw
-    cpy(0, x)
-    y = y + 10
+    cpy(px0, x)
+    y = y + pystep
     jmp(to:dnext)
 
 loc:pgup
-    ; save working page to ROM
+    ; save working page data and size flags to ROM
+    cpy(0, atwrap)
+    cpy(0, selactive)
+    xpt16(modesbase, kzero, k8)
     cpy(pageb, page16)
-    mlt16(page16, k744, romaddr)
-    xpt16(pagebase, romaddr, k744)
+    mlt16(page16, k1377, romaddr)
+    add16(romaddr, k8, t16)
+    cpy16(t16, romaddr)
+    xpt16(pagebase, romaddr, k1377)
     pageb = pageb - 1
     eql(pageb, 255, to:pguw)
     jmp(to:pgload)
@@ -480,26 +1322,203 @@ loc:pguw
     cpy(7, pageb)
     jmp(to:pgload)
 loc:pgdn
+    cpy(0, atwrap)
+    cpy(0, selactive)
+    xpt16(modesbase, kzero, k8)
     cpy(pageb, page16)
-    mlt16(page16, k744, romaddr)
-    xpt16(pagebase, romaddr, k744)
+    mlt16(page16, k1377, romaddr)
+    add16(romaddr, k8, t16)
+    cpy16(t16, romaddr)
+    xpt16(pagebase, romaddr, k1377)
     pageb = pageb + 1
     eql(pageb, 8, to:pgdw)
     jmp(to:pgload)
 loc:pgdw
     cpy(0, pageb)
 loc:pgload
-    ; load new page over the buffer, home cursor, arm the render.
-    ; no export here: pgup/pgdn already saved the working page, and a
-    ; second export would overwrite the destination page in ROM with
-    ; the old content (the v2.4.2 bug that made every page identical).
+    ; load new page size flag and apply its layout, then import full block.
     cpy(pageb, page16)
-    mlt16(page16, k744, romaddr)
-    ipt16(romaddr, pagebase, k744)
+    add16(modesbase, page16, t16)
+    ret16(t16, pmode)
+    eql(pmode, 1, to:pg_small)
+    ; ---- apply large layout
+    font(4)
+    cpy(0, pmode)
+    cpy(31, pcols)
+    cpy(24, prows)
+    cpy(8, pxstep)
+    cpy(10, pystep)
+    cpy(244, pxlast)
+    cpy(252, pxwrap)
+    cpy(240, pylast)
+    cpy(9, punder)
+    cpy(9, pwipeh)
+    cpy(32, tabstep)
+    cpy16(k31, pcols16)
+    cpy16(kendL, pageend)
+    jmp(to:pg_layoutdone)
+loc:pg_small
+    ; ---- apply small layout
+    font(5)
+    cpy(1, pmode)
+    cpy(50, pcols)
+    cpy(27, prows)
+    cpy(5, pxstep)
+    cpy(9, pystep)
+    cpy(249, pxlast)
+    cpy(254, pxwrap)
+    cpy(244, pylast)
+    cpy(8, punder)
+    cpy(8, pwipeh)
+    cpy(20, tabstep)
+    cpy16(k50, pcols16)
+    cpy16(kendS, pageend)
+loc:pg_layoutdone
+    cpy(pageb, page16)
+    mlt16(page16, k1377, romaddr)
+    add16(romaddr, k8, t16)
+    cpy16(t16, romaddr)
+    ipt16(romaddr, pagebase, k1377)
     cpy16(pagebase, memposition)
-    cpy(0, x)
-    cpy(0, y)
+    cpy(px0, x)
+    cpy(10, y)
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
     cpy(3, fullrender)
+    jmp(to:dnext)
+
+loc:togglefont
+    ; F2 toggles this page between large and small; buffer content reflows.
+    cpy(0, atwrap)
+    cpy(0, selactive)
+    eql(pmode, 0, to:toggle_small)
+    ; ---- small -> large
+    font(4)
+    cpy(0, pmode)
+    cpy(31, pcols)
+    cpy(24, prows)
+    cpy(8, pxstep)
+    cpy(10, pystep)
+    cpy(244, pxlast)
+    cpy(252, pxwrap)
+    cpy(240, pylast)
+    cpy(9, punder)
+    cpy(9, pwipeh)
+    cpy(32, tabstep)
+    cpy16(k31, pcols16)
+    cpy16(kendL, pageend)
+    jmp(to:toggle_done)
+loc:toggle_small
+    ; ---- large -> small
+    font(5)
+    cpy(1, pmode)
+    cpy(50, pcols)
+    cpy(27, prows)
+    cpy(5, pxstep)
+    cpy(9, pystep)
+    cpy(249, pxlast)
+    cpy(254, pxwrap)
+    cpy(244, pylast)
+    cpy(8, punder)
+    cpy(8, pwipeh)
+    cpy(20, tabstep)
+    cpy16(k50, pcols16)
+    cpy16(kendS, pageend)
+loc:toggle_done
+    ; save this page's size flag in RAM table and ROM header
+    cpy(pageb, page16)
+    add16(modesbase, page16, t16)
+    put16(pmode, t16)
+    xpt16(modesbase, kzero, k8)
+    ; home cursor and re-render the page in the new layout
+    cpy16(pagebase, memposition)
+    cpy(px0, x)
+    cpy(10, y)
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(3, fullrender)
+    jmp(to:dnext)
+
+loc:copy_start
+    cpy(0, atwrap)
+    eql(selactive, 1, to:copy_have)
+    jmp(to:dnext)
+loc:copy_have
+    sub16(selend, selstart, cliplen)
+    eql16(cliplen, kzero, flag)
+    eql(flag, 1, to:copy_none)
+    cpy16(selstart, selptr)
+    cpy16(clipbase, clipptr)
+    cpy16(cliplen, selcount)
+loc:copy_loop
+    ret16(selptr, t)
+    put16(t, clipptr)
+    inc16(selptr)
+    inc16(clipptr)
+    dec16(selcount)
+    eql16(selcount, kzero, flag)
+    eql(flag, 1, to:copy_copied)
+    jmp(to:copy_loop)
+loc:copy_copied
+    eql(cutmode, 1, to:cut_clear)
+    jmp(to:dnext)
+loc:copy_none
+    eql(cutmode, 1, to:cut_none)
+    jmp(to:dnext)
+loc:cut_none
+    cpy(0, cutmode)
+    cpy(0, selactive)
+    jmp(to:rerender_page)
+loc:cut_clear
+    cpy16(selstart, selptr)
+    cpy16(cliplen, selcount)
+loc:cut_clear_loop
+    put16(0, selptr)
+    inc16(selptr)
+    dec16(selcount)
+    eql16(selcount, kzero, flag)
+    eql(flag, 1, to:cut_clear_done)
+    jmp(to:cut_clear_loop)
+loc:cut_clear_done
+    cpy(0, cutmode)
+    cpy(0, selactive)
+    jmp(to:rerender_page)
+
+loc:paste_start
+    cpy(0, atwrap)
+    eql16(cliplen, kzero, flag)
+    eql(flag, 1, to:paste_empty)
+    cpy16(clipbase, clipptr)
+    cpy16(cliplen, selcount)
+loc:paste_loop
+    ret16(clipptr, t)
+    put16(t, memposition)
+    inc16(clipptr)
+    dec16(selcount)
+    eql16(memposition, pageend, flag)
+    eql(flag, 1, to:paste_done)
+    inc16(memposition)
+    x = x + pxstep
+    eql(x, pxwrap, to:paste_wrap)
+    jmp(to:paste_advdone)
+loc:paste_wrap
+    cpy(px0, x)
+    y = y + pystep
+loc:paste_advdone
+    eql16(selcount, kzero, flag)
+    eql(flag, 1, to:paste_done)
+    jmp(to:paste_loop)
+loc:paste_done
+    cpy(0, selactive)
+    cpy(0, atwrap)
+    jmp(to:rerender_page)
+loc:paste_empty
     jmp(to:dnext)
 
 loc:dnext
@@ -515,86 +1534,251 @@ loc:samebyte
     put16(acc, ad2)
     inc16(ad)
     inc16(ad2)
-    eql16(ad2, k4096, flag)
+    eql16(ad2, kmapend, flag)
     eql(flag, 1, to:scandone)
     jmp(to:scanbyte)
 loc:scandone
+    ; ---- selection animation tick: flip the checkerboard every 8 frames.
+    ; Each flip redraws the whole page in one synced frame so there is no
+    ; row-by-row tearing/flicker.
+    eql(selactive, 1, to:sel_tick)
+    cpy(0, seltick)
+    jmp(to:sel_tick_done)
+loc:sel_tick
+    inc(seltick)
+    eql(seltick, 8, to:sel_tick_flip)
+    jmp(to:sel_tick_done)
+loc:sel_tick_flip
+    cpy(0, seltick)
+    eql(selphase, 1, to:sel_tick_phase0)
+    cpy(1, selphase)
+    jmp(to:sel_tick_arm)
+loc:sel_tick_phase0
+    cpy(0, selphase)
+loc:sel_tick_arm
+    ; the previous render consumed rad/ry/rowsleft, so rewind the whole page
+    ; for this atomic full-frame redraw
+    cpy16(pagebase, rad)
+    cpy(px0, rx)
+    cpy(10, ry)
+    cpy(prows, rowsleft)
+    cpy(1, rfirst)
+    cpy(1, fullrender)
+loc:sel_tick_done
 
-    ; ---- full page render, split over consecutive frames.
-    ; 3 = armed on a transfer frame: burn this one, render next,
-    ; so the frame that pays for XPT16/IPT16 never also renders.
+    ; ---- full page render, split into chunks over consecutive frames.
+    ; 3 = armed on a transfer/toggle frame: burn it, render next chunk after.
     eql(fullrender, 3, to:farm)
     eql(fullrender, 1, to:dofull)
-    eql(fullrender, 2, to:dofull)
     jmp(to:nofull)
 loc:farm
     cpy(1, fullrender)
     jmp(to:nofull)
 loc:dofull
-    eql(fullrender, 1, to:fsetupa)
-    jmp(to:fsetupb)
-loc:fsetupa
-    ; top half: clear screen, indicator, rows 0..11
+    ; select the page drawing font
+    eql(pmode, 0, to:rf_large)
+    font(5)
+    jmp(to:rf_fontready)
+loc:rf_large
+    font(4)
+loc:rf_fontready
+    eql(rfirst, 1, to:rf_first)
+    jmp(to:rf_rows)
+loc:rf_first
     clb()
-    rgb(120, 255, 120)
-    cpy16(pagebase, ad)
-    cpy(0, rx)
-    cpy(0, ry)
-    cpy(12, rowleft)
-    ; ---- page indicator, top right. drawn only on full renders:
-    ; txt blends additively, so every-frame redraws thicken the glyphs.
+    ; ---- HUD bar (small mixed-case font): page + size, separator at y=9
+    font(5)
     rgb(255, 255, 255)
+    ch = 80
+    txt(4, 0, ch)
     pd = pageb + 48
-    txt(232, 0, 80)
-    txt(240, 0, pd)
+    txt(9, 0, pd)
+    eql(pmode, 0, to:hud_large)
+    ; SMALL at x=19,24,29,34,39
+    ch = 83
+    txt(19, 0, ch)
+    ch = 77
+    txt(24, 0, ch)
+    ch = 65
+    txt(29, 0, ch)
+    ch = 76
+    txt(34, 0, ch)
+    txt(39, 0, ch)
+    jmp(to:hud_mode_done)
+loc:hud_large
+    ; LARGE at x=19,24,29,34,39
+    ch = 76
+    txt(19, 0, ch)
+    ch = 65
+    txt(24, 0, ch)
+    ch = 82
+    txt(29, 0, ch)
+    ch = 71
+    txt(34, 0, ch)
+    ch = 69
+    txt(39, 0, ch)
+loc:hud_mode_done
+    eql(insmode, 1, to:hud_ins)
+    jmp(to:hud_line)
+loc:hud_ins
+    ; INS indicator at x=49,54,59 in the small HUD font
+    ch = 73
+    txt(49, 0, ch)
+    ch = 78
+    txt(54, 0, ch)
+    ch = 83
+    txt(59, 0, ch)
+loc:hud_line
+    rgb(70, 160, 70)
+    lft(0, 9, 255, 9)
     rgb(120, 255, 120)
-    jmp(to:fgo)
-loc:fsetupb
-    ; bottom half: rows 12..23, buffer offset 12*31 = 372
+    cpy(0, rfirst)
+    ; restore page drawing font after HUD
+    eql(pmode, 0, to:rf_large2)
+    font(5)
+    jmp(to:rf_rows)
+loc:rf_large2
+    font(4)
+loc:rf_rows
+    eql(rowsleft, 0, to:rf_done)
+loc:fr_rowloop
+    ; draw the entire row string with one TXT16 call (NUL cells become spaces)
+    txt16(px0, ry, rad, pcols16)
+    eql(selactive, 1, to:fr_row_sel)
+    jmp(to:fr_rowdone)
+loc:fr_row_sel
+    ; whole row selected?
+    lth16(rad, selstart, flag)
+    eql(flag, 1, to:fr_row_partial)
+    add16(rad, pcols16, t16)
+    lth16(selend, t16, flag)
+    eql(flag, 1, to:fr_row_partial)
+    ; full row overlay: chunks of 4 cells + single-cell remainder
+    rgb(80, 140, 255)
+    t2 = pxstep * 4
+    t = px0 + ry
+    t = t + selphase
+    and(t, 1, t)
+    eql(pmode, 0, to:fr_chunk_large)
+    eql(t, 0, to:fr_chunk_s0)
+    cpy16(texSC1, texaddr)
+    jmp(to:fr_chunk_ready)
+loc:fr_chunk_s0
+    cpy16(texSC0, texaddr)
+    jmp(to:fr_chunk_ready)
+loc:fr_chunk_large
+    eql(t, 0, to:fr_chunk_l0)
+    cpy16(texLC1, texaddr)
+    jmp(to:fr_chunk_ready)
+loc:fr_chunk_l0
+    cpy16(texLC0, texaddr)
+loc:fr_chunk_ready
+    cpy(px0, selx)
+    cpy(pcols, seltmp)
+loc:fr_chunkloop
+    lth(seltmp, 4, to:fr_remloop)
+    tex16(selx, ry, t2, pystep, texaddr)
+    selx = selx + t2
+    seltmp = seltmp - 4
+    jmp(to:fr_chunkloop)
+loc:fr_remloop
+    eql(seltmp, 0, to:fr_rowoverlay_done)
+    t = selx + ry
+    t = t + selphase
+    and(t, 1, t)
+    eql(pmode, 0, to:fr_rem_large)
+    eql(t, 0, to:fr_rem_s0)
+    cpy16(texS1, texaddr)
+    jmp(to:fr_rem_draw)
+loc:fr_rem_s0
+    cpy16(texS0, texaddr)
+    jmp(to:fr_rem_draw)
+loc:fr_rem_large
+    eql(t, 0, to:fr_rem_l0)
+    cpy16(texL1, texaddr)
+    jmp(to:fr_rem_draw)
+loc:fr_rem_l0
+    cpy16(texL0, texaddr)
+loc:fr_rem_draw
+    tex16(selx, ry, pxstep, pystep, texaddr)
+    selx = selx + pxstep
+    seltmp = seltmp - 1
+    jmp(to:fr_remloop)
+loc:fr_rowoverlay_done
     rgb(120, 255, 120)
-    cpy16(pagebase, ad)
-    add16(ad, k372, t16)
-    cpy16(t16, ad)
-    cpy(0, rx)
-    cpy(120, ry)
-    cpy(12, rowleft)
-loc:fgo
-loc:frow
-    cpy(0, colc)
-loc:fcol
-    ret16(ad, ch)
-    eql(ch, 0, to:fspc)
-    jmp(to:fdraw)
-loc:fspc
-    cpy(32, ch)
-loc:fdraw
-    txt(rx, ry, ch)
-    inc16(ad)
-    rx = rx + 8
-    inc(colc)
-    eql(colc, 31, to:frowdone)
-    jmp(to:fcol)
-loc:frowdone
-    cpy(0, rx)
-    ry = ry + 10
-    rowleft = rowleft - 1
-    gth(rowleft, 0, to:frow)
-    ; half done: queue the other half, or finish
-    eql(fullrender, 1, to:fqueb)
+    jmp(to:fr_rowdone)
+
+loc:fr_row_partial
+    ; at most two boundary rows per selection take this path
+    add16(rad, pcols16, t16)
+    lth16(rad, selend, flag)
+    eql(flag, 0, to:fr_rowdone)
+    lth16(selstart, t16, flag)
+    eql(flag, 0, to:fr_rowdone)
+    rgb(80, 140, 255)
+    cpy(px0, selx)
+    cpy16(rad, shptr)
+    cpy(0, seltmp)
+loc:fr_partloop
+    lth16(shptr, selstart, flag)
+    eql(flag, 1, to:fr_partnext)
+    lth16(shptr, selend, flag)
+    eql(flag, 0, to:fr_partnext)
+    t = selx + ry
+    t = t + selphase
+    and(t, 1, t)
+    eql(pmode, 0, to:fr_part_large)
+    eql(t, 0, to:fr_part_s0)
+    cpy16(texS1, texaddr)
+    jmp(to:fr_part_draw)
+loc:fr_part_s0
+    cpy16(texS0, texaddr)
+    jmp(to:fr_part_draw)
+loc:fr_part_large
+    eql(t, 0, to:fr_part_l0)
+    cpy16(texL1, texaddr)
+    jmp(to:fr_part_draw)
+loc:fr_part_l0
+    cpy16(texL0, texaddr)
+loc:fr_part_draw
+    tex16(selx, ry, pxstep, pystep, texaddr)
+loc:fr_partnext
+    inc16(shptr)
+    selx = selx + pxstep
+    inc(seltmp)
+    eql(seltmp, pcols, to:fr_partdone)
+    jmp(to:fr_partloop)
+loc:fr_partdone
+    rgb(120, 255, 120)
+
+loc:fr_rowdone
+    add16(rad, pcols16, t16)
+    cpy16(t16, rad)
+    ry = ry + pystep
+    rowsleft = rowsleft - 1
+    gth(rowsleft, 0, to:fr_rowloop)
+loc:rf_done
     cpy(0, fullrender)
-    jmp(to:nofull)
-loc:fqueb
-    cpy(2, fullrender)
 loc:nofull
 
-    ; ---- cursor underline, always white
+    ; ---- cursor underline, white, blinking every 512 ms in the blank row
+    time16(blinknow)
+    and16(blinknow, k512, blinkbit)
+    eql16(blinkbit, kzero, flag)
+    eql(flag, 0, to:nocursor)
     rgb(255, 255, 255)
     cpy(y, t)
-    t = t + 11
+    t = t + punder
     cpy(x, t2)
-    t2 = t2 + 7
+    t2 = t2 + pxstep
+    t2 = t2 - 1
     lft(x, t, t2, t)
+loc:nocursor
 
     syn()
+    ; selection animation already syncs to each render; skip the 10 ms delay
+    ; so it stays inside the frame budget instead of slipping frames
+    eql(selactive, 1, to:frame_nodly)
     dly(1)
+loc:frame_nodly
     jmp(to:frame)

@@ -7,6 +7,10 @@ let mCtx = mCv.getContext("2d");
 let sCtx = sCv.getContext("2d");
 let tCtx = tCv.getContext("2d");
 let aCtx = null;
+// Cache decoded TEX16 textures for the current RAM contents/color.
+let textureVersion = 0;
+let textureCacheVersion = -1;
+const textureCache = new Map();
 const SOUND_WAVES = ["square", "sawtooth", "triangle", "noise", "sine"];
 const SOUND_CHANNELS = SOUND_WAVES.length;
 let soundVoices = new Array(SOUND_CHANNELS).fill(null);
@@ -110,6 +114,7 @@ function initData() {
   rData.fill(0);
   mData.length = width * height;
   mData.fill(0);
+  textureVersion++;
   memoryDirty = true;
 }
 
@@ -135,6 +140,7 @@ function setMemoryHeight(rows, preserve) {
   }
   height = rows;
   memoryHeightElt.value = rows;
+  textureVersion++;
   resize();
   markMemoryDirty();
 }
@@ -186,7 +192,7 @@ function programRamHeight(rows) {
 function normalizeFontMode(mode) {
   mode = parseInt(mode, 10);
   if(!Number.isFinite(mode) || mode < 0) return 0;
-  if(mode > 3) return 3;
+  if(mode > 5) return 5;
   return mode;
 }
 
@@ -194,27 +200,46 @@ function setFontMode(mode) {
   fontMode = normalizeFontMode(mode);
 }
 
-function mapGlyphCode(code, upper) {
+// caseMode: 0 = force uppercase, 1 = force lowercase, 2 = preserve case
+function mapGlyphCode(code, caseMode) {
+  if(caseMode === 2) return code;
+  const upper = caseMode === 0;
   if(code >= 97 && code <= 122) return upper ? code - 32 : code;
   if(code >= 65 && code <= 90) return upper ? code : code + 32;
   return code;
 }
 
-const LARGE_SPECIAL_SHIFT = { 37: 1, 94: 2, 96: 2 }; // %, ^, `
-const LARGE_DOLLAR_ROWS = [
-  "...##...",
-  "..####..",
-  ".##..##.",
-  ".##.....",
-  "..##....",
-  "...##...",
-  "....##..",
-  ".....##.",
-  ".##..##.",
-  "..####..",
-  "...##...",
-  "........",
-];
+const LARGE_SPECIAL_SHIFT = { 94: 2, 96: 2 }; // ^, `
+// Large glyphs that extended taller or lower than the normal alphabet
+// (rows 0..8, the 9 px cap height) are shortened to fit the same band:
+// 36 $, 37 %, 40 (, 41 ), 44 ,, 47 /, 59 ;, 81 Q, 91 [, 92 \, 93 ],
+// 95 _, 103 g, 106 j, 112 p, 113 q, 121 y, 123 {, 124 |, 125 }
+const LARGE_FIT_ROWS = {
+  36: ["...##...", "..####..", ".##..##.", ".##.....", "...##...", ".....##.", ".##..##.", "..####..", "...##..."],
+  37: [".###....", "##.##...", "##.##.#.", ".###.##.", "...##...", "..##....", ".##.###.", "...##.##", "....###."],
+  40: ["....##..", "...##...", "...##...", "..##....", "..##....", "..##....", "...##...", "...##...", "....##.."],
+  41: ["..##....", "...##...", "...##...", "....##..", "....##..", "....##..", "...##...", "...##...", "..##...."],
+  44: ["........", "........", "........", "........", "........", "........", "...###..", "...###..", "....##.."],
+  47: [".....##.", ".....##.", "....##..", "....##..", "...##...", "...##...", "..##....", "..##....", ".##....."],
+  59: ["........", "........", "...###..", "...###..", "........", "........", "...###..", "...###..", "....##.."],
+  81: ["..####..", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", "..####..", ".....##."],
+  91: ["..####..", "..##....", "..##....", "..##....", "..##....", "..##....", "..##....", "..##....", "..####.."],
+  92: [".##.....", ".##.....", "..##....", "..##....", "...##...", "...##...", "....##..", "....##..", ".....##."],
+  93: ["..####..", "....##..", "....##..", "....##..", "....##..", "....##..", "....##..", "....##..", "..####.."],
+  95: ["........", "........", "........", "........", "........", "........", "........", "........", "########"],
+ 103: ["........", "........", "..#####.", ".##..##.", ".##..##.", ".##..##.", "..#####.", ".....##.", ".#####.."],
+ 106: ["....##..", "........", "..####..", "....##..", "....##..", "....##..", "....##..", "....##..", ".####..."],
+ 112: ["........", "........", ".#####..", ".##..##.", ".##..##.", ".##..##.", ".#####..", ".##.....", ".##....."],
+ 113: ["........", "........", "..#####.", ".##..##.", ".##..##.", ".##..##.", "..#####.", ".....##.", ".....##."],
+ 121: ["........", "........", ".##..##.", ".##..##.", ".##..##.", "..####..", "....##..", "...##...", "####...."],
+ 123: ["....##..", "...##...", "...##...", "..##....", ".##.....", "..##....", "...##...", "...##...", "....##.."],
+ 124: ["...##...", "...##...", "...##...", "...##...", "...##...", "...##...", "...##...", "...##...", "...##..."],
+ 125: ["..##....", "...##...", "...##...", "....##..", ".....##.", "....##..", "...##...", "...##...", "..##...."],
+};
+
+function isLargeSpecial(code) {
+  return code === 94 || code === 96 || code === 105 || LARGE_FIT_ROWS[code] !== undefined;
+}
 
 function addGlyphToPath(rows, width, height, cellX, py) {
   for(let row = 0; row < height; row++) {
@@ -235,9 +260,10 @@ function drawLargeGlyph(code, x, y) {
   const cx = x * scale;
   const cy = y * scale;
   sCtx.fillStyle = screenColor;
-  if(code === 36) { // $: shortened top/bottom stems to fit the 12 px cell
+  const fitRows = LARGE_FIT_ROWS[code];
+  if(fitRows) {
     sCtx.beginPath();
-    addGlyphToPath(LARGE_DOLLAR_ROWS, 8, 12, cx, cy);
+    addGlyphToPath(fitRows, 8, 9, cx, cy);
     sCtx.fill();
     return;
   }
@@ -245,10 +271,10 @@ function drawLargeGlyph(code, x, y) {
   sCtx.textBaseline = "alphabetic";
   const shift = LARGE_SPECIAL_SHIFT[code] || 0;
   const baseline = (y + BSS_FONTS.large.baseline + shift) * scale;
-  if(code === 105 || code === 106) { // i, j: clip the overflowing top dot row
+  if(code === 105) { // i: clip the overflowing top dot row
     sCtx.save();
     sCtx.beginPath();
-    sCtx.rect(cx, cy, 8 * scale, 12 * scale);
+    sCtx.rect(cx, cy, 8 * scale, 9 * scale);
     sCtx.clip();
     sCtx.fillText(String.fromCharCode(code), cx, baseline);
     sCtx.restore();
@@ -257,7 +283,7 @@ function drawLargeGlyph(code, x, y) {
   }
 }
 
-function drawLargeText(text, x, y, upper) {
+function drawLargeText(text, x, y, caseMode) {
   sCtx.fillStyle = screenColor;
   sCtx.font = (16 * scale) + "px slkscr";
   sCtx.textBaseline = "alphabetic";
@@ -270,9 +296,9 @@ function drawLargeText(text, x, y, upper) {
     runStart = -1;
   };
   for(let i = 0; i < text.length; i++) {
-    let code = mapGlyphCode(text.charCodeAt(i), upper);
+    let code = mapGlyphCode(text.charCodeAt(i), caseMode);
     if(code < 32 || code > 126) code = 32;
-    if(code === 36 || code === 37 || code === 94 || code === 96 || code === 105 || code === 106) {
+    if(isLargeSpecial(code)) {
       flush();
       drawLargeGlyph(code, x + i * 8, y);
     } else {
@@ -283,14 +309,14 @@ function drawLargeText(text, x, y, upper) {
   flush();
 }
 
-function drawSmallText(text, x, y, upper) {
+function drawSmallText(text, x, y, caseMode) {
   const font = BSS_FONTS.small;
   const px = Math.round(x * scale);
   const py = Math.round(y * scale);
   sCtx.fillStyle = screenColor;
   sCtx.beginPath();
   for(let i = 0; i < text.length; i++) {
-    let code = mapGlyphCode(text.charCodeAt(i), upper);
+    let code = mapGlyphCode(text.charCodeAt(i), caseMode);
     if(code < 32 || code > 126) code = 32;
     addGlyphToPath(font.rows[code - 32], font.width, font.height, px + i * font.advance * scale, py);
   }
@@ -299,9 +325,10 @@ function drawSmallText(text, x, y, upper) {
 
 function drawBitmapText(text, x, y) {
   const mode = normalizeFontMode(fontMode);
-  const upper = (mode & 1) === 0;
-  if(mode >= 2) drawSmallText(text, x, y, upper);
-  else drawLargeText(text, x, y, upper);
+  const small = mode === 2 || mode === 3 || mode === 5;
+  const caseMode = (mode === 0 || mode === 2) ? 0 : ((mode === 1 || mode === 3) ? 1 : 2);
+  if(small) drawSmallText(text, x, y, caseMode);
+  else drawLargeText(text, x, y, caseMode);
 }
 
 initData();
@@ -399,6 +426,7 @@ function emulate(str) {
   for(let i=0; i<bin.length; i++) {
     mData[i] = +(bin[i] ?? 0);
   }
+  textureVersion++;
   markMemoryDirty();
   hdd = hddElt.value.replace(/\n+/g, "").split("");
   cursor = 0;
@@ -507,6 +535,7 @@ function execute() {
         for (let i = 0; i < length; i++) {
           mData[target+i] = hdd[source+i]-0;
         }
+        textureVersion++;
         markMemoryDirty();
       })();
       cursor+=7;
@@ -762,6 +791,7 @@ function execute() {
         for (let i = 0; i < length; i++) {
           mData[target+i] = (hdd[source+i]??0)-0;
         }
+        textureVersion++;
         markMemoryDirty();
       })();
       cursor+=4;
@@ -781,21 +811,32 @@ function execute() {
         let texW = bin2dec(readPointer(cursor+3));
         let texH = bin2dec(readPointer(cursor+4));
         let loc = bin2dec(readPointer16(cursor+5));
-        let imgData = tCtx.createImageData(texW, texH);
-        let idx = loc*8;
-        let col = hexToRgb(screenColor);
-        for (let i = 0; i < imgData.data.length; i += 4) {
-          if(mData[idx]) {
-            imgData.data[i + 0] = mData[idx]*col.r;
-            imgData.data[i + 1] = mData[idx]*col.g;
-            imgData.data[i + 2] = mData[idx]*col.b;
-            imgData.data[i + 3] = 255;
-          }
-          idx++;
+        if(texW <= 0 || texH <= 0) return;
+        if(textureCacheVersion !== textureVersion) {
+          textureCache.clear();
+          textureCacheVersion = textureVersion;
         }
-        tCtx.clearRect(0, 0, 256, 256);
-        tCtx.putImageData(imgData, 0, 0);
-        sCtx.drawImage(tCtx.canvas, 0, 0, texW, texH, texX*scale, texY*scale, texW*scale, texH*scale);
+        const key = loc + "|" + texW + "|" + texH + "|" + screenColor;
+        let texCanvas = textureCache.get(key);
+        if(!texCanvas) {
+          texCanvas = new OffscreenCanvas(texW, texH);
+          const texCtx = texCanvas.getContext("2d");
+          let imgData = texCtx.createImageData(texW, texH);
+          let idx = loc*8;
+          let col = hexToRgb(screenColor);
+          for (let i = 0; i < imgData.data.length; i += 4) {
+            if(mData[idx]) {
+              imgData.data[i + 0] = mData[idx]*col.r;
+              imgData.data[i + 1] = mData[idx]*col.g;
+              imgData.data[i + 2] = mData[idx]*col.b;
+              imgData.data[i + 3] = 255;
+            }
+            idx++;
+          }
+          texCtx.putImageData(imgData, 0, 0);
+          textureCache.set(key, texCanvas);
+        }
+        sCtx.drawImage(texCanvas, 0, 0, texW, texH, texX*scale, texY*scale, texW*scale, texH*scale);
       })();
       cursor+=6;
       break;
@@ -1004,6 +1045,7 @@ function readByte(cpos, inMemory=true) {
 
 function writeByte(cpos, byte, inMemory=true) {
   if(inMemory) {
+    textureVersion++;
     markMemoryDirty();
     for(let i=0; i<bits; i++) {
       if(cpos*8+i >= mData.length) break;
@@ -1038,8 +1080,17 @@ function bin2dec(bin) {return parseInt(bin, 2);}
 
 function signed16(value) {return value >= 32768 ? value - 65536 : value;}
 
-function hexToRgb(hex) {
-  var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+function hexToRgb(color) {
+  if(typeof color !== "string") return null;
+  const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(color);
+  if(rgb) {
+    return {
+      r: Math.min(255, parseInt(rgb[1], 10)),
+      g: Math.min(255, parseInt(rgb[2], 10)),
+      b: Math.min(255, parseInt(rgb[3], 10))
+    };
+  }
+  var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(color);
   return result ? {
     r: parseInt(result[1], 16),
     g: parseInt(result[2], 16),
@@ -1319,14 +1370,37 @@ function debugLog(val, error=false) {
   
 }
 
-window.addEventListener('keydown', keyDown);
+function popupVisible() {
+  const popup = document.getElementById("popup");
+  return popup && !popup.classList.contains("hidden");
+}
+
+function isFormControl(target) {
+  if(!(target instanceof HTMLElement)) return false;
+  if(target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+// While the emulator popup is open, keyboard input belongs to the running
+// program unless the user is editing one of the popup's form controls.
+// Capture on keydown/keyup so browser shortcuts (Tab focus change, Ctrl+A
+// select-all, Ctrl+S, scrolling, button activation, etc.) do not fire.
+window.addEventListener('keydown', keyDown, true);
 function keyDown(e) {
+  if(popupVisible()) {
+    if(isFormControl(e.target)) return;
+    e.preventDefault();
+  }
   // keys[keyCode[e.code]] = 1;
   keys[e.which] = 1;
 }
 
-window.addEventListener('keyup', keyUp);
+window.addEventListener('keyup', keyUp, true);
 function keyUp(e) {
+  if(popupVisible() && !isFormControl(e.target)) {
+    e.preventDefault();
+  }
   // keys[keyCode[e.code]] = 0;
   keys[e.which] = 0;
 }
@@ -1339,6 +1413,7 @@ function mouseMove(e) {
 }
 sCv.addEventListener('mousedown', mouseDown);
 function mouseDown(e) {
+  sCv.focus({ preventScroll: true });
   btns[e.button] = true;
 }
 window.addEventListener('mouseup', mouseUp);
