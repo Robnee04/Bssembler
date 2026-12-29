@@ -4,264 +4,2162 @@
   <meta charset="UTF-8">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BScript Documentation</title>
+  <meta name="description" content="Bssembler documentation: Bscript guide, machine overview and complete instruction reference.">
+  <title>Documentation — Bssembler</title>
   <link rel="stylesheet" type="text/css" href="documentation.css">
+  <script src="documentation.js" defer></script>
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
-<body>
-  <div class="main">
-    <h1>Documentation</h1>
-    <h2>Introduction</h2>
-    <p>
-      Bscript is a programming language that compiles to binary. It is designed to be easy to learn and use, and to be a good first language for beginners. It is also designed to be a good language for teaching computer science concepts, such as how computers work, how programming languages work, and how to write compilers.
-    </p>
-    <h3>Why Bscript?</h3>
-    <p>
-      Bscript it supports variables, no more writing registry adresses manually like in Bssembly. There are also quality of life improvements to locations and jumping. 
-    </p>
-    <h3>Specs</h3>
-    <p>
-      Regestries: 256<br/>
-      RAM: 4096 Bytes default, expandable to 65536 Bytes<br/>
-      ROM: 16 MB banked (256 banks x 64 KB)<br/>
-      Screen: 256x256 = 65536 Pixels<br/>
-      Colors: 24 bits<br/>
-    </p>
-    <h3>Datatypes</h3>
-    <ul>
-      <li>pointer = &lt;&gt;</li>
-      <li>byte = []</li>
-      <li>data = ()</li>
-      <li>location (16 bit) = {}</li>
-    </ul>
-    <h3>Variables</h3>
-    <pre>
-<span class="term">var</span> foo = <span class="num">34</span>
-<span class="term">var</span> bar = <span class="num">35</span>
-<span class="term">var</span> foobar = <span class="num">0</span>
-foobar = foo + bar
-<span class="fun">out</span>(foobar)<span class="cmnt">; -> <span class="num">69</span></span></pre>
-    <h3>Functions</h3>
-    <pre>
-<span class="term">var</span> foo = <span class="num">0</span>
-<span class="fun">inc</span>(foo)
-<span class="fun">out</span>(foo)<span class="cmnt">; -> <span class="num">1</span></span></pre>
-    <h3>Jumping and locations</h3>
-    <pre>
-<span class="term">var</span> index = <span class="num">0</span>
-<span class="term">loc:</span>start
-<span class="fun">inc</span>(index)
-<span class="fun">lth</span>(index, <span class="num">10</span>, <span class="term">to:</span>start)
-<span class="fun">out</span>(index)<span class="cmnt">; -> <span class="num">10</span></span></pre>
-    <h3>RAM manipulation</h3>
-    <pre>
-<span class="term">var</span> foo = <span class="num">0</span>
-<span class="fun">put16</span>(foo, <span class="num">100u16</span>)
-<span class="fun">inc</span>(foo)
-<span class="fun">ret16</span>(<span class="num">100u16</span>, foo)
-<span class="fun">out</span>(foo)<span class="cmnt">; -> <span class="num">0</span></span></pre>
-    <h3>16bit locations</h3>
-    <p>Two 8bit registers represented by a single variable.</p>
-    <pre>
-<span class="term">var</span> foo:u16 = <span class="num">256u16</span>
-<span class="term">var</span> bar:u16 = <span class="num">1024</span>
-<span class="term">var</span> baz = <span class="num">0</span>
-<span class="fun">put16</span>(<span class="num">69</span>, foo)
-<span class="fun">ret16</span>(<span class="num">256u16</span>, baz)
-<span class="fun">out</span>(baz)<span class="cmnt">; -> <span class="num">69</span></span>
-<span class="fun">out16</span>(bar)<span class="cmnt">; -> <span class="num">1024</span></span></pre>
-    <h3>Drawing polygons</h3>
-    <p>Use <code>poly</code> to draw a whole polygon in a single instruction. It draws with the current screen color. Vertices are stored in RAM as consecutive pairs of bytes: an X coordinate followed by a Y coordinate (0-255). The arguments are the drawing mode, the number of vertices, and the 16-bit RAM address of the first vertex.</p>
-    <ul>
-      <li>mode 0 - filled polygon</li>
-      <li>mode 1 - outlined polygon (wireframe)</li>
-      <li>mode 2 - filled and outlined</li>
-    </ul>
-    <p>Concave and self-intersecting polygons are supported (even-odd fill). Triangles (3 vertices) are the building block of 3D graphics: project your vertices, sort the faces, set the shade with <code>rgb</code>, then fill each face with one <code>poly</code> call.</p>
-    <pre>
-var mode = 0
+<body id="top">
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="doc-topbar">
+    <a class="doc-brand" href="./index.html" title="Open the Bssembler editor">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span class="brand-name">Bssembler</span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-section">Documentation</span>
+    </a>
+    <nav class="topbar-links" aria-label="Quick links">
+      <a href="#introduction">Overview</a>
+      <a href="#instruction-index">Instruction index</a>
+      <a class="topbar-primary" href="./index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
+    </nav>
+  </header>
+
+  <div class="doc-layout">
+    <aside class="doc-sidebar" aria-label="Documentation index">
+      <nav class="doc-index" aria-label="Index">
+        <div class="index-heading"><span>Index</span><span>Jump to</span></div>
+
+        <div class="index-nav-group">
+          <h2>Start here</h2>
+          <ul>
+            <li><a href="#introduction">Introduction</a></li>
+            <li><a href="#machine">Machine overview</a></li>
+            <li><a href="#bscript-basics">Bscript basics</a></li>
+            <li><a href="#bssembly">Bssembly and binary</a></li>
+          </ul>
+        </div>
+
+        <div class="index-nav-group">
+          <h2>Guides</h2>
+          <ul>
+            <li><a href="#drawing-guide">Drawing and color</a></li>
+            <li><a href="#text-guide">Text and fonts</a></li>
+            <li><a href="#sound-guide">Sound</a></li>
+            <li><a href="#timers-guide">Timers and machine control</a></li>
+            <li><a href="#rom-guide">ROM banking and storage</a></li>
+          </ul>
+        </div>
+
+        <div class="index-nav-group">
+          <h2>Reference</h2>
+          <ul>
+            <li><a href="#instruction-index">Instruction index</a></li>
+            <li><a href="#instructions">How to read an entry</a></li>
+          </ul>
+        </div>
+
+        <div class="index-nav-group">
+          <h2>Data movement & stack</h2>
+          <ul>
+            <li><a href="#ref-data">Data movement and stack</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Arithmetic, logic & math</h2>
+          <ul>
+            <li><a href="#ref-math">Arithmetic, logic and math</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Control flow</h2>
+          <ul>
+            <li><a href="#ref-flow">Control flow</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Display & graphics</h2>
+          <ul>
+            <li><a href="#ref-display">Display and graphics</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Input</h2>
+          <ul>
+            <li><a href="#ref-input">Input</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Timing & machine control</h2>
+          <ul>
+            <li><a href="#ref-timing">Timing and machine control</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>ROM access</h2>
+          <ul>
+            <li><a href="#ref-rom">ROM access</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Sound</h2>
+          <ul>
+            <li><a href="#ref-sound">Sound</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Output</h2>
+          <ul>
+            <li><a href="#ref-output">Output</a></li>
+          </ul>
+        </div>
+        <div class="index-nav-group">
+          <h2>Legacy instructions</h2>
+          <ul>
+            <li><a href="#ref-legacy">Legacy instructions</a></li>
+          </ul>
+        </div>
+
+        <a class="index-back" href="#top">&uarr; Back to top</a>
+      </nav>
+    </aside>
+
+    <main id="content" class="doc-content" tabindex="-1">
+      <header class="doc-hero">
+        <p class="eyebrow">Bssembler reference &middot; Bscript &amp; Bssembly</p>
+        <h1>Documentation</h1>
+        <p class="lede">Everything you need to write, read and debug Bscript programs for the Bssembler virtual machine: the programming model, focused guides for graphics, sound, text, timing and ROM, and a complete reference entry for every instruction.</p>
+        <div class="hero-stats">
+          <div class="hero-stat"><strong>88</strong><span>active opcodes</span></div>
+          <div class="hero-stat"><strong>256</strong><span>8-bit registers</span></div>
+          <div class="hero-stat"><strong>16 MB</strong><span>banked ROM</span></div>
+          <div class="hero-stat"><strong>256&times;256</strong><span>24-bit pixel screen</span></div>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#bscript-basics">Start with Bscript</a>
+          <a class="btn" href="#instruction-index">Browse instruction index</a>
+          <a class="btn" href="./index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
+        </div>
+      </header>
+
+      <section id="introduction" class="doc-section">
+        <h2>Introduction</h2>
+        <p>
+          <strong>Bscript</strong> is a small programming language that compiles to <strong>Bssembly</strong>, which is then assembled into a stream of binary bits for the Bssembler virtual machine. It is designed to be approachable for beginners while still teaching real computer-science ideas: variables map onto registers, arithmetic maps onto byte-sized machine instructions, and drawing, sound, input, timing and ROM are controlled directly by instructions.
+        </p>
+        <p>
+          The language is intentionally thin. Most of what you learn about Bscript transfers directly to the generated Bssembly, and every instruction in the reference can be used from hand-written Bssembly as well. Bscript adds named variables, register-pair <code>u16</code> types, arithmetic expressions and labels so that low-level programs stay readable.
+        </p>
+
+        <h3 id="why-bscript">Why Bscript?</h3>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <h4>Named registers</h4>
+            <p>Declare variables with <code>var</code> instead of tracking raw register numbers. The compiler assigns registers and handles 16-bit register pairs for you.</p>
+          </div>
+          <div class="feature-card">
+            <h4>Readable control flow</h4>
+            <p>Use <code>loc:name</code> and branch helpers such as <code>eql(a, b, to:name)</code> and <code>lth(...)</code> instead of calculating jump offsets by hand.</p>
+          </div>
+          <div class="feature-card">
+            <h4>Direct hardware access</h4>
+            <p>Draw pixels, polygons, textures and text, play five-channel sound, read keys/mouse/gamepads, use hardware timers and bank 16 MB of ROM from the same language.</p>
+          </div>
+          <div class="feature-card">
+            <h4>Small machine to learn</h4>
+            <p>All values are bytes or pairs of bytes. There is no hidden runtime: RAM is 4096 bytes by default and can grow to 64 KB when a program needs more room.</p>
+          </div>
+        </div>
+        <div class="note">
+          <strong>What Bscript does not have:</strong> user-defined functions, <code>if</code>/<code>while</code> blocks or array syntax. Programs use labels, conditional branch instructions, the position stack (<code>PSH</code>/<code>POP</code>) and RAM tables built with <code>put16</code>/<code>ret16</code>. Several larger complete programs live in <code>examples/</code>.
+        </div>
+      </section>
+
+      <section id="machine" class="doc-section">
+        <h2>Machine overview</h2>
+        <p>
+          Bssembler emulates a compact 8/16-bit machine with a persistent pixel framebuffer and dedicated sound and timer hardware. These are the limits the instruction set works within.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Component</th><th>Size / behavior</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Registers</strong></td><td>256 8-bit registers, numbered 0-255. A <code>u16</code> value occupies two adjacent registers and is managed as a pair.</td></tr>
+              <tr><td><strong>RAM</strong></td><td>4096 bytes by default, organised as 128 rows of 256 bits (32 bytes per row). Expandable to 2048 rows = 65536 bytes (64 KB).</td></tr>
+              <tr><td><strong>ROM</strong></td><td>16 MB total: 256 banks &times; 64 KB (65536 bytes each). The active bank is selected by <code>ROMB</code>.</td></tr>
+              <tr><td><strong>Screen</strong></td><td>256 &times; 256 pixels (65536 pixels), 24-bit RGB color. The framebuffer is persistent; programs clear it explicitly with <code>CLB</code>.</td></tr>
+              <tr><td><strong>Color</strong></td><td>24-bit arbitrary color via <code>RGB</code>, or 16 fixed palette entries via <code>COL</code> (indices 0-15).</td></tr>
+              <tr><td><strong>Sound</strong></td><td>5 voices / channels with square, sawtooth, triangle, noise and sine waveforms, played through Web Audio.</td></tr>
+              <tr><td><strong>Input</strong></td><td>Keyboard key states, mouse position and buttons, and browser Gamepad API buttons/axes.</td></tr>
+              <tr><td><strong>Timers</strong></td><td>A 16-bit millisecond counter (<code>TIME16</code>) and a 16-bit rendered-frame counter (<code>FRAME16</code>), both starting at 0 on reset/execute, advancing in real time or rendered frames, and wrapping at 65536 (about every 65.5 seconds for milliseconds and about every 18 minutes at 60 FPS for frames).</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="note">
+          <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
+          <p>The framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it.</p>
+        </div>
+      </section>
+
+      <section id="bscript-basics" class="doc-section">
+        <h2>Bscript basics</h2>
+        <p>
+          A Bscript file is a sequence of statements (one per line is the recommended style). The tokenizer ignores line breaks, so a statement may span lines and multiple unambiguous statements can share a line. Statements contain <code>var</code> declarations, assignments, arithmetic expressions, label definitions and calls to built-in instructions. <code>;</code> starts a comment that runs to the end of the line; it is not a statement separator.
+        </p>
+        <pre><code>; comments start with a semicolon
+var x = 3
+var y = 4
+var total = 0
+total = x + y
+out(total) ; -&gt; 7
+ext()</code></pre>
+
+        <h3 id="datatypes">Data types</h3>
+        <p>
+          Bscript has two numeric variable types. Use <code>u8</code> (the default) for a single byte and <code>u16</code> for an unsigned 16-bit value stored in a register pair. Literal suffixes select the type at compile time.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Type</th><th>Range</th><th>Storage</th><th>Example</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>u8</code></td><td>0-255</td><td>One register. The default for <code>var</code> and unsuffixed numbers.</td><td><code>var lives = 3</code></td></tr>
+              <tr><td><code>u16</code></td><td>0-65535</td><td>Two adjacent registers, managed as a pair by the compiler.</td><td><code>var score:u16 = 1024u16</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The ranges shown are the valid literal ranges, but the current compiler does not reliably report out-of-range literals: a <code>u8</code> value above 255 or a <code>u16</code> value above 65535 can assemble into extra bytes that are executed as opcodes and corrupt the program. Keep byte literals in 0-255 and 16-bit literals in 0-65535; for example, <code>var x = 300</code> does <strong>not</strong> raise a compile error.
+        </p>
+        <p>
+          Older Bssembler notes also use shorthand datatype notation when describing instruction operands: pointer <code>&lt; &gt;</code>, byte <code>[ ]</code>, data <code>( )</code>, and 16-bit location <code>{ }</code>. The reference below spells the operand types out instead of relying on those marks.
+        </p>
+
+        <h3 id="variables">Variables and registers</h3>
+        <p>
+          <code>var name = value</code> declares a byte variable; <code>var name:u16 = valueu16</code> declares a 16-bit pair. The compiler assigns the next available register (or pair) to each variable. Because the machine has 256 registers, a program can use at most 256 bytes&rsquo; worth of variables, constants and compiler temporaries.
+        </p>
+        <p>
+          Every <code>var</code> declaration needs an initializer. Variable names are case-sensitive (<code>Foo</code> and <code>foo</code> are different registers), and names beginning with <code>var</code> (such as <code>variable</code>) are mis-tokenized and fail. Keywords and instruction mnemonics are case-insensitive. Undeclared identifiers are silently auto-allocated as <code>u8</code> registers instead of causing an error, so typos can create hidden variables. Keep copied variables the same width (<code>u8</code> with <code>u8</code>, <code>u16</code> with <code>u16</code>); mixed-width declarations and assignments are not fully type-checked and can copy or overwrite the wrong adjacent register.
+        </p>
+        <pre><code>var counter = 0          ; u8
+var distance:u16 = 1000u16 ; u16 pair
+var flag = 0
+
+counter = 42             ; SET
+distance = 512u16        ; SET16
+flag = counter           ; CPY</code></pre>
+        <p>
+          Assigning a literal compiles to <code>SET</code>/<code>SET16</code>; copying a variable compiles to <code>CPY</code>/<code>CPY16</code>. Numeric literals used as operation arguments are placed in compiler-managed constant registers. Initializing a variable to zero may be omitted from the binary because registers start at zero after reset.
+        </p>
+
+        <h3 id="expressions">Expressions and assignments</h3>
+        <p>
+          <code>+</code>, <code>-</code> and <code>*</code> expressions are supported in assignments and function arguments; they compile to the 8-bit <code>ADD</code>, <code>SUB</code> and <code>MLT</code> instructions. There is no 16-bit expression promotion: even with <code>u16</code> variables, <code>c = a + b</code> emits byte <code>ADD</code> and gives a wrong 16-bit result. Use <code>add16</code>, <code>sub16</code>, <code>mlt16</code>, <code>div16</code>, <code>mod16</code> and the other 16-bit instructions explicitly for 16-bit arithmetic.
+        </p>
+        <p>
+          Compound assignment operators <code>+=</code>, <code>-=</code> and <code>*=</code> are available, but for <code>u16</code> variables they only select <code>ADD16</code>/<code>SUB16</code>/<code>MLT16</code> when the right-hand side is a numeric literal (<code>a += 1u16</code>). A variable or expression right-hand side (<code>a += b</code>, <code>a += b + 1u16</code>) emits byte <code>ADD</code>/<code>SUB</code>/<code>MLT</code> and corrupts the 16-bit result; use the explicit 16-bit instruction form instead.
+        </p>
+        <pre><code>var a = 10
+var b = 4
+var result = 0
+result = a + b     ; 14
+result += 2       ; 16
+result *= 2       ; 32</code></pre>
+        <p>
+          Arithmetic follows the instruction rules in the reference: <code>ADD</code>/<code>MLT</code> wrap at 8 bits, <code>ADD16</code>/<code>MLT16</code> at 16 bits, <code>SUB</code>/<code>SUB16</code> saturate at zero, and <code>DIV</code>/<code>MOD</code> return zero when the divisor is zero. Division and modulo are not expression operators (<code>/</code> is tokenized but fails in code generation and <code>%</code> is not recognized); call <code>div(a, b, target)</code> and <code>mod(a, b, target)</code>. For bitwise operations, random numbers, trigonometry and 16-bit arithmetic, call the corresponding built-in instruction directly.
+        </p>
+
+        <h3 id="number-syntax">Number syntax</h3>
+        <ul>
+          <li><strong>Decimal:</strong> <code>0</code>, <code>42</code>, <code>65535</code>.</li>
+          <li><strong>16-bit suffix:</strong> <code>1024u16</code> produces a <code>u16</code> value. Use <code>u16</code> for 16-bit instruction operands, such as <code>put16(69, 512u16)</code>, <code>txt16(8, 8, 512u16, 5u16)</code> or <code>out16(1024u16)</code>. Literal arguments to <code>fps16</code> and <code>ramh16</code>, and literals assigned to a <code>u16</code> variable/target, are automatically treated as <code>u16</code>; other 16-bit operands need the suffix (plain <code>out16(1024)</code> emits a byte constant and corrupts the binary).</li>
+          <li><strong>Hexadecimal:</strong> <code>0x</code> literals are preprocessed into decimal before parsing, with limits: use standalone tokens delimited by whitespace, <code>(</code>, <code>,</code>, <code>)</code> or line start/end (so <code>var a=0xFF</code> and <code>0x10+1</code> do not work); use at most four hex digits (<code>0x12345</code> becomes two decimal tokens); and do not attach <code>u16</code> (<code>0x100u16</code> becomes <code>256 22</code>). The result is an unsuffixed decimal treated as <code>u8</code>; <code>0x100</code> converts to 256 (out of byte range), and <code>put16(69, 0x200)</code> is not equivalent to <code>put16(69, 512u16)</code>. Prefer decimal with a <code>u16</code> suffix for 16-bit values.</li>
+          <li><strong>Two&rsquo;s complement:</strong> signed 16-bit instruction operands such as <code>POLYAT</code> origins use unsigned form, so <code>-24</code> is written <code>65512u16</code>. Do not write negative literals such as <code>-24</code> directly in Bscript; use the unsigned two&rsquo;s-complement value.</li>
+        </ul>
+
+        <h3 id="functions">Built-in instructions as functions</h3>
+        <p>
+          Most instructions are called with function-call syntax: the lowercase mnemonic followed by its arguments in parentheses, for example <code>inc(x)</code> or <code>add(a, b, target)</code>. Built-in names are case-insensitive. For instructions with a positive expected argument count (for example <code>inc</code> expects 1 and <code>lth</code> expects 3), the parser checks the count and rejects mismatches.
+        </p>
+        <p>
+          The check is currently skipped for zero-argument instructions, for <code>BMP</code> (variable arity), and for unknown names: calls such as <code>ext(1)</code>, <code>clr()</code>, <code>bmp(1)</code> or <code>foo(1)</code> are accepted and emit malformed or invalid Bssembly/binary. Use the documented names and argument counts and verify that the Binary panel contains only bits after compiling. Arguments can be variables, numeric literals, expressions, or label targets (<code>to:name</code>) for branches/jumps. Numeric literals are allocated to compiler-managed constant registers and initialized at startup; they are not inline immediates.
+        </p>
+        <div class="note">
+          <p><strong>Bscript idioms for a few Bssembly-level instructions:</strong> use assignments for <code>SET</code>/<code>SET16</code> (<code>x = 42</code>, <code>n = 1000u16</code>) and <code>loc:name</code> for <code>LOC</code>. <code>x = 0</code> clears a variable with <code>SET target 0</code>, not <code>CLR</code>. <code>clr(x)</code> with one variable argument emits <code>CLR target</code>, but avoid calling <code>clr()</code> with no arguments, and avoid calling <code>set()</code>/<code>set16()</code> directly: their literal arguments are compiled into constant registers, so they do not supply immediate operand bytes.</p>
+        </div>
+
+        <h3 id="labels-jumps">Labels, jumps and loops</h3>
+        <p>
+          Define a jump target with <code>loc:name</code>. Unconditional jumps use <code>jmp(to:name)</code>. Conditional branch instructions compare two values and jump when their test is true; otherwise execution continues on the next line.
+        </p>
+        <pre><code>var index = 0
+loc:start
+inc(index)
+lth(index, 10, to:start) ; jump while index &lt; 10
+out(index) ; -&gt; 10</code></pre>
+        <p>
+          <code>EQL</code>, <code>NEQ</code>, <code>LTH</code> and <code>GTH</code> branch directly on byte values. Their 16-bit counterparts <code>EQL16</code>, <code>NEQ16</code>, <code>LTH16</code> and <code>GTH16</code> instead write a <code>1</code>/<code>0</code> flag into a byte variable, which can then be tested with a byte branch instruction.
+        </p>
+        <p>
+          <strong>Position stack:</strong> <code>psh(n)</code> pushes <code>cursor + 2 + n</code>, a return point <code>n</code> bytes after the 2-byte <code>PSH</code>, and <code>pop()</code> jumps back to the most recently pushed address. The common call idiom is <code>psh(3)</code> immediately before <code>jmp(to:label)</code> (3 skips the 3-byte <code>JMP</code>), with <code>pop()</code> at the end of the callee. The stack is not cleared by Reset/Execute, so avoid leaving stale entries.
+        </p>
+
+        <h3 id="ram">RAM and 16-bit values</h3>
+        <p>
+          RAM is addressed in bytes with 16-bit addresses. <code>put16(value, address)</code> writes one byte and <code>ret16(address, target)</code> reads one byte. Both take a <strong>byte address</strong>, not a pointer stored in RAM: the address is the value of a <code>u16</code> variable or literal.
+        </p>
+        <pre><code>var value = 0
+put16(69, 512u16) ; RAM[512] = 69
+ret16(512u16, value)
+out(value) ; -&gt; 69</code></pre>
+        <p>
+          The default 4096-byte RAM covers addresses 0-4095. Programs with large tables, framebuffers, font maps or ROM buffers can raise RAM height with <code>ramh16(rows)</code> while running, or by changing the emulator&rsquo;s RAM height setting; each row adds 32 bytes, up to 2048 rows (64 KB). <code>ramh16</code> preserves existing RAM (zeroing only new bytes) and ignores a change that would be smaller than the loaded binary or current cursor. Changing the panel&rsquo;s RAM height zeroes RAM immediately, including the loaded binary, so press Reset/Execute afterwards to reload the program. Reads outside current RAM return 0 and writes outside it are ignored; the program binary occupies RAM starting at address 0, so keep data tables clear of it (the example&rsquo;s address 512 is safe).
+        </p>
+      </section>
+
+      <section id="bssembly" class="doc-section">
+        <h2>Bssembly and binary</h2>
+        <p>
+          Bscript source compiles to <strong>Bssembly</strong>, and the Bssembly assembler turns it into the <strong>binary</strong> bit stream; assembling updates the Binary panel, and the bit stream is loaded into RAM when the emulator is opened or reset. You can also write or edit Bssembly by hand and assemble it directly from the Bssembly panel. If the Bscript panel is non-empty, opening the emulator recompiles Bscript and overwrites the Bssembly panel, so clear or back up the Bscript source first when testing standalone Bssembly.
+        </p>
+        <ul>
+          <li>Mnemonics are case-insensitive and comments start with <code>;</code>.</li>
+          <li>Almost every operand is a decimal register number (0-255). A value operand like <code>ADD 1 2 3</code> reads the values held in registers 1 and 2 and writes the result to register 3. The only immediate data are the value bytes of <code>SET</code>/<code>SET16</code> and the trailing inline data of <code>BMP</code>; symbolic variable names and comma separators are not accepted in hand-written Bssembly.</li>
+          <li><code>SET</code> and <code>SET16</code> are immediate forms: their value bytes are stored directly in the instruction. In <code>SET</code>, the immediate must be 0-255; writing a larger number expands to extra bytes and breaks the following instruction (use <code>SET16</code> for 16-bit values). <code>SET16 2 1024u16</code> is shorthand for high/low bytes <code>SET16 2 4 0</code>.</li>
+          <li>16-bit operands identify a register pair by pair index 1-255. The pair&rsquo;s high byte is the register before the named pair index (<code>index - 1</code>), and its low byte is the named register (<code>index</code>); index 0 has no high-byte register and is invalid. Bscript hides this layout when you use <code>u16</code> variables.</li>
+          <li>Labels use <code>LOC:name</code> on their own line. Branch instructions use <code>TO:name</code>, which the assembler resolves to a biased relative offset (target position &minus; offset position + 32768). The emulator&rsquo;s <strong>Static Jump</strong> checkbox (Settings &rarr; Advanced, off by default) switches <code>JMP</code>/<code>EQL</code>/<code>NEQ</code>/<code>LTH</code>/<code>GTH</code> to treat the 16-bit operand as an absolute byte address. Leave it off for assembled programs; enable it only for hand-built binaries whose jump operands are already absolute addresses.</li>
+          <li><code>BMP</code> takes <code>width</code> and <code>height</code> as register operands (the register numbers hold the dimensions), followed by <code>ceil(width * height / 8)</code> bytes of packed 1-bit pixel data inline in the instruction stream (row-major, most-significant bit first, with no per-row padding). Executing <code>BMP</code> draws those inline bits and advances the cursor past them; the pixel bytes are not executed as instructions. For example, <code>SET 0 8</code>, <code>SET 1 2</code>, <code>BMP 0 1 129 126</code> draws an 8&times;2 bitmap.</li>
+        </ul>
+        <pre><code data-lang="bssembly">; count from 1 to 3, then log the result
+SET 0 0
+LOC:loop
+INC 0
+LTH 0 3 TO:loop
+OUT 0
+EXT</code></pre>
+        <div class="note">
+          <strong>Opcode numbers</strong> in the instruction reference are the decimal values of the first byte of each instruction. Deprecated opcodes keep their original numbers so existing binaries stay compatible; new opcodes are appended after them.
+        </div>
+      </section>
+
+      <section id="drawing-guide" class="doc-section">
+        <h2>Drawing and color</h2>
+        <p>
+          The screen is a 256 &times; 256 framebuffer with 24-bit color. One drawing color is active at a time. Set it with <code>RGB</code> for an arbitrary color or <code>COL</code> for one of the 16 fixed palette entries below. Drawing commands only paint; they never clear the rest of the screen.
+        </p>
+        <pre><code>clb()                    ; clear the framebuffer
+rgb(80, 200, 120)        ; choose a color
+pnt(128, 128)            ; one pixel
+lft(0, 100, 255, 180)    ; a line in the same color
+put16(0, 512u16)         ; vertex 0 x
+put16(0, 513u16)         ; vertex 0 y
+put16(255, 514u16)       ; vertex 1 x
+put16(0, 515u16)         ; vertex 1 y
+put16(128, 516u16)       ; vertex 2 x
+put16(255, 517u16)       ; vertex 2 y
+poly(0, 3, 512u16)       ; filled triangle from RAM 512</code></pre>
+        <div class="note">
+          <strong>Framebuffer persistence:</strong> the canvas keeps its pixels until something clears or overwrites them&mdash;including across Reset/Execute. Clear the screen with <code>CLB</code> at the start of a frame that redraws from scratch. Changing display scale (or a Fit-mode resize that changes scale) resizes the canvas and also clears it. Reset/Execute restores font mode 0 but does not reset the framebuffer or the current drawing color; program color changes do not update the toolbar color picker. Drawing instructions paint directly over existing pixels; text glyphs composite and do not erase their cell background first, so clear or repaint old text areas explicitly.
+        </div>
+
+        <h3 id="palette">Built-in palette (<code>COL</code>)</h3>
+        <p>
+          <code>COL index</code> selects palette entry 0-15 as the current drawing color. Indices 16-255 are not clamped or rejected: they leave the current color invalid, and <code>BMP</code>/<code>TEX16</code> will fail until a valid <code>COL</code> or <code>RGB</code> is issued. <code>RGB red green blue</code> can select any 24-bit color, including all palette colors.
+        </p>
+        <div class="palette-grid">
+        <div class="palette-item"><span class="palette-swatch" style="background:#000000"></span><span><strong>00</strong> <code>#000000</code> Black</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#626262"></span><span><strong>01</strong> <code>#626262</code> Dark gray</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#898989"></span><span><strong>02</strong> <code>#898989</code> Gray</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#ADADAD"></span><span><strong>03</strong> <code>#ADADAD</code> Light gray</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#FFFFFF"></span><span><strong>04</strong> <code>#FFFFFF</code> White</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#9F4E44"></span><span><strong>05</strong> <code>#9F4E44</code> Brick red</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#CB7E75"></span><span><strong>06</strong> <code>#CB7E75</code> Salmon</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#6D5412"></span><span><strong>07</strong> <code>#6D5412</code> Dark olive</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#A1683C"></span><span><strong>08</strong> <code>#A1683C</code> Brown</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#C9D487"></span><span><strong>09</strong> <code>#C9D487</code> Pale yellow-green</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#9AE29B"></span><span><strong>10</strong> <code>#9AE29B</code> Light green</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#5CAB5E"></span><span><strong>11</strong> <code>#5CAB5E</code> Green</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#6ABFC6"></span><span><strong>12</strong> <code>#6ABFC6</code> Teal</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#887ECB"></span><span><strong>13</strong> <code>#887ECB</code> Lavender</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#50459B"></span><span><strong>14</strong> <code>#50459B</code> Indigo</span></div>
+        <div class="palette-item"><span class="palette-swatch" style="background:#A057A3"></span><span><strong>15</strong> <code>#A057A3</code> Purple</span></div>
+        </div>
+
+        <h3 id="polygons">Polygons</h3>
+        <p>
+          Use <code>poly</code> to draw a whole polygon in a single instruction. It draws with the current screen color. Vertices are stored in RAM as consecutive pairs of bytes: an X coordinate followed by a Y coordinate (0-255). The arguments are the drawing mode, the number of vertices, and the 16-bit RAM byte address of the first vertex.
+        </p>
+        <ul>
+          <li><code>mode 0</code> &mdash; filled polygon</li>
+          <li><code>mode 1</code> &mdash; outlined polygon (wireframe)</li>
+          <li><code>mode 2</code> &mdash; filled and outlined</li>
+        </ul>
+        <p>
+          Mode values other than 0, 1 or 2 draw nothing. Concave and self-intersecting polygons are supported using the even-odd fill rule. Polygons with fewer than three vertices are ignored. Triangles are the building block of 3D graphics: project your vertices, sort the faces, set the shade with <code>rgb</code>, then fill each face with one <code>poly</code> call.
+        </p>
+        <pre><code>var mode = 0
 var count = 3
-put16(128, 512u16) <span class="cmnt">; vertex 0 x</span>
-put16(20, 513u16)  <span class="cmnt">; vertex 0 y</span>
-put16(220, 514u16) <span class="cmnt">; vertex 1 x</span>
-put16(40, 515u16)  <span class="cmnt">; vertex 1 y</span>
-put16(160, 516u16) <span class="cmnt">; vertex 2 x</span>
-put16(220, 517u16) <span class="cmnt">; vertex 2 y</span>
-<span class="fun">rgb</span>(<span class="num">80</span>, <span class="num">200</span>, <span class="num">120</span>)
-<span class="fun">poly</span>(mode, count, <span class="num">512u16</span>)</pre>
-    <p>To move a polygon past the edges of the screen, use <code>polyat</code>. It takes the same byte-sized local vertices, plus signed 16-bit origin X and Y offsets. The screen position of each vertex is its local vertex plus the origin, and any part outside the 256x256 screen is clipped. Negative origins are written in two's complement, so -24 is <code>65512u16</code>.</p>
-    <pre>
-var ox:u16 = 65512u16 <span class="cmnt">; origin x = -24</span>
-var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
-<span class="fun">polyat</span>(mode, count, <span class="num">512u16</span>, ox, oy)</pre>
-    <h3>Playing sound</h3>
-    <p>There are 5 wave types: 0 = square, 1 = sawtooth, 2 = triangle, 3 = noise, and 4 = sine. The sound hardware has 5 matching voice channels, numbered 0-4. By default each channel uses its own wave type (channel 0 is square, channel 1 is sawtooth, channel 2 is triangle, channel 3 is noise, and channel 4 is sine), so you can play one of each at the same time.</p>
-    <p>Use <code>wave</code> to change which waveform a channel will use for its next notes. Use <code>sndc</code> to play a note on a channel. Playing another note on a channel fades out its current voice and reuses that channel. A channel's wave setting only affects notes started after the <code>wave</code> instruction. Channels and wave types outside 0-4, and a duration of 0, are ignored.</p>
-    <pre>
-<span class="fun">wave</span>(<span class="num">0</span>, <span class="num">2</span>) <span class="cmnt">; channel 0 -> triangle</span>
-<span class="fun">wave</span>(<span class="num">1</span>, <span class="num">0</span>) <span class="cmnt">; channel 1 -> square</span>
-<span class="fun">wave</span>(<span class="num">2</span>, <span class="num">4</span>) <span class="cmnt">; channel 2 -> sine</span>
-<span class="fun">sndc</span>(<span class="num">0</span>, <span class="num">0</span>, <span class="num">3</span>, <span class="num">50</span>) <span class="cmnt">; channel 0: C3 triangle, 500 ms</span>
-<span class="fun">sndc</span>(<span class="num">1</span>, <span class="num">4</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 1: E4 square, 250 ms</span>
-<span class="fun">sndc</span>(<span class="num">2</span>, <span class="num">7</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 2: G4 sine, 250 ms</span>
-<span class="fun">sndc</span>(<span class="num">3</span>, <span class="num">24</span>, <span class="num">7</span>, <span class="num">5</span>) <span class="cmnt">; channel 3: high noise burst, 50 ms</span></pre>
-    <p>The duration is measured in steps of 10 ms. Note 9 at octave 4 is A4 (440 Hz); each octave doubles the frequency and each note step is one semitone. The older <code>snd(wave, note, octave, duration)</code> instruction still works: it uses the channel matching the wave number and assigns that wave to it, so each wave keeps a single voice.</p>
-    <pre>
-<span class="fun">snd</span>(<span class="num">4</span>, <span class="num">9</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 4, sine: A4 for 250 ms</span></pre>
-    <h3>Bitwise and math operations</h3>
-    <p><code>and</code>, <code>or</code>, <code>xor</code>, and <code>not</code> perform bitwise logic on bytes. The 16-bit versions (<code>and16</code>, <code>or16</code>, <code>xor16</code>, <code>not16</code>) work on u16 register pairs. <code>div</code> and <code>mod</code> compute unsigned integer division and remainder; dividing or taking modulo by zero returns 0. <code>div16</code> and <code>mod16</code> are their 16-bit versions.</p>
-    <pre>
-<span class="fun">and</span>(<span class="num">12</span>, <span class="num">10</span>, foo) <span class="cmnt">; bitwise AND</span>
-<span class="fun">div</span>(<span class="num">20</span>, <span class="num">3</span>, foo) <span class="cmnt">; quotient = 6</span>
-<span class="fun">mod</span>(<span class="num">20</span>, <span class="num">3</span>, foo) <span class="cmnt">; remainder = 2</span>
-<span class="fun">div16</span>(big, <span class="num">10u16</span>, result) <span class="cmnt">; 16-bit quotient</span>
-<span class="fun">rnd16</span>(<span class="num">0u16</span>, <span class="num">65535u16</span>, result) <span class="cmnt">; inclusive 16-bit random</span></pre>
-    <p><code>rnd16(min, max, target)</code> returns an inclusive random 16-bit value. <code>sin16(angle, target)</code> and <code>cos16(angle, target)</code> take a full-turn angle from 0 to 65535 and return an unsigned 16-bit wave value from 0 to 65535, with 32768 as the centre (zero crossing).</p>
-    <h3>Text and fonts</h3>
-    <p><code>TXT</code> and <code>TXT16</code> draw printable ASCII (32-126) using built-in bitmap fonts. The <code>x, y</code> position is the top-left corner of the character cell. Both instructions use the current text mode; each character occupies a fixed cell with built-in spacing, so rows and columns never overlap when spaced by the cell size.</p>
-    <ul>
-      <li>Mode 0 - Large uppercase: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; letters forced to uppercase; screen fits 32 x 25)</li>
-      <li>Mode 1 - Large lowercase: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; letters forced to lowercase; screen fits 32 x 25)</li>
-      <li>Mode 2 - Small uppercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to uppercase; screen fits 51 x 28)</li>
-      <li>Mode 3 - Small lowercase: 4 x 8 glyph, 5 px advance, 9 px line pitch (letters forced to lowercase; screen fits 51 x 28)</li>
-      <li>Mode 4 - Large mixed case: 8 x 9 glyph, 8 px advance, 10 px line pitch (original 16 px font; preserves typed letter case; screen fits 32 x 25)</li>
-      <li>Mode 5 - Small mixed case: 4 x 8 glyph, 5 px advance, 9 px line pitch (preserves typed letter case; screen fits 51 x 28)</li>
-    </ul>
-    <p>The large font uses the original 16 px <code>slkscr</code> glyphs. Normal letters occupy rows 0-8 (9 px tall); only glyphs that originally extended above the cap height or below the baseline (<code>$ % ( ) , ; Q [ \ ] _ g j p q y { | }</code>) are shortened, shifted, or clipped to fit that same 9 px band, so all large characters have the same maximum height. Normal mode is 0. Reset/Execute restores mode 0. Use <code>font(mode)</code> to change the mode while the program is running; it affects all later text draws without clearing the screen. Values above 5 clamp to 5.</p>
-    <pre>
-<span class="fun">font</span>(<span class="num">0</span>) <span class="cmnt">; large uppercase (default)</span>
-<span class="fun">font</span>(<span class="num">1</span>) <span class="cmnt">; large lowercase</span>
-<span class="fun">font</span>(<span class="num">2</span>) <span class="cmnt">; small uppercase</span>
-<span class="fun">font</span>(<span class="num">3</span>) <span class="cmnt">; small lowercase</span>
-<span class="fun">font</span>(<span class="num">4</span>) <span class="cmnt">; large mixed case</span>
-<span class="fun">font</span>(<span class="num">5</span>) <span class="cmnt">; small mixed case</span></pre>
-    <h3>Hardware timers</h3>
-    <p>The timer block provides two free-running 16-bit counters that start at 0 when the machine is reset and wrap around at 65536. Reads are atomic, so the low and high bytes are always from the same count.</p>
-    <p><code>time16(target)</code> reads the millisecond counter. It advances in real time (1 tick per ms) whether the program is running or stopped, and wraps every 65.536 seconds. <code>frame16(target)</code> reads the rendered-frame counter, which increments once per rendered frame and wraps every 65536 frames (about 18 minutes at 60 FPS). Because both counters wrap, compare each reading with the previous one and treat a smaller reading as a wrap.</p>
-    <pre>
-<span class="fun">time16</span>(now) <span class="cmnt">; current millisecond count (wraps at 65536)</span>
-<span class="fun">sub16</span>(now, start, elapsed) <span class="cmnt">; elapsed ms, while now >= start</span>
-<span class="fun">frame16</span>(frame) <span class="cmnt">; current frame count</span></pre>
-    <h3>Machine control</h3>
-    <p>These instructions change the emulator's live machine settings while a program is running. Each updates the corresponding control in the emulator popup so the panel always shows the current state. Reset/Execute restores the user's panel defaults before the program starts; the program can override them again with these instructions.</p>
-    <p><code>oclk(flag)</code> sets overclock mode: 0 is normal speed, any nonzero value runs up to 10,000 instructions per step. The Overclock button is highlighted while overclock is active.</p>
-    <p><code>fps16(rate)</code> sets the same target FPS as the target fps field. 0 means <code>requestAnimationFrame</code> (unthrottled); 1-360 sets a target frame rate, and higher values clamp to 360. The change takes effect immediately, so a program can switch frame rates on the fly. It changes rendered-frame pacing and <code>frame16</code> timing, but not real-time <code>time16</code> or <code>dly</code>.</p>
-    <p><code>ramh16(rows)</code> sets RAM height in rows of 256 bits (32 bytes each). The default 128 rows is 4096 bytes; the 16-bit argument can address up to 2048 rows, which is the full 65536-byte (64 KB) memory space. Values above 2048 clamp to 2048, and 0 is ignored. Growing RAM preserves existing memory and zeroes new memory; shrinking truncates high memory. A change is ignored if it would not fit the loaded binary or current cursor.</p>
-    <pre>
-<span class="fun">oclk</span>(<span class="num">1</span>) <span class="cmnt">; turn overclock on</span>
-<span class="fun">oclk</span>(<span class="num">0</span>) <span class="cmnt">; back to normal speed</span>
-<span class="fun">fps16</span>(<span class="num">30</span>) <span class="cmnt">; change target FPS to 30 while running</span>
-<span class="fun">fps16</span>(<span class="num">0</span>) <span class="cmnt">; unthrottled animation frame rate</span>
-<span class="fun">ramh16</span>(<span class="num">2048</span>) <span class="cmnt">; expand to 65536 bytes (64 KB)</span>
-<span class="fun">ramh16</span>(<span class="num">128</span>) <span class="cmnt">; back to 4096 bytes</span></pre>
-    <h3>ROM banking and storage</h3>
-    <p>ROM is a 16 MB image split into 256 banks of 64 KB each. <code>romb(bank)</code> selects the active bank (0-255); reset/execute always returns the machine to bank 0. <code>ipt16</code> reads from the active bank at a 16-bit byte offset and <code>xpt16</code> writes back to the active bank, with offsets wrapping inside the current 64 KB bank. The ROM panel in the emulator popup shows the active bank next to <code>ROM:</code> and can import/export the entire image as a single <code>.bsrom</code> text file (base64 bank sections; empty banks are omitted).</p>
-    <pre>
-<span class="fun">romb</span>(<span class="num">2</span>) <span class="cmnt">; select ROM bank 2</span>
-<span class="fun">ipt16</span>(<span class="num">0</span>, <span class="num">1024u16</span>, <span class="num">256</span>) <span class="cmnt">; copy bank 2 bytes 0..255 to RAM 1024</span></pre>
-    <h3>Instructions</h3>
-    <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
-    <ul>
-      <li>EXT - exit</li>
-      <li>SET - set &lt;target&gt; [byte]</li>
-      <li>CLR - clear &lt;target&gt;</li>
-      <li>CPY - copy &lt;source&gt; &lt;target&gt;</li>
-      <li>ADD - add &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>SUB - subtract &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>MLT - multiply &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>DIV - unsigned divide &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)</li>
-      <li>MOD - unsigned modulo &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)</li>
-      <li>AND - bitwise AND &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>OR - bitwise OR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>XOR - bitwise XOR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
-      <li>NOT - bitwise NOT &lt;source&gt; &lt;target&gt;</li>
-      <li>INC - increment &lt;source/target&gt;</li>
-      <li>DEC - decrement &lt;source/target&gt;</li>
-      <li>JMP - jump TO:"location name"</li>
-      <li>BMP - bitmap [width] [height] (image)</li>
-      <li>TEX16 - texture &lt;posx&gt; &lt;posy&gt; &lt;width&gt; &lt;height&gt; {&lt;location&gt;}</li>
-      <li>CLB - clear bitmap</li>
-      <li>OUT - output &lt;source&gt;</li>
-      <li>INP - input &lt;target&gt;</li>
-      <li>DLY - delay &lt;time (10x ms)&gt;</li>
-      <li>ROMB - select ROM bank &lt;bank&gt; (0-255, 64 KB per bank = 16 MB total)</li>
-      <li>IPT16 - import ROM data &lt;offset in selected bank&gt; {&lt;target&gt;} {&lt;length&gt;}</li>
-      <li>XPT16 - export RAM data {&lt;source&gt;} &lt;offset in selected bank&gt; {&lt;length&gt;}</li>
-      <li>PUT16 - put &lt;source&gt; {&lt;location&gt;}</li>
-      <li>RET16 - retrieve {&lt;location&gt;} &lt;target&gt;</li>
-      <li>LOC - jump point LOC:"location name"</li>
-      <li>EQL - equals &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
-      <li>LTH - less than &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
-      <li>GTH - greater than &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
-      <li>RGB - color &lt;red&gt; &lt;green&gt; &lt;blue&gt;</li>
-      <li>COL - color &lt;source&gt;</li>
-      <li>LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;</li>
-      <li>PNT - point &lt;posx&gt; &lt;posy&gt;</li>
-      <li>POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} (mode 0 fill, 1 outline, 2 both)</li>
-      <li>POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;</li>
-      <li>BTN - is key down &lt;keycode&gt; &lt;target&gt; (Windows virtual-key code: Shift 16, Ctrl 17, Tab 9; while the emulator is open, keys are captured for the program unless a form control is focused)</li>
-      <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
-      <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>
-      <li>RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
-      <li>RND16 - 16-bit random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
-      <li>BSL - shift left &lt;source&gt; &lt;target&gt;</li>
-      <li>BSR - shift right &lt;source&gt; &lt;target&gt;</li>
-      <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos is top-left of glyph cell)</li>
-      <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos is top-left of glyph cell)</li>
-      <li>FONT - select text mode &lt;mode&gt; (0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)</li>
-      <li>DLT - delta time &lt;target&gt;</li>
-      <li>SYN - sync with screen refresh</li>
-      <li>TIME16 - read the 16-bit millisecond timer &lt;target&gt;</li>
-      <li>FRAME16 - read the 16-bit rendered-frame counter &lt;target&gt;</li>
-      <li>OCLK - set overclock &lt;flag&gt; (0 off, nonzero on)</li>
-      <li>FPS16 - set target FPS &lt;rate16&gt; (0 = animation frame, 1-360)</li>
-      <li>RAMH16 - set RAM height &lt;rows16&gt; (1-2048 rows of 32 bytes)</li>
-      <li>PSH - save cursor position &lt;offset&gt;</li>
-      <li>POP - load cursor position</li>
-      <li>NEQ - not equal &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
-      <li>SIN - sinus &lt;angle&gt; &lt;y&gt; (0-255 angle, 0-255 output)</li>
-      <li>COS - cosinus &lt;angle&gt; &lt;x&gt; (0-255 angle, 0-255 output)</li>
-      <li>SIN16 - 16-bit sinus &lt;angle&gt; &lt;y&gt; (0-65535 angle, 0-65535 output, centre 32768)</li>
-      <li>COS16 - 16-bit cosinus &lt;angle&gt; &lt;x&gt; (0-65535 angle, 0-65535 output, centre 32768)</li>
-      <li>MPOS - mouse position &lt;x&gt; &lt;y&gt;</li>
-      <li>MBTN - mouse position &lt;button&gt; &lt;pressed&gt;</li>
-      <li>WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt; (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine)</li>
-      <li>SNDC - play note on channel &lt;channel 0-4&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
-      <li>SND - legacy play sound (uses channel = wave) &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
-      <li>SET16 - 3</li>
-      <li>CLR16 - 1</li>
-      <li>CPY16 - 2</li>
-      <li>INC16 - 1</li>
-      <li>DEC16 - 1</li>
-      <li>ADD16 - 3</li>
-      <li>SUB16 - 3</li>
-      <li>MLT16 - 3</li>
-      <li>DIV16 - 3 (unsigned divide &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt;, divisor 0 -&gt; 0)</li>
-      <li>MOD16 - 3 (unsigned modulo &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt;, divisor 0 -&gt; 0)</li>
-      <li>AND16 - 3 (bitwise AND &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
-      <li>OR16 - 3 (bitwise OR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
-      <li>XOR16 - 3 (bitwise XOR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
-      <li>NOT16 - 2 (bitwise NOT &lt;source&gt; &lt;target&gt;)</li>
-      <li>RND16 - 3 (16-bit random &lt;min&gt; &lt;max&gt; &lt;target&gt;)</li>
-      <li>SIN16 - 2 (16-bit sinus &lt;angle&gt; &lt;y&gt;)</li>
-      <li>COS16 - 2 (16-bit cosinus &lt;angle&gt; &lt;x&gt;)</li>
-      <li>TIME16 - 1 (read 16-bit millisecond timer &lt;target&gt;)</li>
-      <li>FRAME16 - 1 (read 16-bit frame counter &lt;target&gt;)</li>
-      <li>OCLK - 1 (set overclock &lt;flag&gt;)</li>
-      <li>FPS16 - 1 (set target FPS &lt;rate16&gt;)</li>
-      <li>RAMH16 - 1 (set RAM height &lt;rows16&gt;)</li>
-      <li>FONT - 1 (select text mode &lt;mode&gt;: 0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)</li>
-      <li>ROMB - 1 (select ROM bank 0-255)</li>
-      <li>BSL16 - 2</li>
-      <li>BSR16 - 2</li>
-      <li>EQL16 - 3</li>
-      <li>NEQ16 - 3</li>
-      <li>LTH16 - 3</li>
-      <li>GTH16 - 3</li>
-      <li>INP16 - 1</li>
-      <li>OUT16 - 1</li>
-      <li>PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;</li>
-    </ul>
+put16(128, 512u16) ; vertex 0 x
+put16(20, 513u16)  ; vertex 0 y
+put16(220, 514u16) ; vertex 1 x
+put16(40, 515u16)  ; vertex 1 y
+put16(160, 516u16) ; vertex 2 x
+put16(220, 517u16) ; vertex 2 y
+rgb(80, 200, 120)
+poly(mode, count, 512u16)</code></pre>
+        <p>
+          To move a polygon past the edges of the screen, use <code>polyat</code>. It takes the same byte-sized local vertices, plus signed 16-bit origin X and Y offsets. The screen position of each vertex is its local vertex plus the origin, and any part outside the 256x256 screen is clipped. Negative origins are written in two&rsquo;s complement, so -24 is <code>65512u16</code>.
+        </p>
+        <pre><code>var ox:u16 = 65512u16 ; origin x = -24
+var oy:u16 = 20u16    ; origin y = 20
+polyat(0, 3, 512u16, ox, oy)</code></pre>
+
+        <h3 id="bitmaps-textures">Bitmaps and textures</h3>
+        <p>
+          <code>BMP</code> draws an inline 1-bit bitmap at the top-left corner <code>(0, 0)</code>. In Bscript, width and height are ordinary operands (literals or variables) followed by pixel byte literals; in hand-written Bssembly, width and height are register-number operands holding the dimensions, followed by the inline pixel bytes. The bitmap is one continuous row-major bit stream: pixel 0 is bit 7 (MSB) of the first pixel byte, pixel 1 is bit 6, and the next row starts immediately at the next bit&mdash;rows are not padded to byte boundaries. 1 bits use the current drawing color and 0 bits paint opaque black, overwriting the whole rectangle. Supply exactly <code>ceil(width * height / 8)</code> bytes; only unused low bits of the final byte are ignored, and extra bytes are executed as instructions. Width and height must be at least 1 (zero causes a canvas error). BMP is always anchored at <code>(0, 0)</code> and, with byte dimensions (max 255&times;255), always fits on screen.
+        </p>
+        <p>
+          <code>TEX16</code> draws a 1-bit texture from RAM at any screen position. The <code>width * height</code> bits start at 16-bit RAM byte <code>address</code> and are read as one continuous row-major, MSB-first stream (bit <code>i</code> is bit <code>7 - (i % 8)</code> of <code>RAM[address + floor(i / 8)]</code>); rows are not padded to byte boundaries. 1 bits use the current drawing color and 0 bits are transparent, leaving existing screen pixels visible. Bits beyond the end of RAM read as 0. Zero width or height is ignored, and TEX16 is clipped at the right and bottom screen edges.
+        </p>
+        <div class="note">
+          <strong>Bitmap drawer:</strong> use the <a href="./bitmapDrawer/">Bitmap drawer</a> to design a bitmap and copy its <code>bmp(...)</code> Bscript line (or only its pixel-byte list). Its preview shows 0 bits as transparent gray, while <code>BMP</code> paints them opaque black. Its Bssembly output is not directly runnable as written (width/height operands are register references, and non-byte-aligned leftovers are mishandled).
+        </div>
+      </section>
+
+      <section id="text-guide" class="doc-section">
+        <h2>Text and fonts</h2>
+        <p>
+          <code>TXT</code> and <code>TXT16</code> draw printable ASCII characters (32-126) using the built-in bitmap fonts. The <code>x, y</code> position is the top-left corner of the character cell. Both instructions use the current text mode and current drawing color. Characters use fixed cells with built-in spacing, and codes outside 32-126 are drawn as a space.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Mode</th><th>Style</th><th>Glyph</th><th>Advance</th><th>Line pitch</th><th>Screen fit</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>0</code></td><td>Large uppercase</td><td>8 &times; 9</td><td>8 px</td><td>10 px</td><td>32 &times; 25</td></tr>
+              <tr><td><code>1</code></td><td>Large lowercase</td><td>8 &times; 9</td><td>8 px</td><td>10 px</td><td>32 &times; 25</td></tr>
+              <tr><td><code>2</code></td><td>Small uppercase</td><td>4 &times; 8</td><td>5 px</td><td>9 px</td><td>51 &times; 28</td></tr>
+              <tr><td><code>3</code></td><td>Small lowercase</td><td>4 &times; 8</td><td>5 px</td><td>9 px</td><td>51 &times; 28</td></tr>
+              <tr><td><code>4</code></td><td>Large mixed case</td><td>8 &times; 9</td><td>8 px</td><td>10 px</td><td>32 &times; 25</td></tr>
+              <tr><td><code>5</code></td><td>Small mixed case</td><td>4 &times; 8</td><td>5 px</td><td>9 px</td><td>51 &times; 28</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Modes 0-3 force letters to uppercase or lowercase. Modes 4 and 5 preserve the case of the character code. The large font uses the original 16 px <code>slkscr</code> glyphs: normal glyphs fit within rows 0-8 of the 8&times;9 cell (uppercase letters fill the 9 px cap height). To stay inside that band, <code>$ % ( ) , / ; Q [ \ ] _ g j p q y { | }</code> are redrawn/fitted to 9-row patterns, <code>^</code> and <code>`</code> are shifted down 2 px, and <code>i</code> is clipped to the 8&times;9 cell; every large glyph therefore stays within rows 0-8.
+        </p>
+        <p>
+          Normal mode is 0, and reset/execute restores it. Use <code>font(mode)</code> to change the mode while the program runs; it affects all later text draws without clearing the screen. Values above 5 clamp to 5.
+        </p>
+        <pre><code>font(4)                  ; large mixed case
+rgb(255, 255, 255)
+txt(8, 8, 72)            ; "H" at (8, 8)
+txt(16, 8, 105)          ; "i" at (16, 8)
+
+; TXT16 reads characters from RAM bytes
+put16(79, 512u16)        ; O
+put16(75, 513u16)        ; K
+font(5)                  ; small mixed case
+txt16(8, 24, 512u16, 2u16)</code></pre>
+        <div class="note">
+          <strong>Fonts and erasing:</strong> text is rendered by compositing ink over the framebuffer without clearing its cells. Redrawing shorter <em>or changed</em> text leaves old pixels wherever the new glyphs have no ink; clear or repaint the affected rectangle before writing the new text (painting black only restores a black background). Text never wraps; glyphs extending past the right or bottom screen edge are clipped. Small glyphs are packed; large special glyphs have been fitted to the 9 px band.
+        </div>
+      </section>
+
+      <section id="sound-guide" class="doc-section">
+        <h2>Sound</h2>
+        <p>
+          The sound hardware has five matching voice channels, numbered 0-4. Each channel can play a note independently and has a waveform assignment that affects its next notes. Reset/Execute fades active voices and restores each channel&rsquo;s default matching waveform.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Waveform number</th><th>Waveform</th><th>Default channel</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>0</code></td><td>Square</td><td>Channel 0</td></tr>
+              <tr><td><code>1</code></td><td>Sawtooth</td><td>Channel 1</td></tr>
+              <tr><td><code>2</code></td><td>Triangle</td><td>Channel 2</td></tr>
+              <tr><td><code>3</code></td><td>Noise (band-passed)</td><td>Channel 3</td></tr>
+              <tr><td><code>4</code></td><td>Sine</td><td>Channel 4</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          By default each channel uses its own matching waveform, so one of each wave can play at the same time. Use <code>wave(channel, waveform)</code> to change which waveform a channel will use for its next notes. Use <code>sndc(channel, note, octave, duration)</code> to play a note on a channel. Playing another note on a channel fades out its current voice and reuses that channel. A channel&rsquo;s wave setting only affects notes started after the <code>wave</code> instruction. Channels and wave types outside 0-4, and a duration of 0, are ignored.
+        </p>
+        <pre><code>wave(0, 2) ; channel 0 -&gt; triangle
+wave(1, 0) ; channel 1 -&gt; square
+wave(2, 4) ; channel 2 -&gt; sine
+sndc(0, 0, 3, 50) ; channel 0: C3 triangle, 500 ms
+sndc(1, 4, 4, 25) ; channel 1: E4 square, 250 ms
+sndc(2, 7, 4, 25) ; channel 2: G4 sine, 250 ms
+sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
+        <p>
+          The duration is measured in steps of 10 ms. Note 9 at octave 4 is A4 (440 Hz); each octave doubles the frequency and each note step is one semitone. The older <code>snd(wave, note, octave, duration)</code> instruction still works: it uses the channel matching the wave number and assigns that wave to it, so each wave keeps a single voice.
+        </p>
+        <pre><code>snd(4, 9, 4, 25) ; channel 4, sine: A4 for 250 ms</code></pre>
+        <div class="note">
+          Sound starts through Web Audio when the first valid note plays. If the audio context is suspended, starting a valid note resumes it; ignored calls do not. The Volume slider sets the gain for voices started after you move it; notes already playing keep the volume they started with.
+        </div>
+      </section>
+
+      <section id="timers-guide" class="doc-section">
+        <h2>Timers and machine control</h2>
+        <p>
+          The timer block provides two free-running 16-bit counters that start at 0 when the machine is reset and wrap at 65536. Reads are atomic, so high and low bytes always come from the same count.
+        </p>
+        <ul>
+          <li><code>time16(target)</code> reads the millisecond counter. It advances in real time (1 tick per ms) whether the program is running or stopped and wraps every 65.536 seconds.</li>
+          <li><code>frame16(target)</code> reads the rendered-frame counter. It increments once per rendered frame and wraps every 65536 frames (about 18 minutes at 60 FPS). It follows the target-FPS setting.</li>
+          <li><code>dlt(target)</code> writes the elapsed milliseconds since the previous execution turn, truncated to an integer. It is reliable only below 256 ms; larger values are not reduced modulo 256. Useful for short frame timing, for example immediately after <code>SYN</code>.</li>
+          <li><code>dly(ticks)</code> pauses the program for <code>ticks * 10</code> ms without stopping rendering or input.</li>
+          <li><code>syn()</code> pauses the program until the next rendered frame, which is the normal animation-loop pacing mechanism.</li>
+        </ul>
+        <p>
+          Both counters count modulo 65536. For intervals shorter than one full wrap (65.536 s for <code>TIME16</code>, 65536 frames for <code>FRAME16</code>), elapsed ticks are <code>(now - start) mod 65536</code>: if <code>now</code> is numerically smaller than <code>start</code>, one wrap occurred. Bscript&rsquo;s <code>SUB16</code> saturates at zero, so handle the wrap explicitly rather than using plain subtraction. Both counters keep advancing while execution is paused or stopped; Reset/Execute zeroes both.
+        </p>
+
+        <h3 id="machine-control">Live machine settings</h3>
+        <p>
+          These instructions change the emulator&rsquo;s live machine settings while a program runs. Each updates the live control in the emulator popup. Reset/Execute re-applies the panel&rsquo;s overclock, target FPS and RAM height values before the program starts again (overclock and RAM height are session-only, while target FPS is saved). Note that <code>FPS16</code> currently writes its rate through to the saved target-FPS setting, so reloading the page before resetting adopts that rate as the new saved default; Reset/Execute in the same session restores the panel&rsquo;s earlier value.
+        </p>
+        <ul>
+          <li><code>oclk(flag)</code> &mdash; <code>0</code> is normal speed; any nonzero value runs up to 10,000 instructions per step. The Overclock button is highlighted while active.</li>
+          <li><code>fps16(rate)</code> &mdash; sets the target render FPS. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); <code>1-360</code> sets a timer-based target rate, and larger values clamp to 360. It changes rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not real-time <code>TIME16</code> or <code>DLY</code>.</li>
+          <li><code>ramh16(rows)</code> &mdash; sets RAM height in rows of 256 bits (32 bytes each). The default 128 rows is 4096 bytes; up to 2048 rows gives 65536 bytes (64 KB). Values above 2048 clamp to 2048 and 0 is ignored. Growing RAM preserves existing memory and zeroes new memory; shrinking truncates high memory. A change is ignored if it would not fit the loaded binary or current cursor.</li>
+        </ul>
+        <pre><code>oclk(1)          ; turn overclock on
+oclk(0)          ; back to normal speed
+fps16(30u16)     ; target 30 rendered FPS
+fps16(0u16)      ; follow the display refresh rate (requestAnimationFrame)
+ramh16(512u16)   ; expand to 16384 bytes
+ramh16(128u16)   ; back to 4096 bytes</code></pre>
+      </section>
+
+      <section id="rom-guide" class="doc-section">
+        <h2>ROM banking and storage</h2>
+        <p>
+          ROM is a 16 MB image split into 256 banks of 64 KB each. <code>romb(bank)</code> selects the active bank (0-255); reset/execute always returns the machine to bank 0. The ROM panel&rsquo;s <strong>Bank</strong> badge (and the footer&rsquo;s <strong>ROM bank</strong> value) shows the active bank.
+        </p>
+        <p>
+          <code>ipt16(romOffset, ramAddress, length)</code> reads bytes from the active bank at a 16-bit byte offset, and <code>xpt16(ramAddress, romOffset, length)</code> writes bytes back to the active bank. Offsets wrap inside the current 64 KB bank. All three arguments are 16-bit values. Keep <code>ramAddress + length</code> within the configured RAM size: RAM access is not bounds-checked (IPT16 writes past configured RAM are not shown in the memory view; XPT16 reads past configured RAM yield zero bytes).
+        </p>
+        <pre><code>romb(2) ; select ROM bank 2
+ipt16(0u16, 1024u16, 256u16) ; bank 2 bytes 0..255 -&gt; RAM 1024..1279
+xpt16(1024u16, 0u16, 256u16) ; RAM 1024..1279 -&gt; bank 2 bytes 0..255</code></pre>
+        <div class="note">
+          <strong>Reset/Execute selects bank 0 and resets RAM, registers, timers, font, sound and the other machine state, but it does not erase ROM contents or undo runtime ROM writes.</strong> To keep a modified ROM image, use <strong>Export .bsrom</strong> in the emulator ROM panel before reloading or leaving the page, then <strong>Import .bsrom</strong> a saved file when you need it again.
+        </div>
+
+        <h3 id="bsrom-format">The <code>.bsrom</code> format</h3>
+        <p>
+          Import and Export use one text file for the whole ROM image. The format is sparse: only non-empty banks are stored, and trailing zero bytes inside a bank are trimmed on export. Empty or omitted banks import as all zero bytes. Comment lines (whose first non-whitespace character is <code>;</code>) are ignored; inline comments after <code>BANK</code> or base64 data are not supported.
+        </p>
+        <pre><code data-lang="bsrom">BSROM 1
+; Bssembler banked ROM image (256 banks x 64 KB)
+BANK 0 256
+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+...
+BANK 2 128
+...</code></pre>
+        <p>
+          This example is abbreviated: <code>...</code> stands for additional base64 lines and is not literal file content. On export, base64 lines are wrapped at 76 columns (a full 256-byte bank is 344 base64 characters).
+        </p>
+        <ul>
+          <li><code>BSROM 1</code> is the required header.</li>
+          <li><code>BANK &lt;n&gt; &lt;length&gt;</code> starts a bank section; <code>n</code> is 0-255 and <code>length</code> is 0-65536 bytes.</li>
+          <li>The following lines are base64 data for that bank, wrapped at 76 columns on export. Whitespace inside data lines is ignored while importing.</li>
+          <li>Legacy bit-text ROM files containing only <code>0</code>/<code>1</code> bits and whitespace (no comment lines) are still accepted. Import replaces the whole ROM image, loads the bits into bank 0, zeroes the other banks, and selects bank 0.</li>
+        </ul>
+        <p>
+          The standalone <a href="./romEditor/">ROM editor</a> can inspect or prepare bit data, but it does not read or write <code>BSROM 1</code> files. Its normal Export writes raw bit text, which the emulator&rsquo;s Import accepts only through the legacy bit-text path. Its <strong>Export RAW</strong> (<code>;name|size|bits</code>) format is only for the ROM editor&rsquo;s own Import.
+        </p>
+      </section>
+
+      <section id="instruction-index" class="doc-section">
+        <h2>Instruction index</h2>
+        <p>
+          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (88 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
+        </p>
+        <div class="op-index-grid">
+      <section class="op-index-group">
+        <h3>Data movement & stack <span>10 entries</span></h3>
+        <ul><li><a href="#op-set">SET</a></li><li><a href="#op-set16">SET16</a></li><li><a href="#op-clr">CLR</a></li><li><a href="#op-clr16">CLR16</a></li><li><a href="#op-cpy">CPY</a></li><li><a href="#op-cpy16">CPY16</a></li><li><a href="#op-put16">PUT16</a></li><li><a href="#op-ret16">RET16</a></li><li><a href="#op-psh">PSH</a></li><li><a href="#op-pop">POP</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Arithmetic, logic & math <span>32 entries</span></h3>
+        <ul><li><a href="#op-add">ADD</a></li><li><a href="#op-add16">ADD16</a></li><li><a href="#op-sub">SUB</a></li><li><a href="#op-sub16">SUB16</a></li><li><a href="#op-mlt">MLT</a></li><li><a href="#op-mlt16">MLT16</a></li><li><a href="#op-div">DIV</a></li><li><a href="#op-div16">DIV16</a></li><li><a href="#op-mod">MOD</a></li><li><a href="#op-mod16">MOD16</a></li><li><a href="#op-inc">INC</a></li><li><a href="#op-inc16">INC16</a></li><li><a href="#op-dec">DEC</a></li><li><a href="#op-dec16">DEC16</a></li><li><a href="#op-and">AND</a></li><li><a href="#op-and16">AND16</a></li><li><a href="#op-or">OR</a></li><li><a href="#op-or16">OR16</a></li><li><a href="#op-xor">XOR</a></li><li><a href="#op-xor16">XOR16</a></li><li><a href="#op-not">NOT</a></li><li><a href="#op-not16">NOT16</a></li><li><a href="#op-bsl">BSL</a></li><li><a href="#op-bsl16">BSL16</a></li><li><a href="#op-bsr">BSR</a></li><li><a href="#op-bsr16">BSR16</a></li><li><a href="#op-rnd">RND</a></li><li><a href="#op-rnd16">RND16</a></li><li><a href="#op-sin">SIN</a></li><li><a href="#op-sin16">SIN16</a></li><li><a href="#op-cos">COS</a></li><li><a href="#op-cos16">COS16</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Control flow <span>11 entries</span></h3>
+        <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Display & graphics <span>14 entries</span></h3>
+        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Input <span>7 entries</span></h3>
+        <ul><li><a href="#op-btn">BTN</a></li><li><a href="#op-mpos">MPOS</a></li><li><a href="#op-mbtn">MBTN</a></li><li><a href="#op-gpbtn">GPBTN</a></li><li><a href="#op-gpjoy">GPJOY</a></li><li><a href="#op-inp">INP</a></li><li><a href="#op-inp16">INP16</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Timing & machine control <span>7 entries</span></h3>
+        <ul><li><a href="#op-dly">DLY</a></li><li><a href="#op-dlt">DLT</a></li><li><a href="#op-time16">TIME16</a></li><li><a href="#op-frame16">FRAME16</a></li><li><a href="#op-oclk">OCLK</a></li><li><a href="#op-fps16">FPS16</a></li><li><a href="#op-ramh16">RAMH16</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>ROM access <span>3 entries</span></h3>
+        <ul><li><a href="#op-romb">ROMB</a></li><li><a href="#op-ipt16">IPT16</a></li><li><a href="#op-xpt16">XPT16</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Sound <span>3 entries</span></h3>
+        <ul><li><a href="#op-wave">WAVE</a></li><li><a href="#op-sndc">SNDC</a></li><li><a href="#op-snd">SND</a></li></ul>
+      </section>
+      <section class="op-index-group">
+        <h3>Output <span>2 entries</span></h3>
+        <ul><li><a href="#op-out">OUT</a></li><li><a href="#op-out16">OUT16</a></li></ul>
+      </section>
+      <section class="op-index-group is-legacy">
+        <h3>Legacy instructions <span>7 entries</span></h3>
+        <ul><li><a href="#op-ipt">IPT</a></li><li><a href="#op-str">STR</a></li><li><a href="#op-get">GET</a></li><li><a href="#op-put">PUT</a></li><li><a href="#op-ret">RET</a></li><li><a href="#op-exe">EXE</a></li><li><a href="#op-tex">TEX</a></li></ul>
+      </section>
+        </div>
+      </section>
+
+      <section id="instructions" class="doc-section">
+        <h2>Instruction reference</h2>
+        <p>
+          Each entry shows the <strong>opcode number</strong> and operand count, the idiomatic <strong>Bscript</strong> form and the <strong>Bssembly</strong> form, followed by what the instruction does and any important edge cases. The Bssembly form shows the mnemonic and operand order; in hand-written Bssembly, value operands are register numbers and 16-bit operands identify a register pair.
+        </p>
+        <div class="shortcut-list" aria-label="Reference conventions">
+          <div class="shortcut-row"><span>Byte value / target operand</span><span><code>0-255</code> in one register</span></div>
+          <div class="shortcut-row"><span>16-bit value / address operand</span><span><code>0-65535</code> in a register pair</span></div>
+          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code></span></div>
+          <div class="shortcut-row"><span>Numbers written in Bscript examples</span><span><code>5u16</code> is a 16-bit literal; plain numbers are bytes</span></div>
+        </div>
+      </section>
+
+    <section class="op-group" id="ref-data">
+      <div class="op-group-heading">
+        <h3>Data movement and stack</h3>
+        <span class="op-group-count">10 entries</span>
+      </div>
+      <article class="op-card" id="op-set">
+        <div class="op-card-head">
+          <h4><code class="op-name">SET</code></h4>
+          <span class="op-meta">Opcode 1 &middot; 2 operands</span>
+        </div>
+        <p>Stores an immediate 8-bit value in a register. In Bscript, assigning a numeric literal to a byte variable compiles to <code>SET</code>; at startup, zero initializers may be omitted because registers begin at zero.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>x = value</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SET target value</code></dd></div>
+        </dl>
+        <p class="op-note">In Bssembly, <code>target</code> is a register number and <code>value</code> is a literal byte stored directly in the instruction stream, not a register containing the value. Use assignment syntax from Bscript; do not call <code>set(...)</code> as a function&mdash;its numeric argument is compiled as a register operand, so <code>set(x, 42)</code> does not store 42.</p>
+        <pre><code data-lang="bscript">var x = 0
+x = 42
+out(x) ; -&gt; 42</code></pre>
+      </article>
+
+      <article class="op-card" id="op-set16">
+        <div class="op-card-head">
+          <h4><code class="op-name">SET16</code></h4>
+          <span class="op-meta">Opcode 44 &middot; 3 operands</span>
+        </div>
+        <p>Stores a 16-bit immediate value in a register pair. The Bssembly assembler expands <code>valueu16</code> into high and low immediate bytes; equivalently write <code>SET16 target high low</code>. In the pair, <code>target</code> is the low-byte register and <code>target-1</code> is the high-byte register.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>var x:u16 = valueu16
+x = valueu16</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SET16 target valueu16</code></dd></div>
+        </dl>
+        <p class="op-note">Use assignment syntax from Bscript; do not call <code>set16(...)</code> as a function (the parser expects three arguments for this mnemonic and does not perform the <code>valueu16</code> split). Values are unsigned 16-bit (0-65535): keep literals in range, because the current Bscript compiler does not reliably reject out-of-range literals, and an oversized literal expands into extra bytes that corrupt the following instructions.</p>
+        <pre><code data-lang="bscript">var x:u16 = 0u16
+x = 1024u16
+out16(x) ; -&gt; 1024</code></pre>
+      </article>
+
+      <article class="op-card" id="op-clr">
+        <div class="op-card-head">
+          <h4><code class="op-name">CLR</code></h4>
+          <span class="op-meta">Opcode 2 &middot; 1 operand</span>
+        </div>
+        <p>Clears a byte register to zero. Assigning <code>0</code> to a variable compiles to <code>SET target 0</code>; <code>clr(target)</code> emits <code>CLR target</code> directly. The parser does not validate CLR&rsquo;s argument count, so always pass exactly one variable (a bare <code>clr()</code> emits a malformed instruction).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>x = 0
+clr(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>CLR target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-clr16">
+        <div class="op-card-head">
+          <h4><code class="op-name">CLR16</code></h4>
+          <span class="op-meta">Opcode 45 &middot; 1 operand</span>
+        </div>
+        <p>Clears both registers of a 16-bit register pair to zero.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>clr16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>CLR16 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var n:u16 = 1234u16
+clr16(n)
+out16(n) ; -&gt; 0</code></pre>
+      </article>
+
+      <article class="op-card" id="op-cpy">
+        <div class="op-card-head">
+          <h4><code class="op-name">CPY</code></h4>
+          <span class="op-meta">Opcode 3 &middot; 2 operands</span>
+        </div>
+        <p>Copies one byte register into another. Assigning one byte variable to another in Bscript (<code>target = source</code>) compiles to <code>CPY</code>. The source is unchanged.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>cpy(source, target)
+target = source</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>CPY source target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a = 7
+var b = 0
+cpy(a, b)
+out(b) ; -&gt; 7</code></pre>
+      </article>
+
+      <article class="op-card" id="op-cpy16">
+        <div class="op-card-head">
+          <h4><code class="op-name">CPY16</code></h4>
+          <span class="op-meta">Opcode 46 &middot; 2 operands</span>
+        </div>
+        <p>Copies a 16-bit register pair into another pair. The source pair is unchanged.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>cpy16(source, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>CPY16 source target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a:u16 = 500u16
+var b:u16 = 0u16
+cpy16(a, b)
+out16(b) ; -&gt; 500</code></pre>
+      </article>
+
+      <article class="op-card" id="op-put16">
+        <div class="op-card-head">
+          <h4><code class="op-name">PUT16</code></h4>
+          <span class="op-meta">Opcode 61 &middot; 2 operands</span>
+        </div>
+        <p>Writes an 8-bit <code>value</code> into RAM at the 16-bit byte address <code>address</code>. Unlike ordinary operands, <code>address</code> is dereferenced: it is a <code>u16</code> value, not the byte being read or written.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>put16(value, address)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PUT16 value address</code></dd></div>
+        </dl>
+        <p class="op-note">Default RAM is 4096 bytes (addresses 0-4095). Expand RAM with <code>RAMH16</code> before using higher addresses. The loaded program occupies RAM starting at address 0.</p>
+        <pre><code data-lang="bscript">put16(69, 512u16)
+var v = 0
+ret16(512u16, v)
+out(v) ; -&gt; 69</code></pre>
+      </article>
+
+      <article class="op-card" id="op-ret16">
+        <div class="op-card-head">
+          <h4><code class="op-name">RET16</code></h4>
+          <span class="op-meta">Opcode 62 &middot; 2 operands</span>
+        </div>
+        <p>Reads the RAM byte at the 16-bit byte address <code>address</code> and writes it to the 8-bit <code>target</code> register. <code>address</code> is dereferenced, so it must be a <code>u16</code> value.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>ret16(address, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RET16 address target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">put16(200, 1024u16)
+var v = 0
+ret16(1024u16, v)
+out(v) ; -&gt; 200</code></pre>
+      </article>
+
+      <article class="op-card" id="op-psh">
+        <div class="op-card-head">
+          <h4><code class="op-name">PSH</code></h4>
+          <span class="op-meta">Opcode 36 &middot; 1 operand</span>
+        </div>
+        <p>Pushes a return address onto the position stack. The pushed value is the address immediately after <code>PSH</code> plus <code>offset</code>. The usual Bscript idiom is <code>psh(3)</code> immediately before a three-byte <code>JMP</code>, saving the address after the jump.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>psh(offset)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PSH offset</code></dd></div>
+        </dl>
+        <p class="op-note">There is no dedicated call instruction. Pair <code>PSH</code> with <code>POP</code> at the end of the called routine. <code>offset</code> is an unsigned byte (0-255) added forward to the address after <code>PSH</code>. The stack is LIFO (last in, first out) and is not cleared by Reset/Execute: an unbalanced run leaves stale return addresses that can affect later runs.</p>
+        <pre><code data-lang="bscript">var x = 0
+psh(3)
+jmp(to:sub)
+out(x) ; -&gt; 1
+ext()
+loc:sub
+inc(x)
+pop()</code></pre>
+      </article>
+
+      <article class="op-card" id="op-pop">
+        <div class="op-card-head">
+          <h4><code class="op-name">POP</code></h4>
+          <span class="op-meta">Opcode 37 &middot; 0 operands</span>
+        </div>
+        <p>Pops the most recently pushed address from the position stack and jumps to it. Use it to return from a routine entered with <code>PSH</code> and <code>JMP</code>. The stack is not cleared by Reset/Execute, so keep every push balanced. Calling <code>POP</code> on an empty stack sets the cursor to <code>undefined</code>, after which the VM halts as if reading zero bytes.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>pop()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>POP</code></dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-math">
+      <div class="op-group-heading">
+        <h3>Arithmetic, logic and math</h3>
+        <span class="op-group-count">32 entries</span>
+      </div>
+      <article class="op-card" id="op-add">
+        <div class="op-card-head">
+          <h4><code class="op-name">ADD</code></h4>
+          <span class="op-meta">Opcode 4 &middot; 3 operands</span>
+        </div>
+        <p>Adds two bytes and stores the result in <code>target</code>. The result wraps modulo 256; carry is discarded. In Bscript, <code>+</code> expressions always compile to this 8-bit <code>ADD</code>, even when variables are <code>u16</code>; use <code>add16</code> explicitly for 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>add(a, b, target)
+target = a + b</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>ADD source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a = 200
+var b = 100
+var r = 0
+add(a, b, r)
+out(r) ; -&gt; 44</code></pre>
+      </article>
+
+      <article class="op-card" id="op-add16">
+        <div class="op-card-head">
+          <h4><code class="op-name">ADD16</code></h4>
+          <span class="op-meta">Opcode 49 &middot; 3 operands</span>
+        </div>
+        <p>Adds two 16-bit values and stores the result in <code>target</code>. The result wraps modulo 65536; carry out is discarded.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>add16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>ADD16 source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a:u16 = 65530u16
+var b:u16 = 10u16
+var r:u16 = 0u16
+add16(a, b, r)
+out16(r) ; -&gt; 4</code></pre>
+      </article>
+
+      <article class="op-card" id="op-sub">
+        <div class="op-card-head">
+          <h4><code class="op-name">SUB</code></h4>
+          <span class="op-meta">Opcode 16 &middot; 3 operands</span>
+        </div>
+        <p>Subtracts <code>b</code> from <code>a</code> and stores the result in <code>target</code>. Subtraction saturates at zero: if <code>a &lt; b</code>, the result is <code>0</code> (there is no wrap to 255). In Bscript, <code>-</code> expressions always compile to this 8-bit <code>SUB</code>, even when variables are <code>u16</code>; use <code>sub16</code> explicitly for 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>sub(a, b, target)
+target = a - b</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SUB source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+sub(3, 5, r)
+out(r) ; -&gt; 0</code></pre>
+      </article>
+
+      <article class="op-card" id="op-sub16">
+        <div class="op-card-head">
+          <h4><code class="op-name">SUB16</code></h4>
+          <span class="op-meta">Opcode 50 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned 16-bit subtraction, saturating at zero. If <code>a &lt; b</code>, the result is <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>sub16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SUB16 source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a:u16 = 100u16
+var b:u16 = 250u16
+var r:u16 = 0u16
+sub16(a, b, r)
+out16(r) ; -&gt; 0</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mlt">
+        <div class="op-card-head">
+          <h4><code class="op-name">MLT</code></h4>
+          <span class="op-meta">Opcode 5 &middot; 3 operands</span>
+        </div>
+        <p>Multiplies two bytes and stores the result in <code>target</code>. The product is truncated to the low 8 bits (modulo 256). In Bscript, <code>*</code> expressions always compile to this 8-bit <code>MLT</code>, even when variables are <code>u16</code>; use <code>mlt16</code> explicitly for 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mlt(a, b, target)
+target = a * b</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MLT source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+mlt(20, 20, r)
+out(r) ; -&gt; 144</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mlt16">
+        <div class="op-card-head">
+          <h4><code class="op-name">MLT16</code></h4>
+          <span class="op-meta">Opcode 51 &middot; 3 operands</span>
+        </div>
+        <p>Multiplies two 16-bit values and stores the low 16 bits of the product in <code>target</code> (modulo 65536).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mlt16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MLT16 source1 source2 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-div">
+        <div class="op-card-head">
+          <h4><code class="op-name">DIV</code></h4>
+          <span class="op-meta">Opcode 77 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned integer division. Stores the floor quotient <code>dividend / divisor</code> in <code>target</code>. Dividing by zero produces <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>div(dividend, divisor, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DIV dividend divisor target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var q = 0
+div(20, 3, q)
+out(q) ; -&gt; 6</code></pre>
+      </article>
+
+      <article class="op-card" id="op-div16">
+        <div class="op-card-head">
+          <h4><code class="op-name">DIV16</code></h4>
+          <span class="op-meta">Opcode 83 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned 16-bit integer division. Stores the floor quotient in <code>target</code>; a divisor of zero produces <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>div16(dividend, divisor, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DIV16 dividend divisor target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-mod">
+        <div class="op-card-head">
+          <h4><code class="op-name">MOD</code></h4>
+          <span class="op-meta">Opcode 78 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned integer remainder. Stores <code>dividend % divisor</code> in <code>target</code>; a divisor of zero produces <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mod(dividend, divisor, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MOD dividend divisor target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+mod(20, 3, r)
+out(r) ; -&gt; 2</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mod16">
+        <div class="op-card-head">
+          <h4><code class="op-name">MOD16</code></h4>
+          <span class="op-meta">Opcode 84 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned 16-bit remainder. Stores <code>dividend % divisor</code> in <code>target</code>; a divisor of zero produces <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mod16(dividend, divisor, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MOD16 dividend divisor target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-inc">
+        <div class="op-card-head">
+          <h4><code class="op-name">INC</code></h4>
+          <span class="op-meta">Opcode 6 &middot; 1 operand</span>
+        </div>
+        <p>Adds one to a byte register in place. Wraps from 255 to 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>inc(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>INC target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var x = 0
+inc(x)
+out(x) ; -&gt; 1</code></pre>
+      </article>
+
+      <article class="op-card" id="op-inc16">
+        <div class="op-card-head">
+          <h4><code class="op-name">INC16</code></h4>
+          <span class="op-meta">Opcode 47 &middot; 1 operand</span>
+        </div>
+        <p>Adds one to a 16-bit register pair in place. Wraps from 65535 to 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>inc16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>INC16 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-dec">
+        <div class="op-card-head">
+          <h4><code class="op-name">DEC</code></h4>
+          <span class="op-meta">Opcode 23 &middot; 1 operand</span>
+        </div>
+        <p>Subtracts one from a byte register in place. Wraps from 0 to 255.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>dec(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DEC target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var x = 0
+dec(x)
+out(x) ; -&gt; 255</code></pre>
+      </article>
+
+      <article class="op-card" id="op-dec16">
+        <div class="op-card-head">
+          <h4><code class="op-name">DEC16</code></h4>
+          <span class="op-meta">Opcode 48 &middot; 1 operand</span>
+        </div>
+        <p>Subtracts one from a 16-bit register pair in place. Wraps from 0 to 65535.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>dec16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DEC16 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-and">
+        <div class="op-card-head">
+          <h4><code class="op-name">AND</code></h4>
+          <span class="op-meta">Opcode 73 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise AND of two bytes. Each bit of the result is 1 only where both sources have a 1.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>and(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>AND source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+and(12, 10, r)
+out(r) ; -&gt; 8</code></pre>
+      </article>
+
+      <article class="op-card" id="op-and16">
+        <div class="op-card-head">
+          <h4><code class="op-name">AND16</code></h4>
+          <span class="op-meta">Opcode 79 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise AND of two 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>and16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>AND16 source1 source2 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-or">
+        <div class="op-card-head">
+          <h4><code class="op-name">OR</code></h4>
+          <span class="op-meta">Opcode 74 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise OR of two bytes. Each bit of the result is 1 where either source has a 1.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>or(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>OR source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+or(12, 10, r)
+out(r) ; -&gt; 14</code></pre>
+      </article>
+
+      <article class="op-card" id="op-or16">
+        <div class="op-card-head">
+          <h4><code class="op-name">OR16</code></h4>
+          <span class="op-meta">Opcode 80 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise OR of two 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>or16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>OR16 source1 source2 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-xor">
+        <div class="op-card-head">
+          <h4><code class="op-name">XOR</code></h4>
+          <span class="op-meta">Opcode 75 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise exclusive OR of two bytes. Each bit of the result is 1 where the sources differ.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>xor(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>XOR source1 source2 target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+xor(12, 10, r)
+out(r) ; -&gt; 6</code></pre>
+      </article>
+
+      <article class="op-card" id="op-xor16">
+        <div class="op-card-head">
+          <h4><code class="op-name">XOR16</code></h4>
+          <span class="op-meta">Opcode 81 &middot; 3 operands</span>
+        </div>
+        <p>Bitwise exclusive OR of two 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>xor16(a, b, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>XOR16 source1 source2 target</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-not">
+        <div class="op-card-head">
+          <h4><code class="op-name">NOT</code></h4>
+          <span class="op-meta">Opcode 76 &middot; 2 operands</span>
+        </div>
+        <p>Bitwise NOT (one&rsquo;s complement) of a byte. Every bit is inverted; the result is masked to 8 bits.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not(source, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>NOT source target</code></dd></div>
+        </dl>
+        <p class="op-note"><code>NOT</code> does not change the source unless <code>source</code> and <code>target</code> are the same variable.</p>
+        <pre><code data-lang="bscript">var r = 0
+not(0, r)
+out(r) ; -&gt; 255</code></pre>
+      </article>
+
+      <article class="op-card" id="op-not16">
+        <div class="op-card-head">
+          <h4><code class="op-name">NOT16</code></h4>
+          <span class="op-meta">Opcode 82 &middot; 2 operands</span>
+        </div>
+        <p>Bitwise NOT (one&rsquo;s complement) of a 16-bit value, masked to 16 bits.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not16(source, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>NOT16 source target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r:u16 = 0u16
+not16(0u16, r)
+out16(r) ; -&gt; 65535</code></pre>
+      </article>
+
+      <article class="op-card" id="op-bsl">
+        <div class="op-card-head">
+          <h4><code class="op-name">BSL</code></h4>
+          <span class="op-meta">Opcode 26 &middot; 2 operands</span>
+        </div>
+        <p>Shifts a byte left by one bit. The high bit is discarded and a 0 enters the low bit: <code>target = (source &lt;&lt; 1) &amp; 255</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>bsl(source, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BSL source target</code></dd></div>
+        </dl>
+        <p class="op-note">The source is unchanged unless it is also the target. For multi-bit shifts, repeat the instruction or use <code>MLT</code> by a power of two.</p>
+        <pre><code data-lang="bscript">var a = 65
+var r = 0
+bsl(a, r)
+out(r) ; -&gt; 130</code></pre>
+      </article>
+
+      <article class="op-card" id="op-bsl16">
+        <div class="op-card-head">
+          <h4><code class="op-name">BSL16</code></h4>
+          <span class="op-meta">Opcode 52 &middot; 2 operands</span>
+        </div>
+        <p>Shifts a 16-bit value left by <code>count</code> bit positions. The result is written back into the <code>value</code> pair in place, modulo 65536. Use a count of 0-15.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>bsl16(value, count)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BSL16 value count</code></dd></div>
+        </dl>
+        <p class="op-note">Unlike the 8-bit <code>BSL</code>, both operands are 16-bit register pairs and the first operand is both source and target; declare <code>count</code> as <code>u16</code>. Out-of-range counts are not clamped: the emulator&rsquo;s JavaScript shift masks counts modulo 32 (16-31 yields 0; 32 wraps to no shift).</p>
+        <pre><code data-lang="bscript">var v:u16 = 1u16
+var n:u16 = 2u16
+bsl16(v, n)
+out16(v) ; -&gt; 4</code></pre>
+      </article>
+
+      <article class="op-card" id="op-bsr">
+        <div class="op-card-head">
+          <h4><code class="op-name">BSR</code></h4>
+          <span class="op-meta">Opcode 27 &middot; 2 operands</span>
+        </div>
+        <p>Shifts a byte right by one bit. A 0 enters the high bit and the low bit is discarded: <code>target = source &gt;&gt; 1</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>bsr(source, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BSR source target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var r = 0
+bsr(130, r)
+out(r) ; -&gt; 65</code></pre>
+      </article>
+
+      <article class="op-card" id="op-bsr16">
+        <div class="op-card-head">
+          <h4><code class="op-name">BSR16</code></h4>
+          <span class="op-meta">Opcode 53 &middot; 2 operands</span>
+        </div>
+        <p>Shifts a 16-bit value right by <code>count</code> bit positions. The shift is logical (zeros enter the high bits), and the result is written back into the <code>value</code> pair in place. Use a count of 0-15.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>bsr16(value, count)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BSR16 value count</code></dd></div>
+        </dl>
+        <p class="op-note">Like <code>BSL16</code>, both operands are 16-bit register pairs; declare <code>count</code> as <code>u16</code>. Out-of-range counts are not clamped: the emulator&rsquo;s JavaScript shift masks counts modulo 32 (16-31 yields 0; 32 wraps to no shift).</p>
+        <pre><code data-lang="bscript">var v:u16 = 8u16
+var n:u16 = 2u16
+bsr16(v, n)
+out16(v) ; -&gt; 2</code></pre>
+      </article>
+
+      <article class="op-card" id="op-rnd">
+        <div class="op-card-head">
+          <h4><code class="op-name">RND</code></h4>
+          <span class="op-meta">Opcode 25 &middot; 3 operands</span>
+        </div>
+        <p>Stores a random byte in <code>target</code>, inclusive of both endpoints. With 1 and 6 the result is one of 1, 2, 3, 4, 5 or 6. Requires <code>min &lt;= max</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>rnd(min, max, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RND min max target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var die = 0
+rnd(1, 6, die)
+out(die) ; -&gt; 1..6</code></pre>
+      </article>
+
+      <article class="op-card" id="op-rnd16">
+        <div class="op-card-head">
+          <h4><code class="op-name">RND16</code></h4>
+          <span class="op-meta">Opcode 85 &middot; 3 operands</span>
+        </div>
+        <p>Stores a random 16-bit value in <code>target</code>, inclusive of both endpoints. Requires <code>min &lt;= max</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>rnd16(min, max, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RND16 min max target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var lo:u16 = 0u16
+var hi:u16 = 65535u16
+var r:u16 = 0u16
+rnd16(lo, hi, r)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-sin">
+        <div class="op-card-head">
+          <h4><code class="op-name">SIN</code></h4>
+          <span class="op-meta">Opcode 39 &middot; 2 operands</span>
+        </div>
+        <p>Unsigned 8-bit sine. <code>angle</code> is a byte representing one full turn (0-255), and <code>target</code> receives a 0-255 wave value centered around 127-128. Angle 64 is the quarter-turn peak.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>sin(angle, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SIN angle target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var y = 0
+sin(64, y)
+out(y) ; -&gt; 255</code></pre>
+      </article>
+
+      <article class="op-card" id="op-sin16">
+        <div class="op-card-head">
+          <h4><code class="op-name">SIN16</code></h4>
+          <span class="op-meta">Opcode 86 &middot; 2 operands</span>
+        </div>
+        <p>Unsigned 16-bit sine. <code>angle</code> is a 16-bit value representing one full turn (0-65535), and <code>target</code> receives 0-65535 centered at 32768. Angle 0 gives 32768, 16384 gives 65535 and 49152 gives 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>sin16(angle, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SIN16 angle target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var angle:u16 = 16384u16
+var y:u16 = 0u16
+sin16(angle, y)
+out16(y) ; -&gt; 65535</code></pre>
+      </article>
+
+      <article class="op-card" id="op-cos">
+        <div class="op-card-head">
+          <h4><code class="op-name">COS</code></h4>
+          <span class="op-meta">Opcode 40 &middot; 2 operands</span>
+        </div>
+        <p>Unsigned 8-bit cosine over the same 0-255 turn as <code>SIN</code>. <code>COS(angle)</code> is <code>SIN(angle + 64)</code>, so angle 0 gives the peak value 255.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>cos(angle, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COS angle target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var x = 0
+cos(0, x)
+out(x) ; -&gt; 255</code></pre>
+      </article>
+
+      <article class="op-card" id="op-cos16">
+        <div class="op-card-head">
+          <h4><code class="op-name">COS16</code></h4>
+          <span class="op-meta">Opcode 87 &middot; 2 operands</span>
+        </div>
+        <p>Unsigned 16-bit cosine over the same 0-65535 turn as <code>SIN16</code>. It is <code>SIN16</code> shifted by a quarter turn; angle 0 gives 65535 and angle 32768 gives 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>cos16(angle, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COS16 angle target</code></dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-flow">
+      <div class="op-group-heading">
+        <h3>Control flow</h3>
+        <span class="op-group-count">11 entries</span>
+      </div>
+      <article class="op-card" id="op-loc">
+        <div class="op-card-head">
+          <h4><code class="op-name">LOC</code></h4>
+          <span class="op-meta">Assembler directive &middot; label</span>
+        </div>
+        <p>Defines a named jump target. <code>LOC</code> is an assembler directive, not a runnable opcode: the assembler records the label&rsquo;s address and removes it from the binary. Label names are matched case-insensitively.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>loc:name</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>LOC:name</code></dd></div>
+        </dl>
+        <p class="op-note">A label does not stop execution. If the previous instruction falls through into a label, execution continues at the next instruction; use <code>JMP</code> or <code>EXT</code> to prevent unwanted fall-through.</p>
+        <pre><code data-lang="bscript">var i = 0
+loc:loop
+inc(i)
+lth(i, 3, to:loop)
+out(i) ; -&gt; 3</code></pre>
+      </article>
+
+      <article class="op-card" id="op-jmp">
+        <div class="op-card-head">
+          <h4><code class="op-name">JMP</code></h4>
+          <span class="op-meta">Opcode 7 &middot; 1 operand</span>
+        </div>
+        <p>Unconditionally jumps to a label defined with <code>LOC:name</code>. In the default relative mode the assembler encodes the distance to the label; the emulator&rsquo;s Static Jump setting switches jumps to absolute addresses.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>jmp(to:name)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>JMP TO:name</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">loc:forever
+jmp(to:forever)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-ext">
+        <div class="op-card-head">
+          <h4><code class="op-name">EXT</code></h4>
+          <span class="op-meta">Opcode 0 &middot; 0 operands</span>
+        </div>
+        <p>Stops execution and leaves the emulator in the Halted state. The cursor remains on the <code>EXT</code> opcode (the emulator returns without advancing it), so the bytes after <code>EXT</code> are never executed and can safely hold data tables or embedded bitmap data.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>ext()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>EXT</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">out(7)
+ext()
+; bytes here are data and are not executed</code></pre>
+      </article>
+
+      <article class="op-card" id="op-eql">
+        <div class="op-card-head">
+          <h4><code class="op-name">EQL</code></h4>
+          <span class="op-meta">Opcode 19 &middot; 3 operands</span>
+        </div>
+        <p>Compares two bytes. If <code>a == b</code>, execution jumps to the label; otherwise execution continues at the next instruction.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>eql(a, b, to:name)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>EQL source1 source2 TO:name</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var a = 4
+eql(a, 4, to:yes)
+out(0)
+ext()
+loc:yes
+out(1)
+ext()</code></pre>
+      </article>
+
+      <article class="op-card" id="op-neq">
+        <div class="op-card-head">
+          <h4><code class="op-name">NEQ</code></h4>
+          <span class="op-meta">Opcode 38 &middot; 3 operands</span>
+        </div>
+        <p>Compares two bytes. If <code>a != b</code>, execution jumps to the label; otherwise it continues at the next instruction.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>neq(a, b, to:name)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>NEQ source1 source2 TO:name</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-lth">
+        <div class="op-card-head">
+          <h4><code class="op-name">LTH</code></h4>
+          <span class="op-meta">Opcode 21 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned byte comparison. If <code>a &lt; b</code>, execution jumps to the label; otherwise it continues at the next instruction. Use it for loop counters and range checks.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>lth(a, b, to:name)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>LTH source1 source2 TO:name</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var n = 0
+loc:again
+inc(n)
+lth(n, 5, to:again)
+out(n) ; -&gt; 5</code></pre>
+      </article>
+
+      <article class="op-card" id="op-gth">
+        <div class="op-card-head">
+          <h4><code class="op-name">GTH</code></h4>
+          <span class="op-meta">Opcode 22 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned byte comparison. If <code>a &gt; b</code>, execution jumps to the label; otherwise it continues at the next instruction.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>gth(a, b, to:name)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>GTH source1 source2 TO:name</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-eql16">
+        <div class="op-card-head">
+          <h4><code class="op-name">EQL16</code></h4>
+          <span class="op-meta">Opcode 54 &middot; 3 operands</span>
+        </div>
+        <p>Compares two 16-bit values and writes <code>1</code> to the byte register <code>flag</code> if they are equal, or <code>0</code> otherwise. It does not branch; follow it with <code>EQL</code> or <code>NEQ</code> on the flag.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>eql16(a, b, flag)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>EQL16 source1 source2 flag</code></dd></div>
+        </dl>
+        <p class="op-note">All four 16-bit comparisons (<code>EQL16</code>, <code>NEQ16</code>, <code>LTH16</code>, <code>GTH16</code>) produce a byte flag rather than jumping.</p>
+        <pre><code data-lang="bscript">var a:u16 = 10u16
+var b:u16 = 10u16
+var flag = 0
+eql16(a, b, flag)
+out(flag) ; -&gt; 1</code></pre>
+      </article>
+
+      <article class="op-card" id="op-neq16">
+        <div class="op-card-head">
+          <h4><code class="op-name">NEQ16</code></h4>
+          <span class="op-meta">Opcode 55 &middot; 3 operands</span>
+        </div>
+        <p>Compares two 16-bit values and writes <code>1</code> to <code>flag</code> if they differ, or <code>0</code> if they are equal. Does not branch.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>neq16(a, b, flag)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>NEQ16 source1 source2 flag</code></dd></div>
+        </dl>
+      </article>
+
+      <article class="op-card" id="op-lth16">
+        <div class="op-card-head">
+          <h4><code class="op-name">LTH16</code></h4>
+          <span class="op-meta">Opcode 56 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned 16-bit comparison. Writes <code>1</code> to <code>flag</code> if <code>a &lt; b</code>, or <code>0</code> otherwise. Does not branch.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>lth16(a, b, flag)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>LTH16 source1 source2 flag</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var n:u16 = 0u16
+var limit:u16 = 5u16
+var flag = 0
+lth16(n, limit, flag)
+out(flag) ; -&gt; 1</code></pre>
+      </article>
+
+      <article class="op-card" id="op-gth16">
+        <div class="op-card-head">
+          <h4><code class="op-name">GTH16</code></h4>
+          <span class="op-meta">Opcode 57 &middot; 3 operands</span>
+        </div>
+        <p>Unsigned 16-bit comparison. Writes <code>1</code> to <code>flag</code> if <code>a &gt; b</code>, or <code>0</code> otherwise. Does not branch.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>gth16(a, b, flag)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>GTH16 source1 source2 flag</code></dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-display">
+      <div class="op-group-heading">
+        <h3>Display and graphics</h3>
+        <span class="op-group-count">14 entries</span>
+      </div>
+      <article class="op-card" id="op-clb">
+        <div class="op-card-head">
+          <h4><code class="op-name">CLB</code></h4>
+          <span class="op-meta">Opcode 9 &middot; 0 operands</span>
+        </div>
+        <p>Clears the entire 256x256 screen to black. The framebuffer is persistent between frames and even across Reset/Execute, so call <code>CLB</code> at the start of each frame that should be redrawn from scratch. Changing display scale (or a Fit-mode resize that changes scale) clears the canvas as a side effect.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>clb()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>CLB</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">clb()
+pnt(128, 128)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-rgb">
+        <div class="op-card-head">
+          <h4><code class="op-name">RGB</code></h4>
+          <span class="op-meta">Opcode 35 &middot; 3 operands</span>
+        </div>
+        <p>Sets the current drawing color from three 8-bit components (0-255 each). The color applies to all later drawing and text instructions until changed. Reset/Execute does not restore the previous color, and program color changes do not update the toolbar color picker.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>rgb(red, green, blue)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RGB red green blue</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">rgb(255, 128, 0)
+pnt(10, 10)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-col">
+        <div class="op-card-head">
+          <h4><code class="op-name">COL</code></h4>
+          <span class="op-meta">Opcode 34 &middot; 1 operand</span>
+        </div>
+        <p>Selects one of the 16 built-in palette colors (index 0-15) as the current drawing color; see the <a href="#palette">Built-in palette</a>. Indices 16-255 are not clamped or rejected: they leave the current color invalid, and <code>BMP</code>/<code>TEX16</code> will fail until a valid <code>COL</code> or <code>RGB</code> is issued.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>col(index)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COL index</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">col(4) ; white
+pnt(10, 10)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-pnt">
+        <div class="op-card-head">
+          <h4><code class="op-name">PNT</code></h4>
+          <span class="op-meta">Opcode 29 &middot; 2 operands</span>
+        </div>
+        <p>Plots a single pixel at byte coordinates <code>(x, y)</code> (0-255) in the current color.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>pnt(x, y)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PNT x y</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">rgb(255, 255, 255)
+pnt(128, 128)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-lft">
+        <div class="op-card-head">
+          <h4><code class="op-name">LFT</code></h4>
+          <span class="op-meta">Opcode 20 &middot; 4 operands</span>
+        </div>
+        <p>Draws a Bresenham line from <code>(x0, y0)</code> to <code>(x1, y1)</code>, including both endpoints, in the current color.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>lft(x0, y0, x1, y1)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>LFT x0 y0 x1 y1</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">rgb(0, 255, 0)
+lft(0, 0, 255, 255)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-pxl">
+        <div class="op-card-head">
+          <h4><code class="op-name">PXL</code></h4>
+          <span class="op-meta">Opcode 65 &middot; 5 operands</span>
+        </div>
+        <p>Reads the top-left backing pixel of logical cell <code>(x, y)</code> and stores its red, green and blue components (0-255) into three byte variables; alpha is ignored. Cleared or unpainted pixels read <code>0, 0, 0</code>. Because only one backing pixel is sampled, antialiased text edges may return blended colors.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>pxl(x, y, red, green, blue)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PXL x y red green blue</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">clb()
+rgb(255, 128, 0)
+pnt(10, 20)
+var r = 0
+var g = 0
+var b = 0
+pxl(10, 20, r, g, b)
+out(r) ; -&gt; 255
+out(g) ; -&gt; 128
+out(b) ; -&gt; 0</code></pre>
+      </article>
+
+      <article class="op-card" id="op-bmp">
+        <div class="op-card-head">
+          <h4><code class="op-name">BMP</code></h4>
+          <span class="op-meta">Opcode 8 &middot; variable</span>
+        </div>
+        <p>Draws a 1-bit bitmap at <code>(0, 0)</code>. In Bscript, <code>width</code> and <code>height</code> are ordinary operands (literals or variables); in hand-written Bssembly they are register-number operands holding the dimensions. They must be at least 1 (zero causes a canvas error) and are followed by <code>ceil(width * height / 8)</code> inline pixel bytes. Pixels are one continuous row-major, MSB-first bit stream&mdash;the next row starts immediately at the next bit, with no per-row byte padding. A 1 bit paints the current color; a 0 bit paints opaque black, overwriting the whole rectangle. The CPU advances by <code>3 + ceil(width * height / 8)</code> bytes.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>bmp(width, height, pixelBytes...)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BMP width height pixelBytes...</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript the trailing pixel values must be numeric literals (0-255), not variables or expressions, and the compiler does not validate the count. In hand-written Bssembly, only the pixel bytes are inline after the two dimension operands. Only unused low bits of the final pixel byte are ignored; any extra bytes beyond the required count are executed as instructions. For transparent 0 bits and a source in RAM, use <code>TEX16</code>.</p>
+        <pre><code data-lang="bscript">rgb(255, 255, 255)
+bmp(8, 2, 129, 126) ; width 8 is byte-aligned: rows 10000001, 01111110</code></pre>
+      </article>
+
+      <article class="op-card" id="op-tex16">
+        <div class="op-card-head">
+          <h4><code class="op-name">TEX16</code></h4>
+          <span class="op-meta">Opcode 63 &middot; 5 operands</span>
+        </div>
+        <p>Draws a 1-bit RAM texture at <code>(x, y)</code>. The <code>width * height</code> bits start at the 16-bit RAM byte <code>address</code> and are one continuous row-major, MSB-first stream: bit <code>i</code> is bit <code>7 - (i % 8)</code> of <code>RAM[address + floor(i / 8)]</code>; rows are not padded to byte boundaries. A 1 bit paints the current color; a 0 bit is transparent. Bits beyond the end of RAM read as 0. The texture is clipped to the screen.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>tex16(x, y, width, height, address)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TEX16 x y width height address</code></dd></div>
+        </dl>
+        <p class="op-note"><code>address</code> must be a <code>u16</code> variable or a <code>u16</code>-suffixed literal such as <code>512u16</code>. Width and height are bytes; zero-sized textures are ignored. The texture cache invalidates when RAM, color or height changes.</p>
+        <pre><code data-lang="bscript">rgb(255, 255, 255)
+put16(129, 512u16) ; 10000001
+put16(129, 513u16) ; 10000001
+put16(129, 514u16) ; 10000001
+tex16(32, 32, 8, 3, 512u16)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-poly">
+        <div class="op-card-head">
+          <h4><code class="op-name">POLY</code></h4>
+          <span class="op-meta">Opcode 69 &middot; 3 operands</span>
+        </div>
+        <p>Draws a polygon using vertices stored in RAM. <code>address</code> is the 16-bit byte address of a list of <code>count</code> consecutive <code>(x, y)</code> byte pairs. Modes: <code>0</code> filled, <code>1</code> outlined, <code>2</code> filled and outlined; other mode values draw nothing. Polygons with fewer than three vertices are ignored.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>poly(mode, count, address)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>POLY mode count address</code></dd></div>
+        </dl>
+        <p class="op-note">Concave and self-intersecting polygons are supported with the even-odd fill rule. The fill and outline use the current color. <code>address</code> must be a <code>u16</code> variable or a <code>u16</code>-suffixed literal such as <code>512u16</code>.</p>
+        <pre><code data-lang="bscript">put16(128, 512u16) ; vertex 0 x
+put16(20, 513u16)  ; vertex 0 y
+put16(220, 514u16) ; vertex 1 x
+put16(40, 515u16)  ; vertex 1 y
+put16(160, 516u16) ; vertex 2 x
+put16(220, 517u16) ; vertex 2 y
+rgb(80, 200, 120)
+poly(0, 3, 512u16)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-polyat">
+        <div class="op-card-head">
+          <h4><code class="op-name">POLYAT</code></h4>
+          <span class="op-meta">Opcode 70 &middot; 5 operands</span>
+        </div>
+        <p>Draws an offset polygon. It takes the same RAM vertices and modes as <code>POLY</code> (other mode values draw nothing), then adds signed 16-bit <code>originX</code> and <code>originY</code> to every vertex position. The result is clipped to the 256x256 screen.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>polyat(mode, count, address, originX, originY)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>POLYAT mode count address originX originY</code></dd></div>
+        </dl>
+        <p class="op-note">Origins are two&rsquo;s-complement 16-bit values, so <code>-24</code> is written <code>65512u16</code>. In Bscript the address and origins must be <code>u16</code> variables or <code>u16</code>-suffixed literals. The snippet above assumes the six vertex bytes were written to RAM addresses 512-517 as in the <code>POLY</code> example. Local vertices remain unsigned bytes, which keeps a typical edge at 255 steps or fewer.</p>
+        <pre><code data-lang="bscript">var ox:u16 = 65512u16 ; -24
+var oy:u16 = 20u16
+polyat(0, 3, 512u16, ox, oy)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-txt">
+        <div class="op-card-head">
+          <h4><code class="op-name">TXT</code></h4>
+          <span class="op-meta">Opcode 31 &middot; 3 operands</span>
+        </div>
+        <p>Draws one printable ASCII character using the current font mode and color. <code>(x, y)</code> is the top-left corner of the character cell; <code>ch</code> is the ASCII code (32-126). Codes outside that range are drawn as a space.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>txt(x, y, ch)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TXT x y ch</code></dd></div>
+        </dl>
+        <p class="op-note">Text is drawn by compositing ink over existing pixels; it does not erase the character cell first. Clear or repaint the region before redrawing shorter or changed text.</p>
+        <pre><code data-lang="bscript">font(4)
+rgb(255, 255, 255)
+txt(8, 8, 65) ; A</code></pre>
+      </article>
+
+      <article class="op-card" id="op-txt16">
+        <div class="op-card-head">
+          <h4><code class="op-name">TXT16</code></h4>
+          <span class="op-meta">Opcode 64 &middot; 4 operands</span>
+        </div>
+        <p>Draws a string of <code>length</code> ASCII characters stored as bytes in RAM starting at 16-bit byte <code>address</code>. It uses the current font mode and color. <code>(x, y)</code> is the top-left corner of the first character cell.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>txt16(x, y, address, length)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TXT16 x y address length</code></dd></div>
+        </dl>
+        <p class="op-note">Both <code>address</code> and <code>length</code> are 16-bit values in Bscript: use <code>u16</code> variables or <code>u16</code>-suffixed literals such as <code>512u16</code> and <code>5u16</code>. Characters are drawn consecutively with no automatic wrapping or background erase.</p>
+        <pre><code data-lang="bscript">put16(72, 512u16)  ; H
+put16(101, 513u16) ; e
+put16(108, 514u16) ; l
+put16(108, 515u16) ; l
+put16(111, 516u16) ; o
+font(5)
+rgb(255, 255, 255)
+txt16(8, 8, 512u16, 5u16)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-font">
+        <div class="op-card-head">
+          <h4><code class="op-name">FONT</code></h4>
+          <span class="op-meta">Opcode 93 &middot; 1 operand</span>
+        </div>
+        <p>Selects the bitmap font used by <code>TXT</code> and <code>TXT16</code>. Modes 0 and 1 are large uppercase/lowercase, 2 and 3 are small uppercase/lowercase, 4 and 5 are large/small mixed case. Values above 5 clamp to 5; reset restores mode 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>font(mode)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>FONT mode</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">font(0) ; large uppercase
+font(1) ; large lowercase
+font(2) ; small uppercase
+font(3) ; small lowercase
+font(4) ; large mixed case
+font(5) ; small mixed case</code></pre>
+      </article>
+
+      <article class="op-card" id="op-syn">
+        <div class="op-card-head">
+          <h4><code class="op-name">SYN</code></h4>
+          <span class="op-meta">Opcode 33 &middot; 0 operands</span>
+        </div>
+        <p>Waits for the next emulator render tick (display-paced <code>requestAnimationFrame</code> when target FPS is 0, or the target-FPS timer when set), then resumes at the following instruction. It is the usual way to pace an animation loop to the target FPS.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>syn()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SYN</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">loc:frame
+clb()
+; draw the frame
+syn()
+jmp(to:frame)</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-input">
+      <div class="op-group-heading">
+        <h3>Input</h3>
+        <span class="op-group-count">7 entries</span>
+      </div>
+      <article class="op-card" id="op-btn">
+        <div class="op-card-head">
+          <h4><code class="op-name">BTN</code></h4>
+          <span class="op-meta">Opcode 24 &middot; 2 operands</span>
+        </div>
+        <p>Checks whether a keyboard key is currently held. <code>keycode</code> is a Windows virtual-key code (<code>event.which</code>); <code>target</code> receives <code>1</code> while the key is down and <code>0</code> after keyup. While the emulator popup is open and focus is not in a form control, keydown/keyup are captured and browser defaults are prevented; if a form control has focus, keydown is ignored.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>btn(keycode, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>BTN keycode target</code></dd></div>
+        </dl>
+        <p class="op-note">Common codes: letters are 65-90 (their uppercase ASCII codes), digits 48-57, Space 32, Enter 13, Esc 27, Tab 9, Backspace 8, Shift 16, Ctrl 17, Alt 18, and arrow keys 37-40. Key state is not cleared by Reset/Execute, and a key held while the page loses focus can remain stuck until released.</p>
+        <pre><code data-lang="bscript">var space = 0
+btn(32, space) ; 1 while Space is held</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mpos">
+        <div class="op-card-head">
+          <h4><code class="op-name">MPOS</code></h4>
+          <span class="op-meta">Opcode 41 &middot; 2 operands</span>
+        </div>
+        <p>Stores the last mouse pointer position over the screen canvas in logical pixel coordinates (<code>floor(offsetX * devicePixelRatio / scale)</code>, and likewise for Y). Values only update on <code>mousemove</code> over the canvas and persist across Reset/Execute; the initial value at page load is <code>(0, 0)</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mpos(xTarget, yTarget)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MPOS xTarget yTarget</code></dd></div>
+        </dl>
+        <p class="op-note">Coordinates are not clamped, so at some fractional-DPR or scale combinations the extreme right/bottom edge can compute <code>256</code> and store an incorrect byte (<code>1</code>). Leaving the canvas keeps the last reported coordinates.</p>
+        <pre><code data-lang="bscript">var mx = 0
+var my = 0
+mpos(mx, my)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mbtn">
+        <div class="op-card-head">
+          <h4><code class="op-name">MBTN</code></h4>
+          <span class="op-meta">Opcode 42 &middot; 2 operands</span>
+        </div>
+        <p>Checks a mouse button. Button <code>0</code> is left, <code>1</code> is middle and <code>2</code> is right. <code>target</code> receives <code>1</code> while held and <code>0</code> when released. Presses are tracked only when begun on the screen canvas; release is caught window-wide, and held-button state is not reset by Reset/Execute.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mbtn(button, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MBTN button target</code></dd></div>
+        </dl>
+        <p class="op-note">Right-clicking the screen may also open the browser context menu.</p>
+        <pre><code data-lang="bscript">var click = 0
+mbtn(0, click) ; left mouse button</code></pre>
+      </article>
+
+      <article class="op-card" id="op-gpbtn">
+        <div class="op-card-head">
+          <h4><code class="op-name">GPBTN</code></h4>
+          <span class="op-meta">Opcode 67 &middot; 3 operands</span>
+        </div>
+        <p>Reads a gamepad button through the browser Gamepad API. <code>gamepad</code> is the index in <code>navigator.getGamepads()</code> and <code>button</code> is the button number. Analog button values are scaled to 0-255; a digital pressed button reads 255. Missing gamepads read as 0; <code>button</code> must be a valid index for a connected pad (an out-of-range button on a present gamepad throws and stops execution).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>gpbtn(gamepad, button, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>GPBTN gamepad button target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var jump = 0
+gpbtn(0, 0, jump) ; first gamepad, first button</code></pre>
+      </article>
+
+      <article class="op-card" id="op-gpjoy">
+        <div class="op-card-head">
+          <h4><code class="op-name">GPJOY</code></h4>
+          <span class="op-meta">Opcode 68 &middot; 3 operands</span>
+        </div>
+        <p>Reads a gamepad analog axis. The browser axis range -1 to 1 is mapped linearly to 0-255, with center near 128. A missing gamepad or axis reads as 0. Axis values are not clamped; keep real axes within -1 to 1.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>gpjoy(gamepad, axis, target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>GPJOY gamepad axis target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var stickX = 0
+gpjoy(0, 0, stickX) ; first gamepad, left stick X</code></pre>
+      </article>
+
+      <article class="op-card" id="op-inp">
+        <div class="op-card-head">
+          <h4><code class="op-name">INP</code></h4>
+          <span class="op-meta">Opcode 11 &middot; 1 operand</span>
+        </div>
+        <p>Opens a blocking browser prompt asking for a number from 0 to 255, then stores the entered value in the byte <code>target</code>. Cancel, empty input and non-numeric text store <code>0</code>. The prompt is modal and blocks execution and rendering until dismissed.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>inp(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>INP target</code></dd></div>
+        </dl>
+        <p class="op-note">Input is not range-checked: values outside 0-255 are stored incorrectly (for example, 256 reads as 1), so validate or clamp the value in the program.</p>
+        <pre><code data-lang="bscript">var n = 0
+inp(n)
+out(n)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-inp16">
+        <div class="op-card-head">
+          <h4><code class="op-name">INP16</code></h4>
+          <span class="op-meta">Opcode 58 &middot; 1 operand</span>
+        </div>
+        <p>Opens a blocking browser prompt asking for a number from 0 to 65535, then stores the entered value in the 16-bit <code>target</code> pair. Cancel, empty input and non-numeric text store <code>0</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>inp16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>INP16 target</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript <code>target</code> must be a <code>u16</code> variable. Input is not range-checked: values outside 0-65535 are stored incorrectly (for example, 65536 stores 256), so validate or clamp the value in the program.</p>
+        <pre><code data-lang="bscript">var n:u16 = 0u16
+inp16(n)
+out16(n)</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-timing">
+      <div class="op-group-heading">
+        <h3>Timing and machine control</h3>
+        <span class="op-group-count">7 entries</span>
+      </div>
+      <article class="op-card" id="op-dly">
+        <div class="op-card-head">
+          <h4><code class="op-name">DLY</code></h4>
+          <span class="op-meta">Opcode 12 &middot; 1 operand</span>
+        </div>
+        <p>Pauses execution for <code>ticks * 10</code> milliseconds, then resumes at the next instruction. A byte argument covers 0-2550 ms. Rendering and input continue while the program waits.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>dly(ticks)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DLY ticks</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">dly(50) ; wait 500 ms</code></pre>
+      </article>
+
+      <article class="op-card" id="op-dlt">
+        <div class="op-card-head">
+          <h4><code class="op-name">DLT</code></h4>
+          <span class="op-meta">Opcode 32 &middot; 1 operand</span>
+        </div>
+        <p>Stores the elapsed wall-clock milliseconds since the previous execution turn, truncated to an integer, in a byte. Values below 256 ms store the truncated millisecond count; values of 256 ms or more do not wrap modulo 256 (for example, 300 ms stores 1), so use <code>DLT</code> only for short turns. A long <code>DLY</code> is included in the next reading.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>dlt(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>DLT target</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var dt = 0
+dlt(dt)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-time16">
+        <div class="op-card-head">
+          <h4><code class="op-name">TIME16</code></h4>
+          <span class="op-meta">Opcode 88 &middot; 1 operand</span>
+        </div>
+        <p>Reads the free-running 16-bit millisecond timer into <code>target</code>. It starts at 0 on reset, advances in real time whether the program runs or is stopped, and wraps every 65536 ms (about 65.5 seconds).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>time16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TIME16 target</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript <code>target</code> must be a <code>u16</code> variable. The counter keeps advancing while execution is paused or stopped. Because it wraps, compare each reading with the previous one and treat a smaller reading as a wrap.</p>
+        <pre><code data-lang="bscript">var now:u16 = 0u16
+time16(now)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-frame16">
+        <div class="op-card-head">
+          <h4><code class="op-name">FRAME16</code></h4>
+          <span class="op-meta">Opcode 89 &middot; 1 operand</span>
+        </div>
+        <p>Reads the 16-bit rendered-frame counter into <code>target</code>. It resets to 0 and increments once per rendered frame, wrapping at 65536 frames (roughly 18 minutes at 60 FPS).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>frame16(target)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>FRAME16 target</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript <code>target</code> must be a <code>u16</code> variable. After reset the counter is free-running: the render loop keeps incrementing it even while execution is stopped/halted or the popup is closed (background tabs may throttle rendering). Reset/Execute zeroes it.</p>
+        <pre><code data-lang="bscript">var frame:u16 = 0u16
+frame16(frame)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-oclk">
+        <div class="op-card-head">
+          <h4><code class="op-name">OCLK</code></h4>
+          <span class="op-meta">Opcode 90 &middot; 1 operand</span>
+        </div>
+        <p>Changes overclock mode while the program runs. <code>0</code> is normal speed (one instruction per timer step); any nonzero value runs up to 10,000 instructions per step. The emulator&rsquo;s Overclock button reflects the live state.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>oclk(flag)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>OCLK flag</code></dd></div>
+        </dl>
+        <p class="op-note">The change updates the live control immediately. Reset/Execute restores the user&rsquo;s panel default before the program starts; the overclock panel setting is session-only and is not saved across page reloads.</p>
+        <pre><code data-lang="bscript">oclk(1) ; enable overclock (any nonzero value)
+oclk(0) ; return to normal speed</code></pre>
+      </article>
+
+      <article class="op-card" id="op-fps16">
+        <div class="op-card-head">
+          <h4><code class="op-name">FPS16</code></h4>
+          <span class="op-meta">Opcode 91 &middot; 1 operand</span>
+        </div>
+        <p>Sets the render target FPS while the program runs. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); values 1-360 set a timer-based target rate, and higher values clamp to 360. It affects rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not the real-time <code>TIME16</code> or <code>DLY</code>.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>fps16(rate)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>FPS16 rate</code></dd></div>
+        </dl>
+        <p class="op-note">The argument is a 16-bit value: pass a <code>u16</code> variable or literal (<code>fps16(30u16)</code>); numeric literals are auto-converted to 16-bit for this instruction. Changes take effect immediately and update the panel. Reset/Execute restores the panel&rsquo;s prior value, but <code>FPS16</code> also writes the rate to the saved <code>targetFps</code> setting: if you reload the page before resetting, the program&rsquo;s rate becomes the panel default on the next visit.</p>
+        <pre><code data-lang="bscript">fps16(30u16) ; cap rendered frames at 30 FPS
+fps16(0u16)  ; follow the display refresh rate (requestAnimationFrame)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-ramh16">
+        <div class="op-card-head">
+          <h4><code class="op-name">RAMH16</code></h4>
+          <span class="op-meta">Opcode 92 &middot; 1 operand</span>
+        </div>
+        <p>Sets RAM height in rows of 256 bits (32 bytes per row). The default 128 rows is 4096 bytes; up to 2048 rows gives 65536 bytes (64 KB). Values above 2048 clamp to 2048, and 0 is ignored. Growing RAM preserves existing bytes and zeroes new memory; shrinking truncates high memory.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>ramh16(rows)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RAMH16 rows</code></dd></div>
+        </dl>
+        <p class="op-note">The argument is a 16-bit value: pass a <code>u16</code> variable or literal (<code>ramh16(512u16)</code>); plain numeric literals are auto-converted to 16-bit for this instruction, but variables must be <code>u16</code>. The change is ignored if the new size cannot hold the loaded binary or the current instruction cursor. Reset restores the panel default; RAM height is session-only and is not saved across page reloads.</p>
+        <pre><code data-lang="bscript">ramh16(512u16) ; 16384 bytes
+ramh16(128u16) ; back to 4096 bytes</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-rom">
+      <div class="op-group-heading">
+        <h3>ROM access</h3>
+        <span class="op-group-count">3 entries</span>
+      </div>
+      <article class="op-card" id="op-romb">
+        <div class="op-card-head">
+          <h4><code class="op-name">ROMB</code></h4>
+          <span class="op-meta">Opcode 94 &middot; 1 operand</span>
+        </div>
+        <p>Selects the active ROM bank (0-255). ROM is 16 MB split into 256 banks of 64 KB each. The emulator&rsquo;s ROM readout shows the active bank, and reset always returns to bank 0.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>romb(bank)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>ROMB bank</code></dd></div>
+        </dl>
+        <p class="op-note">The hardware masks the bank to 8 bits. Only the active bank is visible to <code>IPT16</code> and <code>XPT16</code>.</p>
+        <pre><code data-lang="bscript">romb(2) ; select bank 2</code></pre>
+      </article>
+
+      <article class="op-card" id="op-ipt16">
+        <div class="op-card-head">
+          <h4><code class="op-name">IPT16</code></h4>
+          <span class="op-meta">Opcode 60 &middot; 3 operands</span>
+        </div>
+        <p>Copies <code>length</code> bytes from the active ROM bank into RAM. <code>romOffset</code>, <code>ramAddress</code> and <code>length</code> are 16-bit values. The source offset wraps within the active 64 KB bank; the destination is a RAM byte address.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>ipt16(romOffset, ramAddress, length)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>IPT16 romOffset ramAddress length</code></dd></div>
+        </dl>
+        <p class="op-note">Use <code>u16</code> variables or literals for all three arguments. Keep <code>ramAddress + length</code> within the current RAM size (4096 bytes by default; expand with <code>RAMH16</code>): destinations are not bounds-checked or wrapped, and bytes written past the configured RAM are not shown in the memory view.</p>
+        <pre><code data-lang="bscript">romb(2)
+ipt16(0u16, 1024u16, 256u16) ; bank 2 bytes 0..255 -&gt; RAM 1024..1279</code></pre>
+      </article>
+
+      <article class="op-card" id="op-xpt16">
+        <div class="op-card-head">
+          <h4><code class="op-name">XPT16</code></h4>
+          <span class="op-meta">Opcode 66 &middot; 3 operands</span>
+        </div>
+        <p>Copies <code>length</code> bytes from RAM into the active ROM bank. <code>ramAddress</code> is a RAM byte address, while <code>romOffset</code> is the byte offset within the active 64 KB bank and wraps inside it. All three arguments are 16-bit values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>xpt16(ramAddress, romOffset, length)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>XPT16 ramAddress romOffset length</code></dd></div>
+        </dl>
+        <p class="op-note">Use <code>u16</code> variables or <code>u16</code>-suffixed literals for all three arguments. Keep <code>ramAddress + length</code> within the current RAM size; reading past configured RAM yields zero bytes. Runtime writes update the emulator&rsquo;s live ROM image. Use <strong>Export .bsrom</strong> in the emulator to save the updated image to a <code>.bsrom</code> file; Reset/Execute returns to bank 0 but does not undo ROM writes.</p>
+        <pre><code data-lang="bscript">romb(0)
+xpt16(1024u16, 0u16, 256u16) ; RAM 1024..1279 -&gt; bank 0 bytes 0..255</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-sound">
+      <div class="op-group-heading">
+        <h3>Sound</h3>
+        <span class="op-group-count">3 entries</span>
+      </div>
+      <article class="op-card" id="op-wave">
+        <div class="op-card-head">
+          <h4><code class="op-name">WAVE</code></h4>
+          <span class="op-meta">Opcode 72 &middot; 2 operands</span>
+        </div>
+        <p>Assigns a waveform to one of the five sound channels for its next notes. Channels are 0-4; waveforms are 0 square, 1 sawtooth, 2 triangle, 3 noise and 4 sine. By default each channel already uses its own matching waveform. Out-of-range channels or waveforms are ignored.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>wave(channel, waveform)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>WAVE channel waveform</code></dd></div>
+        </dl>
+        <p class="op-note">The setting only affects notes started after <code>WAVE</code>; a note already playing keeps its original waveform. Reset/Execute fades active voices and restores each channel&rsquo;s default matching waveform (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine), so <code>WAVE</code> assignments do not persist across a reset.</p>
+        <pre><code data-lang="bscript">wave(0, 2) ; channel 0 -&gt; triangle
+wave(1, 0) ; channel 1 -&gt; square</code></pre>
+      </article>
+
+      <article class="op-card" id="op-sndc">
+        <div class="op-card-head">
+          <h4><code class="op-name">SNDC</code></h4>
+          <span class="op-meta">Opcode 71 &middot; 4 operands</span>
+        </div>
+        <p>Plays a note on a specific channel (0-4) using that channel&rsquo;s current waveform. <code>duration</code> is measured in 10 ms steps, so 50 is 500 ms. Playing another note on the same channel fades out the previous voice and reuses the channel. Invalid channels and a duration of 0 are ignored.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>sndc(channel, note, octave, duration)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SNDC channel note octave duration</code></dd></div>
+        </dl>
+        <p class="op-note">Note 9 at octave 4 is A4 (440 Hz). Each octave doubles the frequency, and each step in <code>note</code> is one semitone. Channel waveform 3 is band-passed noise centered on the note frequency.</p>
+        <pre><code data-lang="bscript">wave(0, 2) ; channel 0 -&gt; triangle
+sndc(0, 0, 3, 50) ; C3 triangle, 500 ms
+sndc(1, 4, 4, 25) ; E4 on channel 1, 250 ms</code></pre>
+      </article>
+
+      <article class="op-card" id="op-snd">
+        <div class="op-card-head">
+          <h4><code class="op-name">SND</code></h4>
+          <span class="op-meta">Opcode 43 &middot; 4 operands</span>
+        </div>
+        <p>Legacy one-wave-per-channel form. It uses the channel whose number equals <code>wave</code> (0-4), assigns that waveform to the channel, and starts the note. <code>duration</code> is in 10 ms steps. Invalid waveforms and a duration of 0 are ignored.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>snd(wave, note, octave, duration)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SND wave note octave duration</code></dd></div>
+        </dl>
+        <p class="op-note">New code should usually prefer <code>WAVE</code> plus <code>SNDC</code>, which lets any waveform play on any channel. <code>SND</code> is kept for compatibility and still works.</p>
+        <pre><code data-lang="bscript">snd(4, 9, 4, 25) ; channel 4, sine: A4 for 250 ms</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-output">
+      <div class="op-group-heading">
+        <h3>Output</h3>
+        <span class="op-group-count">2 entries</span>
+      </div>
+      <article class="op-card" id="op-out">
+        <div class="op-card-head">
+          <h4><code class="op-name">OUT</code></h4>
+          <span class="op-meta">Opcode 10 &middot; 1 operand</span>
+        </div>
+        <p>Writes a byte as a decimal number to the emulator&rsquo;s Output log. Consecutive identical values across both <code>OUT</code> and <code>OUT16</code> collapse into one log line with a repeat badge showing the number of additional repeats (two identical writes show <code>1</code>, three show <code>2</code>). Reset/Execute clears the log and grouping state.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>out(value)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>OUT value</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">var x = 69
+out(x) ; logs 69</code></pre>
+      </article>
+
+      <article class="op-card" id="op-out16">
+        <div class="op-card-head">
+          <h4><code class="op-name">OUT16</code></h4>
+          <span class="op-meta">Opcode 59 &middot; 1 operand</span>
+        </div>
+        <p>Writes a 16-bit unsigned value as a decimal number to the emulator&rsquo;s Output log. Consecutive identical values across both <code>OUT</code> and <code>OUT16</code> share a repeat badge showing additional repeats; Reset/Execute clears the log.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>out16(value)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>OUT16 value</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript <code>value</code> must be a <code>u16</code> variable or <code>u16</code>-suffixed literal.</p>
+        <pre><code data-lang="bscript">var x:u16 = 1000u16
+out16(x) ; logs 1000</code></pre>
+      </article>
+    </section>
+
+    <section class="op-group" id="ref-legacy">
+      <div class="op-group-heading">
+        <h3>Legacy instructions</h3>
+        <span class="op-group-count">7 entries</span>
+      </div>
+    <p>These opcodes are kept only for historical compatibility. They are not needed for new programs and several of them are intentionally unusable in the current emulator. They are listed so the complete opcode map stays documented.</p>
+      <article class="op-card is-legacy" id="op-ipt">
+        <div class="op-card-head">
+          <h4><code class="op-name">IPT</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 13 &middot; 6 operands</span>
+        </div>
+        <p>Legacy or broken ROM import kept at opcode 13. Its six operand bytes are decoded with mismatched 16-bit-pair and 8-bit register reads into invalid 24-bit values (one operand is ignored), so executing it can loop for millions of iterations or write out of bounds; it is also not bank-aware.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>IPT &lt;6 operand bytes&gt; (broken legacy encoding; do not use)</code></dd></div>
+        </dl>
+        <p class="op-note">Do not execute or emit it. Use <code>ROMB</code> and <code>IPT16</code> for all new ROM code.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-str">
+        <div class="op-card-head">
+          <h4><code class="op-name">STR</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 14 &middot; 4-byte legacy encoding (3 operand bytes skipped)</span>
+        </div>
+        <p>Deprecated and unusable. Executing this opcode raises a browser alert saying <code>STR is deprecated</code>, then advances 4 bytes without decoding the three operand bytes.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>STR</code></dd></div>
+        </dl>
+        <p class="op-note">Remove it from new programs. Store bytes in RAM with <code>PUT16</code> or write text directly with <code>TXT16</code>.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-get">
+        <div class="op-card-head">
+          <h4><code class="op-name">GET</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 15 &middot; 4-byte legacy encoding (3 operand bytes skipped)</span>
+        </div>
+        <p>Deprecated and unusable. Executing this opcode raises a browser alert saying <code>GET is deprecated</code>, then advances 4 bytes without decoding the three operand bytes.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>GET</code></dd></div>
+        </dl>
+        <p class="op-note">Use <code>RET16</code> to read RAM bytes.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-put">
+        <div class="op-card-head">
+          <h4><code class="op-name">PUT</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 17 &middot; 3 operands</span>
+        </div>
+        <p>Legacy RAM write. With three register-number operands, <code>PUT value high low</code> writes the byte in register <code>value</code> to RAM byte address <code>(register[high] &lt;&lt; 8) | register[low]</code>. Unlike <code>PUT16</code>, the address is supplied as two separate byte registers rather than a <code>u16</code> pair.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PUT value high low</code></dd></div>
+        </dl>
+        <p class="op-note">It still executes normally and has no deprecation alert, but new code should use <code>PUT16 value address</code>.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-ret">
+        <div class="op-card-head">
+          <h4><code class="op-name">RET</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 18 &middot; 3 operands</span>
+        </div>
+        <p>Legacy RAM read. With three register-number operands, <code>RET high low target</code> reads the RAM byte at address <code>(register[high] &lt;&lt; 8) | register[low]</code> into register <code>target</code>. The address is supplied as two separate byte registers, not a <code>u16</code> pair.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RET high low target</code></dd></div>
+        </dl>
+        <p class="op-note">It still executes normally and has no deprecation alert, but new code should use <code>RET16 address target</code>.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-exe">
+        <div class="op-card-head">
+          <h4><code class="op-name">EXE</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 28 &middot; 0 operands</span>
+        </div>
+        <p>Deprecated placeholder opcode. Executing it raises a browser alert saying <code>EXE is deprecated</code> and does not advance the cursor, so running or stepping repeatedly re-raises the alert (up to 10,000 times per batch when overclocked).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>EXE</code></dd></div>
+        </dl>
+        <p class="op-note">Stop or reset instead of continuing over it; it has no supported use in the current VM.</p>
+      </article>
+
+      <article class="op-card is-legacy" id="op-tex">
+        <div class="op-card-head">
+          <h4><code class="op-name">TEX</code><span class="op-legacy-badge">Legacy</span></h4>
+          <span class="op-meta">Opcode 30 &middot; 6 operands</span>
+        </div>
+        <p>Legacy texture draw. Operands are six register numbers: <code>TEX x y width height locHigh locLow</code>. The texture bit address is <code>(register[locHigh] &lt;&lt; 8) | register[locLow]</code>; 1 bits draw in the current color and 0 bits are transparent. It still executes (no deprecation alert) through an uncached scratch-canvas path and has no zero-size guard.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TEX x y width height locHigh locLow</code></dd></div>
+        </dl>
+        <p class="op-note">Use <code>TEX16</code> for all new texture drawing.</p>
+      </article>
+    </section>
+
+      <footer class="doc-footer">
+        <span>Bssembler documentation &middot; Bscript and the 256&times;256 virtual machine</span>
+        <span><a href="#top">&uarr; Back to top</a> &middot; <a href="./index.html">Open editor</a></span>
+      </footer>
+    </main>
   </div>
 </body>
 </html>
