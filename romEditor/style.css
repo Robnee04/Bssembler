@@ -1,0 +1,44 @@
+* {
+  box-sizing: border-box;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: sofia-pro,sans-serif;
+}
+canvas {
+  display: block;
+}
+
+main {
+  padding: 10px 10px;
+}
+
+.binary {
+  font-family: monospace;
+  font-size: 14px;
+}
+
+h2 {
+  margin: 4px 0px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background-color: rgb(250, 50, 60);
+  color: white;
+  align-items: center;
+  display: flex;
+}
+
+h2 span {
+  margin-right: 8px;
+  border-right: solid 1px white;
+  padding-right: 8px;
+}
+
+h2 button {
+  margin: auto 0px;
+}
+
+body > button {
+  margin: 4px 0;
+}

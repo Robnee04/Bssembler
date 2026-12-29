@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BScript Documentation</title>
+  <link rel="stylesheet" type="text/css" href="documentation.css">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+</head>
+<body>
+  <div class="main">
+    <h1>Documentation</h1>
+    <h2>Introduction</h2>
+    <p>
+      Bscript is a programming language that compiles to binary. It is designed to be easy to learn and use, and to be a good first language for beginners. It is also designed to be a good language for teaching computer science concepts, such as how computers work, how programming languages work, and how to write compilers.
+    </p>
+    <h3>Why Bscript?</h3>
+    <p>
+      Bscript it supports variables, no more writing registry adresses manually like in Bssembly. There are also quality of life improvements to locations and jumping. 
+    </p>
+    <h3>Specs</h3>
+    <p>
+      Regestries: 256<br/>
+      RAM: 4096 Bytes<br/>
+      ROM: Infinite<br/>
+      Screen: 256x256 = 65536 Pixels<br/>
+      Colors: 24 bits<br/>
+    </p>
+    <h3>Datatypes</h3>
+    <ul>
+      <li>pointer = &lt;&gt;</li>
+      <li>byte = []</li>
+      <li>data = ()</li>
+      <li>location (16 bit) = {}</li>
+    </ul>
+    <h3>Variables</h3>
+    <pre>
+<span class="term">var</span> foo = <span class="num">34</span>
+<span class="term">var</span> bar = <span class="num">35</span>
+<span class="term">var</span> foobar = <span class="num">0</span>
+foobar = foo + bar
+<span class="fun">out</span>(foobar)<span class="cmnt">; -> <span class="num">69</span></span></pre>
+    <h3>Functions</h3>
+    <pre>
+<span class="term">var</span> foo = <span class="num">0</span>
+<span class="fun">inc</span>(foo)
+<span class="fun">out</span>(foo)<span class="cmnt">; -> <span class="num">1</span></span></pre>
+    <h3>Jumping and locations</h3>
+    <pre>
+<span class="term">var</span> index = <span class="num">0</span>
+<span class="term">loc:</span>start
+<span class="fun">inc</span>(index)
+<span class="fun">lth</span>(index, <span class="num">10</span>, <span class="term">to:</span>start)
+<span class="fun">out</span>(index)<span class="cmnt">; -> <span class="num">10</span></span></pre>
+    <h3>RAM manipulation</h3>
+    <pre>
+<span class="term">var</span> foo = <span class="num">0</span>
+<span class="fun">put16</span>(foo, <span class="num">100u16</span>)
+<span class="fun">inc</span>(foo)
+<span class="fun">ret16</span>(<span class="num">100u16</span>, foo)
+<span class="fun">out</span>(foo)<span class="cmnt">; -> <span class="num">0</span></span></pre>
+    <h3>16bit locations</h3>
+    <p>Two 8bit registers represented by a single variable.</p>
+    <pre>
+<span class="term">var</span> foo:u16 = <span class="num">256u16</span>
+<span class="term">var</span> bar:u16 = <span class="num">1024</span>
+<span class="term">var</span> baz = <span class="num">0</span>
+<span class="fun">put16</span>(<span class="num">69</span>, foo)
+<span class="fun">ret16</span>(<span class="num">256u16</span>, baz)
+<span class="fun">out</span>(baz)<span class="cmnt">; -> <span class="num">69</span></span>
+<span class="fun">out16</span>(bar)<span class="cmnt">; -> <span class="num">1024</span></span></pre>
+    <h3>Playing sound</h3>
+    <p>Use 5 different waves to make noises.</p>
+    <pre>
+<span class="fun">snd</span>(<span class="num">0</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;square</span>
+<span class="fun">snd</span>(<span class="num">1</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;sawtooth</span>
+<span class="fun">snd</span>(<span class="num">2</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;triangle</span>
+<span class="fun">snd</span>(<span class="num">3</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;noise</span>
+<span class="fun">snd</span>(<span class="num">4</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;sine</span></pre>
+    <h3>Instructions</h3>
+    <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. There are 59 instructions, each with a unique number. The instructions are listed below.</p>
+    <ul>
+      <li>EXT - exit</li>
+      <li>SET - set &lt;target&gt; [byte]</li>
+      <li>CLR - clear &lt;target&gt;</li>
+      <li>CPY - copy &lt;source&gt; &lt;target&gt;</li>
+      <li>ADD - add &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>SUB - subtract &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>MLT - multiply &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>INC - increment &lt;source/target&gt;</li>
+      <li>DEC - decrement &lt;source/target&gt;</li>
+      <li>JMP - jump TO:"location name"</li>
+      <li>BMP - bitmap [width] [height] (image)</li>
+      <li>TEX16 - texture &lt;posx&gt; &lt;posy&gt; &lt;width&gt; &lt;height&gt; {&lt;location&gt;}</li>
+      <li>CLB - clear bitmap</li>
+      <li>OUT - output &lt;source&gt;</li>
+      <li>INP - input &lt;target&gt;</li>
+      <li>DLY - delay &lt;time (10x ms)&gt;</li>
+      <li>IPT16 - import ROM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}</li>
+      <li>XPT16 - export RAM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}</li>
+      <li>PUT16 - put &lt;source&gt; {&lt;location&gt;}</li>
+      <li>RET16 - retrieve {&lt;location&gt;} &lt;target&gt;</li>
+      <li>LOC - jump point LOC:"location name"</li>
+      <li>EQL - equals &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
+      <li>LTH - less than &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
+      <li>GTH - greater than &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
+      <li>RGB - color &lt;red&gt; &lt;green&gt; &lt;blue&gt;</li>
+      <li>COL - color &lt;source&gt;</li>
+      <li>LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;</li>
+      <li>PNT - point &lt;posx&gt; &lt;posy&gt;</li>
+      <li>BTN - is key down &lt;keycode&gt; &lt;target&gt;</li>
+      <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
+      <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>
+      <li>RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt;</li>
+      <li>BSL - shift left &lt;source&gt; &lt;target&gt;</li>
+      <li>BSR - shift right &lt;source&gt; &lt;target&gt;</li>
+      <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt;</li>
+      <li>TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt;</li>
+      <li>DLT - delta time &lt;target&gt;</li>
+      <li>SYN - sync with screen refresh</li>
+      <li>PSH - save cursor position &lt;offset&gt;</li>
+      <li>POP - load cursor position</li>
+      <li>NEQ - not equal &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
+      <li>SIN - sinus &lt;angle&gt; &lt;y&gt;</li>
+      <li>COS - cosinus &lt;angle&gt; &lt;x&gt;</li>
+      <li>MPOS - mouse position &lt;x&gt; &lt;y&gt;</li>
+      <li>MBTN - mouse position &lt;button&gt; &lt;pressed&gt;</li>
+      <li>SND - play a sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
+      <li>SET16 - 3</li>
+      <li>CLR16 - 1</li>
+      <li>CPY16 - 2</li>
+      <li>INC16 - 1</li>
+      <li>DEC16 - 1</li>
+      <li>ADD16 - 3</li>
+      <li>SUB16 - 3</li>
+      <li>MLT16 - 3</li>
+      <li>BSL16 - 2</li>
+      <li>BSR16 - 2</li>
+      <li>EQL16 - 3</li>
+      <li>NEQ16 - 3</li>
+      <li>LTH16 - 3</li>
+      <li>GTH16 - 3</li>
+      <li>INP16 - 1</li>
+      <li>OUT16 - 1</li>
+      <li>PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;</li>
+    </ul>
+  </div>
+</body>
+</html>

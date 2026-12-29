@@ -1,0 +1,74 @@
+* {
+  box-sizing: border-box;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  color: white;
+  background-color: #293039;
+  font-family: 'Courier New', Courier, monospace;
+}
+.main {
+  padding: 0px 16px;
+}
+h1, h2, h3 {
+  margin: 10px 0;
+  padding: 0;
+}
+pre {
+  background-color: hsl(214, 16%, 24%);
+  border-radius: 10px;
+  padding: 10px;
+}
+ul {
+  width: auto;
+  background-color: hsl(214, 16%, 24%);
+  border-radius: 10px;
+  margin: 1rem 0;
+  padding: 10px;
+  list-style-type: none;
+}
+li {
+  list-style: none;
+}
+p {
+  margin: 10px 0;
+}
+
+/*  editor. */
+
+.term {
+  color: #d7f;
+}
+
+.str {
+  color: #4e8;
+}
+
+.num {
+  color: #f90;
+}
+
+.math {
+  color: #4bc;
+}
+
+.fun {
+  color: #8af;
+}
+
+.obj {
+  color: #f66;
+}
+
+.cls {
+  color: #fd6;
+}
+
+.cnst {
+  color: #f90;
+}
+
+.cmnt {
+  color: #999;
+}

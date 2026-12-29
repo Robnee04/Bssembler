@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/p5.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/addons/p5.sound.min.js"></script> -->
+    <script src="sketch.js" defer></script>
+    <script src="emulator.js" defer></script>
+    <script src="bresenham.js" defer></script>
+    <!-- <script src="tokenizer.js" defer></script>
+    <script src="parser.js" defer></script>
+    <script src="codegen.js" defer></script> -->
+    <script src="index.js" type="module" defer></script>
+    <link rel="stylesheet" type="text/css" href="style.css">
+    <meta charset="utf-8" />
+    <title>Bssembler</title>
+    <link rel="icon" type="image/x-icon" href="favicon.ico">
+  </head>
+  <body>
+    <div id="main">
+      <div id="left">
+        <h1>Bscript <span class="closer">></span></h1>
+        <div class="scroll">
+          <div class="code-container" id="bscript-container">
+            <div class="line-numbers" id="bscript-lines"></div>
+            <div class="syntax-container">
+              <textarea class="code" id="bscript-code" placeholder="Bscript Code" spellcheck="false"></textarea>
+              <code id="bscript-syntax" class="syntax"></code>
+            </div>
+          </div>
+          <div class="buttons">
+            <!-- <button id="bscript-compile">Compile</button> -->
+            <button id="bscript-compile-v2">Compile</button>
+            <button id="bscript-download">Download</button>
+            <button id="bscript-open">Open</button>
+            <button id="bscript-save" class="hidden">Save</button>
+            <button id="bscript-save-as">Save As</button>
+          </div>
+        </div>
+        <h1>Bssembly <span class="closer">></span></h1>
+        <div class="scroll">
+          <div class="code-container" id="bssembly-container">
+            <div class="line-numbers" id="bssembly-lines"></div>
+            <textarea class="code" id="bssembly-code" placeholder="Bssembly Code" spellcheck="false"></textarea>
+          </div>
+          <div class="buttons">
+            <button id="bssembly-compile">Compile</button>
+            <button id="bssembly-download">Download</button>
+            <button id="bssembly-open">Open</button>
+            <button id="bssembly-save" class="hidden">Save</button>
+            <button id="bssembly-save-as">Save As</button>
+          </div>
+        </div>
+        <h1>Binary <span class="closer">></span></h1>
+        <div class="scroll">
+          <div class="code-container" id="binary-container">
+            <div class="line-numbers" id="binary-lines"></div>
+            <textarea class="code" id="binary-code" placeholder="Binary Output" spellcheck="false"></textarea>
+            <textarea class="code" id="readable-code" placeholder="Readable Output" spellcheck="false" disabled></textarea>
+          </div>
+          <div class="buttons">
+            <button id="binary-download">Download</button>
+            <button id="binary-open">Open</button>
+            <button id="binary-save" class="hidden">Save</button>
+            <button id="binary-save-as">Save As</button>
+          </div>
+        </div>
+      </div>
+      <div id="right">
+        <div id="documentation">
+          <a href="./documentation.html" target="_blank">Documentation<span class="pxl">!</span></a>
+          <pre>
+Datatypes:
+pointer = &lt;&gt;
+byte = []
+data = ()
+location (16 bit) = {}
+
+Instructions:
+Arithmetic:
+SET - set &lt;target&gt; [byte]
+CLR - clear &lt;target&gt;
+CPY - copy &lt;source&gt; &lt;target&gt;
+ADD - add &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+SUB - subtract &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+MLT - multiply &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+INC - increment &lt;source/target&gt;
+DEC - decrement &lt;source/target&gt;
+BSL - shift left &lt;source&gt; &lt;target&gt;
+BSR - shift right &lt;source&gt; &lt;target&gt;
+
+Misc:
+EXT - exit
+RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt;
+SIN - sin of &lt;source&gt; &lt;target&gt; (0-255)
+COS - cos of &lt;source&gt; &lt;target&gt; (0-255)
+
+Control Flow:
+JMP - jump TO:"location name"
+LOC - jump point LOC:"location name"
+EQL - equals &lt;source1&gt; &lt;source2&gt; TO:"location name"
+NEQ - not equals &lt;source1&gt; &lt;source2&gt; TO:"location name"
+LTH - less than &lt;source1&gt; &lt;source2&gt; TO:"location name"
+GTH - greater than &lt;source1&gt; &lt;source2&gt; TO:"location name"
+PSH - save cursor position
+POP - load cursor position
+
+Drawing:
+BMP - bitmap [width] [height] (image)
+TEX16 - texture &lt;posx&gt; &lt;posy&gt; &lt;width&gt; &lt;height&gt; {&lt;location&gt;}
+CLB - clear bitmap
+RGB - color &lt;red&gt; &lt;green&gt; &lt;blue&gt;
+COL - color &lt;source&gt;
+LFT - line &lt;fromx&gt; &lt;fromy&gt; &lt;tox&gt; &lt;toy&gt;
+PNT - point &lt;posx&gt; &lt;posy&gt;
+TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt;
+TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt;
+SYN - sync with screen refresh
+
+IO:
+INP - input &lt;target&gt;
+OUT - output &lt;source&gt;
+DLY - delay &lt;time (10x ms)&gt;
+IPT16 - import ROM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}
+XPT16 - export RAM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}
+PUT16 - put &lt;source&gt; {&lt;location&gt;}
+RET16 - retrieve {&lt;location&gt;} &lt;target&gt;
+BTN - is key down &lt;keycode&gt; &lt;target&gt;
+GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;
+GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;
+DLT - delta time &lt;target&gt;
+MPOS - mouse position &lt;x-target&gt; &lt;y-target&gt;
+MBTN - is mouse btn down &lt;mouse-btn&gt; &lt;target&gt;
+PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;</pre>
+          <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
+          <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->
+          <a href="./bitmapDrawer/" target="_blank">bitmap drawer</a><br/>
+          <a href="./romEditor/" target="_blank">ROM editor</a>
+          
+        </div>
+        <!-- <button id="binary-emulate">Emulate</button> -->
+        <button id="binary-emulate-v2">Emulate</button>
+        <div id="compiler-errors"></div>
+      </div>
+    </div>
+    <div id="popup" class="hidden">
+      <button id="popup-close">Close</button>
+      <div id="columns">
+        <div>
+          <canvas id="registries" width="240" height="9"></canvas>
+          <canvas id="memory" width="240" height="90"></canvas>
+          <button id="emulate-execute">Execute</button>
+          <button id="emulate-stop">Stop</button>
+          <button id="emulate-reset">Reset</button>
+          <button id="emulate-overclock">Overclock</button>
+          <button id="emulate-step">Step</button>
+          <button id="copy-rom">Copy ROM</button>
+          <textarea id="copy-rom-text" style="display:none"></textarea><br/>
+          Cursor: <span id="cursor-pos">0</span>
+          Command: <span id="command">0</span><br/>
+          RAM Height: <input id="memory-height" type="number" value="128"/>
+          <h1>ROM <span class="closer">></span></h1>
+          <div class="scroll" style="height:400px;">
+            <div class="code-container" id="hdd-container">
+              <div class="line-numbers" id="hdd-lines"></div>
+              <textarea class="code" id="hdd-code" placeholder="ROM" spellcheck="false"></textarea>
+            </div>
+            <div class="buttons">
+              <button id="hdd-download">Download</button>
+              <button id="hdd-open">Open</button>
+              <button id="hdd-save" class="hidden">Save</button>
+              <button id="hdd-save-as">Save As</button>
+            </div>
+          </div>
+        </div>
+        <div id="screen-container">
+          <canvas id="screen" width="256" height="256" style="background-color: #000; image-rendering: pixelated; image-rendering: crisp-edges;"></canvas>
+          <div>
+            <input id="screen-color" type="color" value="#ffffff">
+            Scale <input type="range" id="scale" value="2" min="1" max="8" step="1"><br/>
+            target fps <input id="target-fps" type="number" value="0" min="0" max="360">
+            fps: <span id="screen-fps"></span><br/>
+            Static Jump <input type="checkbox" onclick="jumpMode = +!jumpMode">
+            Volume <input type="range" id="volume" value="0.2" min="0" max="1" step="0.01">
+          </div>
+          <div id="log">
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

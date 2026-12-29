@@ -1,0 +1,861 @@
+let rCv = document.getElementById("registries");
+let mCv = document.getElementById("memory");
+let sCv = document.getElementById("screen");
+let tCv = new OffscreenCanvas(256, 256);
+let rCtx = rCv.getContext("2d");
+let mCtx = mCv.getContext("2d");
+let sCtx = sCv.getContext("2d");
+let tCtx = tCv.getContext("2d");
+let aCtx = null;
+
+let rData = [];
+let mData = [];
+let bin = "";
+let hdd = "";
+
+let width = 256;
+let height = 128;
+let ramHeight = 8;
+let bits = 8;
+
+let emulatorTime = performance.now();
+let posStack = [];
+let mouseX = 0;
+let mouseY = 0;
+let keys = [];
+let btns = [];
+
+let scale = +(localStorage.getItem("scale") ?? 2);
+document.getElementById("scale").value = scale;
+let cursor = 0;
+let exeTimeout = 0;
+let overclocked = false;
+let toSync = false;
+let screenColor = localStorage.getItem("screenColor") ?? "#ffffff";
+document.getElementById("screen-color").value = screenColor;
+let logElt = document.getElementById("log");
+let fpsElt = document.getElementById("screen-fps");
+let targetElt = document.getElementById("target-fps");
+targetElt.value = localStorage.getItem("targetFps") || 0;
+let cursorElt = document.getElementById("cursor-pos");
+let commandElt = document.getElementById("command");
+let lastTime = performance.now();
+let prevLog = "";
+let stacks = 0;
+let colors = [
+  "#000000",
+  "#626262",
+  "#898989",
+  "#ADADAD",
+  "#FFFFFF",
+  "#9F4E44",
+  "#CB7E75",
+  "#6D5412",
+  "#A1683C",
+  "#C9D487",
+  "#9AE29B",
+  "#5CAB5E",
+  "#6ABFC6",
+  "#887ECB",
+  "#50459B",
+  "#A057A3",
+];
+
+function initData() {
+  for(let y = 0; y < ramHeight; y++) {
+    for(let x = 0; x < width; x++) {
+      rData[y*width+x] = 0;
+    }
+  }
+  for(let y = 0; y < height; y++) {
+    for(let x = 0; x < width; x++) {
+      mData[y*width+x] = 0;
+    }
+  }
+}
+initData();
+
+document.getElementById("memory-height").addEventListener("change", function() {
+  height = +this.value;
+  for(let y = 0; y < height; y++) {
+    for(let x = 0; x < width; x++) {
+      mData[y*width+x] = 0;
+    }
+  }
+  resize();
+});
+
+function render() {
+  let time = performance.now();
+  fpsElt.innerText = Math.floor(1000/(time-lastTime));
+  lastTime = time;
+  if(targetElt.value == 0) {
+    requestAnimationFrame(render);
+  } else {
+    setTimeout(render, 1000/targetElt.value);
+    localStorage.setItem("targetFps", targetElt.value)
+  }
+  let imgData = rCtx.createImageData(width, ramHeight);
+  let idx = 0;
+  for (let i = 0; i < imgData.data.length; i += 4) {
+    imgData.data[i + 0] = rData[idx]*255;
+    imgData.data[i + 1] = rData[idx]*255;
+    imgData.data[i + 2] = rData[idx]*255;
+    imgData.data[i + 3] = 255;
+    idx++;
+  }
+  rCtx.putImageData(imgData, 0, 0);
+  rCtx.drawImage(rCtx.canvas, 0, 0, width, ramHeight, 0, 0, width*scale, ramHeight*scale);
+  imgData = mCtx.createImageData(width, height);
+  idx = 0;
+  for (let i = 0; i < imgData.data.length; i += 4) {
+    imgData.data[i + 0] = mData[idx]*255;
+    if(idx%8 != 0) {
+      imgData.data[i + 1] = mData[idx]*255;
+      imgData.data[i + 2] = mData[idx]*255;
+    }
+    imgData.data[i + 3] = 255;
+    idx++;
+  }
+  mCtx.putImageData(imgData, 0, 0);
+  mCtx.drawImage(mCtx.canvas, 0, 0, width, height, 0, 0, width*scale, height*scale);
+  mCtx.fillStyle = "#f90";
+  mCtx.fillRect((cursor*8)%width*scale, Math.floor(cursor*8/width)*scale, scale, scale);
+  if(toSync) {
+    toSync = false;
+    nextExecute(1);
+  }
+}
+requestAnimationFrame(render);
+
+function emulate(str) {
+  bin = str.replace(/\n/g, "");
+  initData();
+  for(let i=0; i<bin.length; i++) {
+    mData[i] = +(bin[i] ?? 0);
+  }
+  hdd = hddElt.value.replace(/\n+/g, "").split("");
+  cursor = 0;
+  document.getElementById("log").innerText  = "";
+  prevLog = "";
+  // nextExecute(1); don't auto execute
+}
+
+let jumpMode = 0;
+
+function execute() {
+  let time = performance.now();
+  let delta = time-emulatorTime;
+  emulatorTime = time;
+  let loops = 0;
+  while(loops < 10000) {
+  if(cursor >= width*height/8) return;
+  let command = bin2dec(readByte(cursor));
+  if(loops == 0) {
+    cursorElt.innerText = cursor;
+    commandElt.innerText = CMDs[command] ?? "EXT";
+  }
+  switch(command) {
+    case 0://EXT
+      return;
+    case 1://SET
+      writePointer(cursor+1, readByte(cursor+2), false);
+      cursor+=3;
+      break;
+    case 2://CLR
+      writePointer(cursor+1, '00000000', false);
+      cursor+=2;
+      break;
+    case 3://CPY
+      writePointer(cursor+2, readPointer(cursor+1));
+      cursor+=3;
+      break;
+    case 4://ADD
+      writePointer(cursor+3, dec2bin((bin2dec(readPointer(cursor+1))+bin2dec(readPointer(cursor+2)))%256));
+      cursor+=4;
+      break;
+    case 5://MLT
+      writePointer(cursor+3, dec2bin((bin2dec(readPointer(cursor+1))*bin2dec(readPointer(cursor+2)))%256));
+      cursor+=4;
+      break;
+    case 6://INC
+      writePointer(cursor+1, dec2bin((bin2dec(readPointer(cursor+1))+1)%256));
+      cursor+=2;
+      break;
+    case 7://JMP
+      if(jumpMode == 0) cursor += 1+bin2dec(readByte(cursor+1)+readByte(cursor+2))-32768;
+      else cursor = bin2dec(readByte(cursor+1)+readByte(cursor+2));
+      break;
+    case 8://BMP
+      //TODO: put image onscreen
+      (()=>{
+        let texW = bin2dec(readPointer(cursor+1));
+        let texH = bin2dec(readPointer(cursor+2));
+        console.log(texW, texH);
+        let imgData = tCtx.createImageData(texW, texH);
+        let idx = (cursor+3)*8;
+        let col = hexToRgb(screenColor);
+        for (let i = 0; i < imgData.data.length; i += 4) {
+          imgData.data[i + 0] = mData[idx]*col.r;
+          imgData.data[i + 1] = mData[idx]*col.g;
+          imgData.data[i + 2] = mData[idx]*col.b;
+          imgData.data[i + 3] = 255;
+          idx++;
+        }
+        tCtx.clearRect(0, 0, 256, 256);
+        tCtx.putImageData(imgData, 0, 0);
+        sCtx.drawImage(tCtx.canvas, 0, 0, texW, texH, 0, 0, texW*scale, texH*scale);
+        cursor += 3+Math.ceil(texW*texH/8);
+      })();
+      break;
+    case 9://CLB
+      //TODO: clear screen
+      sCtx.clearRect(0, 0, 256*scale, 256*scale);
+      cursor+=1;
+      break;
+    case 10://OUT
+      // console.log(bin2dec(readPointer(cursor+1)));
+      debugLog(bin2dec(readPointer(cursor+1)));
+      cursor+=2;
+      break;
+    case 11://INP
+      writePointer(cursor+1, dec2bin(prompt("input a number from 0 to 255")));
+      cursor+=2;
+      break;
+    case 12://DLY
+      nextExecute(bin2dec(readPointer(cursor+1))*10);
+      cursor+=2;
+      return;
+      break;
+    case 13://IPT
+      //TODO: import memory bank
+      (()=>{
+        let source = bin2dec(readPointer16(cursor+1)+readPointer(cursor+2))*8;
+        let target = bin2dec(readPointer16(cursor+2)+readPointer(cursor+4))*8;
+        let length = bin2dec(readPointer16(cursor+3)+readPointer(cursor+6))*8;
+        for (let i = 0; i < length; i++) {
+          mData[target+i] = hdd[source+i]-0;
+        }
+      })();
+      cursor+=7;
+      break;
+    case 14://STR
+      //TODO: replace with new code
+      alert("STR is deprecated");
+      cursor+=4;
+      break;
+    case 15://GET
+      //TODO: replace with new code
+      alert("GET is deprecated");
+      cursor+=4;
+      break;
+    case 16://SUB
+      let subtract = bin2dec(readPointer(cursor+1))-bin2dec(readPointer(cursor+2));
+      if(subtract < 0) subtract = 0;
+      writePointer(cursor+3, dec2bin(subtract));
+      cursor+=4;
+      break;
+    case 17://PUT
+      writeByte(bin2dec(readPointer(cursor+2)+readPointer(cursor+3)), readPointer(cursor+1));
+      cursor+=4;
+      break;
+    case 18://RET
+      writePointer(cursor+3, readByte(bin2dec(readPointer(cursor+1)+readPointer(cursor+2))));
+      cursor+=4;
+      break;
+    case 19://EQL
+      // console.log(readPointer(cursor+1),readPointer(cursor+2))
+      if(readPointer(cursor+1) == readPointer(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
+        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      } else cursor+=5;
+      break;
+    case 20://LFT
+      sCtx.strokeStyle = screenColor;
+      plotLine(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)), bin2dec(readPointer(cursor+3)),bin2dec(readPointer(cursor+4)));
+      // sCtx.beginPath();
+      // sCtx.moveTo(bin2dec(readPointer(cursor+1))*scale+0.5,bin2dec(readPointer(cursor+2))*scale+0.5);
+      // sCtx.lineTo(bin2dec(readPointer(cursor+3))*scale+0.5,bin2dec(readPointer(cursor+4))*scale+0.5);
+      // sCtx.stroke();
+      cursor+=5;
+      break;
+    case 21://LTH
+      if(readPointer(cursor+1) < readPointer(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
+        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      } else cursor+=5;
+      break;
+    case 22://GTH
+      if(readPointer(cursor+1) > readPointer(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
+        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      } else cursor+=5;
+      break;
+    case 23://DEC
+      writePointer(cursor+1, dec2bin((bin2dec(readPointer(cursor+1))-1+256)%256));
+      cursor+=2;
+      break;
+    case 24://BTN
+      let btn = keys[bin2dec(readPointer(cursor+1))];
+      if(typeof btn !== 'number') btn = 0;
+      writePointer(cursor+2, dec2bin(btn));
+      cursor+=3;
+      break;
+    case 25://RND
+      writePointer(cursor+3, dec2bin(randRange(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)))));
+      cursor+=4;
+      break;
+    case 26://BSL
+      writePointer(cursor+2, readPointer(cursor+1).slice(1, 8)+'0');
+      cursor+=3;
+      break;
+    case 27://BSR
+      writePointer(cursor+2, '0'+readPointer(cursor+1).slice(0, 7));
+      cursor+=3;
+      break;
+    case 28://EXE
+      //Deprecated
+      alert("EXE is deprecated");
+      break;
+    case 29://PNT
+      //TODO: draw point
+      sCtx.fillStyle = screenColor;
+      sCtx.fillRect(bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale, scale, scale);
+      // console.log(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)));
+      cursor+=3;
+      break;
+    case 30://TEX
+      (()=>{
+        let texX = bin2dec(readPointer(cursor+1));
+        let texY = bin2dec(readPointer(cursor+2));
+        let texW = bin2dec(readPointer(cursor+3));
+        let texH = bin2dec(readPointer(cursor+4));
+        let loc = bin2dec(readPointer(cursor+5)+readPointer(cursor+6));
+        let imgData = tCtx.createImageData(texW, texH);
+        let idx = loc*8;
+        let col = hexToRgb(screenColor);
+        for (let i = 0; i < imgData.data.length; i += 4) {
+          if(mData[idx]) {
+            imgData.data[i + 0] = mData[idx]*col.r;
+            imgData.data[i + 1] = mData[idx]*col.g;
+            imgData.data[i + 2] = mData[idx]*col.b;
+            imgData.data[i + 3] = 255;
+          }
+          idx++;
+        }
+        tCtx.clearRect(0, 0, 256, 256);
+        tCtx.putImageData(imgData, 0, 0);
+        sCtx.drawImage(tCtx.canvas, 0, 0, texW, texH, texX*scale, texY*scale, texW*scale, texH*scale);
+      })();
+      cursor+=7;
+      break;
+    case 31://TXT
+      sCtx.fillStyle = screenColor;
+      sCtx.font = (16*scale)+"px slkscr";
+      sCtx.fillText(String.fromCharCode(bin2dec(readPointer(cursor+3))), bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale+11*scale);
+      cursor+=4;
+      break;
+    case 32://DLT
+      writePointer(cursor+1, dec2bin(delta));
+      cursor+=2;
+      break;
+    case 33://SYN
+      //TODO: add TEX
+      toSync = true;
+      cursor+=1;
+      // loops = 10000;
+      return;
+      break;
+    case 34://COL
+      screenColor = colors[bin2dec(readPointer(cursor+1))];
+      cursor+=2;
+      break;
+    case 35://RGB
+      const r = bin2dec(readPointer(cursor+1));
+      const g = bin2dec(readPointer(cursor+2));
+      const b = bin2dec(readPointer(cursor+3));
+      screenColor = `rgb(${r}, ${g}, ${b})`;
+      cursor+=4;
+      break;
+    case 36://PSH
+      posStack.push(cursor+2+bin2dec(readPointer(cursor+1)));
+      cursor+=2;
+      break;
+    case 37://POP
+      cursor = posStack.pop();
+      break;
+    case 38://NEQ
+      if(readPointer(cursor+1) != readPointer(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
+        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      } else cursor+=5;
+      break;
+    case 39://SIN
+      writePointer(cursor+2, dec2bin(Math.sin(bin2dec(readPointer(cursor+1))/128*Math.PI)*128+127.9));
+      cursor+=3;
+      break;
+    case 40://COS
+      writePointer(cursor+2, dec2bin(Math.cos(bin2dec(readPointer(cursor+1))/128*Math.PI)*128+127.9));
+      cursor+=3;
+      break;
+    case 41://MPOS
+      writePointer(cursor+1, dec2bin(mouseX));
+      writePointer(cursor+2, dec2bin(mouseY));
+      cursor+=3;
+      break;
+    case 42://MBTN
+      writePointer(cursor+2, dec2bin(btns[bin2dec()]));
+      cursor+=3;
+      break;
+    case 43://SND
+      (() => {
+        const wave = bin2dec(readPointer(cursor+1));
+        const note = bin2dec(readPointer(cursor+2));
+        const octave = bin2dec(readPointer(cursor+3));
+        const duration = bin2dec(readPointer(cursor+4));//+readByte(cursor+5)
+        if(aCtx == null) aCtx = new AudioContext();
+        const oscNode = aCtx.createOscillator();
+        const gainNode = aCtx.createGain();
+        const volume = +document.getElementById("volume").value;
+        if(wave != 3) {
+          oscNode.type = (["square","sawtooth","triangle","noise","sine"])[wave];
+          oscNode.frequency.value = 440 * Math.pow(2, (octave - 4) + (note - 9) / 12);
+          oscNode.connect(gainNode);
+          oscNode.start();
+          gainNode.connect(aCtx.destination);
+          gainNode.gain.value = volume;
+          const endTime = aCtx.currentTime + duration / 100;
+          gainNode.gain.setValueAtTime(volume, endTime-(5/1000));
+          gainNode.gain.linearRampToValueAtTime(0, endTime);
+          oscNode.stop(endTime+0.001);
+        } else {
+          const bufferSize = aCtx.sampleRate * (duration)/100;
+          const noiseBuffer = new AudioBuffer({
+            length: bufferSize,
+            sampleRate: aCtx.sampleRate
+          });
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          const noise = new AudioBufferSourceNode(aCtx, {
+            buffer: noiseBuffer
+          });
+          noise.loopEnd = duration/100;
+          noise.loop = false;
+          const bandpass = new BiquadFilterNode(aCtx, {
+            type: "bandpass",
+            frequency: 440 * Math.pow(2, (octave - 4) + (note - 9) / 12)
+          });
+          noise.connect(bandpass).connect(gainNode);
+          // noise.connect(gainNode);
+          noise.start();
+          gainNode.connect(aCtx.destination);
+          gainNode.gain.value = volume;
+        }
+        cursor+=5;
+      })();
+      break;
+    case CMDs.indexOf("SET16")://SET16
+      writePointer16(cursor+1, readByte(cursor+2)+readByte(cursor+3), false);
+      cursor+=4;
+      break;
+    case CMDs.indexOf("CLR16")://CLR16
+      writePointer16(cursor+1, '0000000000000000', false);
+      cursor+=2;
+      break;
+    case CMDs.indexOf("CPY16")://CPY16
+      writePointer16(cursor+2, readPointer16(cursor+1), false);
+      cursor+=3;
+      break;
+    case CMDs.indexOf("INC16")://INC16
+      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))+1)%65536));
+      cursor+=2;
+      break;
+    case CMDs.indexOf("DEC16")://DEC16
+      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))-1+65536)%65536));
+      cursor+=2;
+      break;
+    case CMDs.indexOf("ADD16")://ADD16
+      writePointer16(cursor+3, dec2bin((bin2dec(readPointer16(cursor+1))+bin2dec(readPointer16(cursor+2)))%65536));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("SUB16")://SUB16
+      writePointer16(cursor+3, dec2bin(Math.max(bin2dec(readPointer16(cursor+1))-bin2dec(readPointer16(cursor+2)), 0)));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("MLT16")://MLT16
+      writePointer16(cursor+3, dec2bin((bin2dec(readPointer16(cursor+1))*bin2dec(readPointer16(cursor+2)))%65536));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("BSL16")://BSL16
+      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))<<bin2dec(readPointer16(cursor+2)))%65536));
+      cursor+=3;
+      break;
+    case CMDs.indexOf("BSR16")://BSR16
+      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))>>bin2dec(readPointer16(cursor+2)))%65536));
+      cursor+=3;
+      break;
+    case CMDs.indexOf("EQL16")://EQL16
+      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))==bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("NEQ16")://NEQ16
+      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))!=bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("LTH16")://LTH16
+      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))<bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("GTH16")://GTH16
+      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))>bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+      cursor+=4;
+      break;
+    case CMDs.indexOf("INP16")://INP16
+      writePointer16(cursor+1, dec2bin(prompt("input a number from 0 to 65535")).padStart(16, '0'));
+      cursor+=2;
+      break;
+    case CMDs.indexOf("OUT16")://OUT16
+      debugLog(bin2dec(readPointer16(cursor+1)));
+      cursor+=2;
+      break;
+    case CMDs.indexOf("IPT16")://IPT16
+      (()=>{
+        let source = bin2dec(readPointer16(cursor+1))*8;
+        let target = bin2dec(readPointer16(cursor+2))*8;
+        let length = bin2dec(readPointer16(cursor+3))*8;
+        for (let i = 0; i < length; i++) {
+          mData[target+i] = (hdd[source+i]??0)-0;
+        }
+      })();
+      cursor+=4;
+      break;
+    case CMDs.indexOf("PUT16")://PUT16
+      writeByte(bin2dec(readPointer16(cursor+2)), readPointer(cursor+1));
+      cursor+=3;
+      break;
+    case CMDs.indexOf("RET16")://RET16
+      writePointer(cursor+2, readByte(bin2dec(readPointer16(cursor+1))));
+      cursor+=3;
+      break;
+    case CMDs.indexOf("TEX16")://TEX16
+      (()=>{
+        let texX = bin2dec(readPointer(cursor+1));
+        let texY = bin2dec(readPointer(cursor+2));
+        let texW = bin2dec(readPointer(cursor+3));
+        let texH = bin2dec(readPointer(cursor+4));
+        let loc = bin2dec(readPointer16(cursor+5));
+        let imgData = tCtx.createImageData(texW, texH);
+        let idx = loc*8;
+        let col = hexToRgb(screenColor);
+        for (let i = 0; i < imgData.data.length; i += 4) {
+          if(mData[idx]) {
+            imgData.data[i + 0] = mData[idx]*col.r;
+            imgData.data[i + 1] = mData[idx]*col.g;
+            imgData.data[i + 2] = mData[idx]*col.b;
+            imgData.data[i + 3] = 255;
+          }
+          idx++;
+        }
+        tCtx.clearRect(0, 0, 256, 256);
+        tCtx.putImageData(imgData, 0, 0);
+        sCtx.drawImage(tCtx.canvas, 0, 0, texW, texH, texX*scale, texY*scale, texW*scale, texH*scale);
+      })();
+      cursor+=6;
+      break;
+    case CMDs.indexOf("TXT16")://TXT16
+      (()=>{
+      	let length = bin2dec(readPointer16(cursor+4));
+		let pointer = 0;
+		let text = 0;
+		let loc = bin2dec(readPointer16(cursor+3));
+		while(pointer < length) {
+	        let char = bin2dec(readByte(loc+pointer));
+	        text += String.fromCharCode(char);
+		}
+		sCtx.fillStyle = screenColor;
+        sCtx.font = (16*scale)+"px slkscr";
+		sCtx.fillText(text, bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale)+11*scale;
+      })();
+      cursor+=5;
+      break;
+    case CMDs.indexOf("PXL")://PXL
+      let p = sCtx.getImageData(bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale, 1, 1).data;
+      writePointer(cursor+3, dec2bin(p[0]));
+      writePointer(cursor+4, dec2bin(p[1]));
+      writePointer(cursor+5, dec2bin(p[2]));
+      cursor+=6;
+      break;
+    case CMDs.indexOf("XPT16")://XPT16
+      (()=>{
+        let source = bin2dec(readPointer16(cursor+1))*8;
+        let target = bin2dec(readPointer16(cursor+2))*8;
+        let length = bin2dec(readPointer16(cursor+3))*8;
+        for (let i = 0; i < length; i++) {
+          hdd[target+i] = mData[source+i]-0;
+        }
+        hddElt.value = hdd.join("").replace(/(.{8})/g, "$1\n");
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("GPBTN")://GPBTN
+      (()=>{
+        let pad = bin2dec(readPointer(cursor+1));
+        let button = bin2dec(readPointer(cursor+2));
+        writePointer(cursor+3, dec2bin(gamepadButton(pad, button)));
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("GPJOY")://GPJOY
+    (()=>{
+      let pad = bin2dec(readPointer(cursor+1));
+      let axis = bin2dec(readPointer(cursor+2));
+      writePointer(cursor+3, dec2bin(gamepadAxis(pad, axis)));
+    })();
+    cursor+=4;
+    break;
+  }
+  if(!overclocked) break;
+  loops++;
+  }
+  if(loops == 50000) debugLog("WARNING: Ran out of iterations during overclock, rendering incomplete frame", true);
+  nextExecute(0);
+}
+
+function readByte(cpos, inMemory=true) {
+  let byte = "";
+  if(inMemory) {
+    for(let i=0; i<bits; i++) {
+      byte += mData[cpos*8+i] ?? 0;
+    }
+  } else {
+    for(let i=0; i<bits; i++) {
+      byte += rData[cpos*8+i] ?? 0;
+    }
+  }
+  return byte;
+}
+
+function writeByte(cpos, byte, inMemory=true) {
+  if(inMemory) {
+    for(let i=0; i<bits; i++) {
+      if(cpos*8+i >= mData.length) break;
+      mData[cpos*8+i] = +(byte[i] ?? 0);
+    }
+  } else {
+    for(let i=0; i<bits; i++) {
+      if(cpos*8+i >= rData.length) break;
+      rData[cpos*8+i] = +(byte[i] ?? 0);
+    }
+  }
+}
+
+function readPointer(cpos, inMemory=false) {
+  return readByte(bin2dec(readByte(cpos, true)), inMemory);
+}
+function readPointer16(cpos, inMemory=false) {
+  return readByte(bin2dec(readByte(cpos, true))-1, inMemory)+readByte(bin2dec(readByte(cpos, true)), inMemory);
+}
+
+function writePointer(cpos, byte, inMemory=false) {
+  writeByte(bin2dec(readByte(cpos, true)), byte, inMemory);
+}
+function writePointer16(cpos, byte, inMemory=false) {
+  // console.log(byte.slice(0, 8), byte.slice(8));
+  byte = byte.padStart(16, '0');
+  writeByte(bin2dec(readByte(cpos, true))-1, byte.slice(0, 8), inMemory);
+  writeByte(bin2dec(readByte(cpos, true)), byte.slice(8), inMemory);
+}
+
+function bin2dec(bin) {return parseInt(bin, 2);}
+
+function hexToRgb(hex) {
+  var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result ? {
+    r: parseInt(result[1], 16),
+    g: parseInt(result[2], 16),
+    b: parseInt(result[3], 16)
+  } : null;
+}
+
+function randRange(min, max) {
+  return Math.floor(min+Math.random()*(max-min+1));
+}
+
+function nextExecute(time) {
+  clearTimeout(exeTimeout);
+  exeTimeout = setTimeout(execute, time);
+  /*if(overclocked && time == 0) {
+    execute();
+  } else {
+    clearTimeout(exeTimeout);
+    exeTimeout = setTimeout(execute, time);
+  }*/
+}
+
+function setPixel(x, y) {
+  sCtx.fillStyle = screenColor;
+  sCtx.fillRect(x*scale, y*scale, scale, scale);
+}
+
+function gamepadAxis(gamepad, axis) {
+  try {
+    gamepads = navigator.getGamepads ? navigator.getGamepads() : navigator.webkitGetGamepads ? navigator.webkitGetGamepads() : [];
+  } catch (e) {
+    console.error("Error polling gamepads: " + e);
+  }
+  if (gamepads[gamepad]) {
+    return Math.round((gamepads[gamepad].axes[axis]+1)/2*255);
+  }
+}
+
+function gamepadButton(gamepad, button) {
+  try {
+    gamepads = navigator.getGamepads ? navigator.getGamepads() : navigator.webkitGetGamepads ? navigator.webkitGetGamepads() : [];
+  } catch (e) {
+    console.error("Error polling gamepads: " + e);
+  }
+  if (gamepads[gamepad]) {
+    return Math.round(gamepads[gamepad].buttons[button].value*255);
+  }
+}
+
+
+function debugLog(val, error=false) {
+  let log = document.createElement("p");
+  let logContent = document.createElement("span");
+  let logStack = document.createElement("span");
+  logStack.className = "hidden";
+  logContent.innerText = val;
+  if(error) log.style.color = "#f55";
+  log.appendChild(logContent);
+  log.appendChild(logStack);
+  if(prevLog == val && logElt.lastChild) {
+    stacks++;
+    logElt.lastChild.children[1].className = "stack";
+    logElt.lastChild.children[1].innerHTML = stacks;
+  } else {
+    stacks = 0;
+    logElt.appendChild(log);
+    logElt.scrollTop = logElt.scrollHeight;
+    prevLog = val;
+  }
+  
+}
+
+window.addEventListener('keydown', keyDown);
+function keyDown(e) {
+  // keys[keyCode[e.code]] = 1;
+  keys[e.which] = 1;
+}
+
+window.addEventListener('keyup', keyUp);
+function keyUp(e) {
+  // keys[keyCode[e.code]] = 0;
+  keys[e.which] = 0;
+}
+
+sCv.addEventListener('mousemove', mouseMove);
+function mouseMove(e) {
+  const ratio = window.devicePixelRatio;
+  mouseX = Math.floor(e.offsetX*ratio/2);
+  mouseY = Math.floor(e.offsetY*ratio/2);
+}
+sCv.addEventListener('mousedown', mouseDown);
+function mouseDown(e) {
+  btns[e.button] = true;
+}
+window.addEventListener('mouseup', mouseUp);
+function mouseUp(e) {
+  btns[e.button] = false;
+}
+
+function canvasSize (cv, w, h, scale=1) {
+  const ratio = window.devicePixelRatio;
+  cv.style.width = Math.round(w/ratio*scale)+'px';
+  cv.style.height = Math.round(h/ratio*scale)+'px';
+  cv.width = w*scale;
+  cv.height = h*scale;
+}
+
+window.addEventListener('resize', resize);
+function resize() {
+  canvasSize(rCv, width, ramHeight, scale); 
+  canvasSize(mCv, width, height, scale);
+  canvasSize(sCv, 256, 256, scale);
+  rCtx.imageSmoothingEnabled = false;
+  mCtx.imageSmoothingEnabled = false;
+  sCtx.imageSmoothingEnabled = false;
+  tCtx.imageSmoothingEnabled = false;
+}
+resize();
+
+// document.getElementById("binary-emulate").addEventListener("click", () => {
+//   document.getElementById("log").innerText  = "";
+//   document.getElementById("popup").classList.toggle("hidden");
+//   localStorage.setItem("bscript", bscriptElt.value);
+//   bscript(bscriptElt.value);
+//   bssembly(bssemblyElt.value);
+//   readable(bssemblyElt.value);
+//   emulate(binary.value);
+// });
+document.getElementById("popup-close").addEventListener("click", () => {
+  document.getElementById("popup").classList.toggle("hidden");
+  document.getElementById("main").style.display = "";
+  clearTimeout(exeTimeout);
+  toSync = false;
+});
+
+document.getElementById("emulate-reset").addEventListener("click", () => {
+  emulate(binary.value);
+});
+
+document.getElementById("emulate-execute").addEventListener("click", () => {
+  emulate(binary.value);
+  nextExecute(1);
+});
+
+document.getElementById("emulate-stop").addEventListener("click", () => {
+  clearTimeout(exeTimeout);
+  toSync = false;
+});
+
+document.getElementById("emulate-step").addEventListener("click", () => {
+  execute();
+  clearTimeout(exeTimeout);
+  toSync = false;
+});
+
+document.getElementById("emulate-overclock").addEventListener("click", () => {
+  overclocked = !overclocked;
+});
+
+document.getElementById("copy-rom").addEventListener("click", () => {
+  var copyText = document.getElementById("copy-rom-text");
+  copyText.value = hdd.replace(/(.{8})/g, "$1\n");
+
+  // Select the text field
+  copyText.select();
+  copyText.setSelectionRange(0, 99999); // For mobile devices
+
+   // Copy the text inside the text field
+  navigator.clipboard.writeText(copyText.value);
+});
+
+document.getElementById("screen-color").addEventListener("change", (e) => {
+  screenColor = e.target.value;
+  localStorage.setItem("screenColor", screenColor);
+});
+document.getElementById("scale").addEventListener("change", (e) => {
+  scale = +e.target.value;
+  localStorage.setItem("scale", scale);
+});
+
+const keyCode = {
+  "ArrowLeft":1,
+  "ArrowUp":2,
+  "ArrowRight":3,
+  "ArrowDown":4,
+  "Space":5,
+}
