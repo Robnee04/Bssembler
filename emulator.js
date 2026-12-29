@@ -417,7 +417,7 @@ function execute() {
       cursor+=3;
       break;
     case 42://MBTN
-      writePointer(cursor+2, dec2bin(btns[bin2dec()]));
+      writePointer(cursor+2, dec2bin(btns[bin2dec(readPointer(cursor+1))] ? 1 : 0));
       cursor+=3;
       break;
     case 43://SND
@@ -1059,8 +1059,8 @@ function keyUp(e) {
 sCv.addEventListener('mousemove', mouseMove);
 function mouseMove(e) {
   const ratio = window.devicePixelRatio;
-  mouseX = Math.floor(e.offsetX*ratio/2);
-  mouseY = Math.floor(e.offsetY*ratio/2);
+  mouseX = Math.floor(e.offsetX*ratio/scale);
+  mouseY = Math.floor(e.offsetY*ratio/scale);
 }
 sCv.addEventListener('mousedown', mouseDown);
 function mouseDown(e) {
