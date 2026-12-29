@@ -68,6 +68,8 @@
       <div id="right">
         <div id="documentation">
           <a href="./documentation.html" target="_blank">Documentation<span class="pxl">!</span></a>
+          <details id="cheat-sheet" open>
+            <summary title="Collapse or expand the instruction cheat sheet">Cheat sheet</summary>
           <pre>
 Datatypes:
 pointer = &lt;&gt;
@@ -132,7 +134,13 @@ GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;
 DLT - delta time &lt;target&gt;
 MPOS - mouse position &lt;x-target&gt; &lt;y-target&gt;
 MBTN - is mouse btn down &lt;mouse-btn&gt; &lt;target&gt;
-PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;</pre>
+PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue&gt;
+
+Sound:
+WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt;
+SNDC - play note on channel &lt;channel 0-4&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;
+SND - legacy play sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;</pre>
+          </details>
           <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
           <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->
           <a href="./bitmapDrawer/" target="_blank">bitmap drawer</a><br/>

@@ -13,6 +13,15 @@ function setup() {
   // pre.innerText = "Documentation:\n\n"+doc;
   // pre.innerHTML += '<a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a>';
 
+  const cheatSheet = document.getElementById("cheat-sheet");
+  if(cheatSheet) {
+    const savedCheatSheet = localStorage.getItem("cheatSheetOpen");
+    if(savedCheatSheet !== null) cheatSheet.open = savedCheatSheet === "true";
+    cheatSheet.addEventListener("toggle", () => {
+      localStorage.setItem("cheatSheetOpen", cheatSheet.open ? "true" : "false");
+    });
+  }
+
   // Bscript
   bscriptLines = document.getElementById("bscript-lines");
   bscriptElt = document.getElementById("bscript-code");
@@ -732,6 +741,8 @@ const ARGs = {
   'GPJOY': 3,
   'POLY': 3,
   'POLYAT': 5,
+  'SNDC': 4,
+  'WAVE': 2,
 }
 
 const CMDs = Object.keys(ARGs);

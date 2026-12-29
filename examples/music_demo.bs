@@ -1,0 +1,301 @@
+; music_demo.bs
+;
+; A small 5-voice chiptune loop using WAVE and SNDC.
+;
+; WAVE assigns a waveform to a voice channel:
+;   channel 0 -> triangle  (bass)
+;   channel 1 -> square    (arpeggio)
+;   channel 2 -> sine      (lead)
+;   channel 3 -> noise     (drums)
+;   channel 4 -> sawtooth  (pad)
+;
+; SNDC(channel, note, octave, duration) plays a note on that channel.
+; Each bar is 8 steps of 120 ms. The progression is C - F - G - C.
+;
+; Tip: turn Overclock on before Execute so the animation and audio stay
+; in time. Volume is controlled by the Volume slider in the emulator popup.
+
+; --- RAM layout ---
+;   3200..3203  chord roots:      0, 5, 7, 0        (C, F, G, C)
+;   3204..3211  arp offsets:      0, 4, 7, 12, 7, 4, 0, 4
+;   3212..3219  lead offsets:     0, 0, 4, 4, 7, 7, 4, 4
+;   3300..3307  polygon vertex scratch (4 vertices)
+; Unwritten table bytes are zeroed on reset.
+
+; --- RAM addresses ---
+var TBL_ROOTS:u16 = 3200u16
+var TBL_ARP:u16 = 3204u16
+var TBL_LEAD:u16 = 3212u16
+var VERTBUF:u16 = 3300u16
+
+; --- 16-bit table pointers ---
+var rootPtr:u16 = 0
+var arpPtr:u16 = 0
+var leadPtr:u16 = 0
+
+; --- sequence state ---
+var root = 0                ; chord root note (C=0, F=5, G=7)
+var arpOff = 0              ; arpeggio note offset from root
+var leadOff = 0             ; lead note offset from root
+var note = 0                ; scratch note number
+var bar = 0                 ; 0..3
+var step = 0                ; 0..7
+var leadOn = 0              ; toggles lead notes on even steps
+
+; --- bar heights for the visualizer (0..142) ---
+var bh = 0                  ; bass
+var ah = 0                  ; arpeggio
+var lh = 0                  ; lead
+var dh = 0                  ; drums
+var ph = 0                  ; pad
+
+; --- rectangle drawing scratch ---
+var bx0 = 0
+var bx1 = 0
+var btop = 0
+var bbot = 0
+var li = 0
+var tickx = 0
+
+; ============================================================
+; Setup
+; ============================================================
+; Fill the nonzero table entries (the rest are already zero in RAM).
+put16(5, 3201u16)           ; roots: C, F, G, C
+put16(7, 3202u16)
+
+put16(4, 3205u16)           ; arp: 0, 4, 7, 12, 7, 4, 0, 4
+put16(7, 3206u16)
+put16(12, 3207u16)
+put16(7, 3208u16)
+put16(4, 3209u16)
+put16(4, 3211u16)
+
+put16(4, 3214u16)           ; lead: 0, 0, 4, 4, 7, 7, 4, 4
+put16(4, 3215u16)
+put16(7, 3216u16)
+put16(7, 3217u16)
+put16(4, 3218u16)
+put16(4, 3219u16)
+
+; Configure one waveform per voice (all five wave types in use).
+wave(0, 2)                  ; voice 0: triangle bass
+wave(1, 0)                  ; voice 1: square arpeggio
+wave(2, 4)                  ; voice 2: sine lead
+wave(3, 3)                  ; voice 3: noise drums
+wave(4, 1)                  ; voice 4: sawtooth pad
+
+cpy16(TBL_ROOTS, rootPtr)
+bar = 0
+
+; ============================================================
+; Song loop: 4 bars, 8 steps per bar
+; ============================================================
+loc:mainloop
+ret16(rootPtr, root)
+cpy16(TBL_ARP, arpPtr)
+cpy16(TBL_LEAD, leadPtr)
+step = 0
+leadOn = 1
+
+loc:steploop
+; Read this step's pattern offsets.
+ret16(arpPtr, arpOff)
+inc16(arpPtr)
+ret16(leadPtr, leadOff)
+inc16(leadPtr)
+
+; --- channel 1: square arpeggio, every step ---
+add(root, arpOff, note)
+sndc(1, note, 4, 14)        ; 140 ms, slightly overlapping next step
+cpy(arpOff, ah)
+mlt(ah, 7, ah)
+add(ah, 34, ah)
+
+; --- channel 2: sine lead, even steps only ---
+eql(leadOn, 0, to:no_lead)
+add(root, leadOff, note)
+sndc(2, note, 5, 26)        ; 260 ms
+cpy(leadOff, lh)
+mlt(lh, 8, lh)
+add(lh, 50, lh)
+leadOn = 0
+jmp(to:after_lead)
+loc:no_lead
+leadOn = 1
+loc:after_lead
+
+; --- channel 0: triangle bass; channel 4: saw pad on bar start ---
+eql(step, 0, to:bass_root)
+eql(step, 4, to:bass_fifth)
+jmp(to:after_bass)
+
+loc:bass_root
+sndc(0, root, 3, 84)        ; root in octave 3, 840 ms
+cpy(root, bh)
+mlt(bh, 5, bh)
+add(bh, 55, bh)
+sndc(4, root, 4, 100)       ; saw pad for the bar, 1000 ms
+cpy(root, ph)
+mlt(ph, 5, ph)
+add(ph, 60, ph)
+jmp(to:after_bass)
+
+loc:bass_fifth
+add(root, 7, note)
+sndc(0, note, 3, 54)        ; fifth in octave 3, 540 ms
+bh = 100
+
+loc:after_bass
+; --- channel 3: noise drums; snare on steps 2 and 6 ---
+eql(step, 2, to:snare)
+eql(step, 6, to:snare)
+sndc(3, 24, 7, 2)           ; high noise hat, 20 ms
+dh = 72
+jmp(to:after_drum)
+loc:snare
+sndc(3, 12, 5, 6)           ; lower noise snare, 60 ms
+dh = 118
+loc:after_drum
+
+; ============================================================
+; Visuals
+; ============================================================
+clb()
+
+; Title and lane labels.
+rgb(230, 232, 255)
+txt(56, 8, 53)              ; 5
+txt(68, 8, 45)              ; -
+txt(80, 8, 86)              ; V
+txt(92, 8, 79)              ; O
+txt(104, 8, 73)             ; I
+txt(116, 8, 67)             ; C
+txt(128, 8, 69)             ; E
+txt(140, 8, 32)             ; space
+txt(152, 8, 68)             ; D
+txt(164, 8, 69)             ; E
+txt(176, 8, 77)             ; M
+txt(188, 8, 79)             ; O
+
+txt(4, 42, 66)              ; BASS
+txt(16, 42, 65)
+txt(28, 42, 83)
+txt(40, 42, 83)
+txt(60, 42, 65)             ; ARP
+txt(72, 42, 82)
+txt(84, 42, 80)
+txt(102, 42, 76)            ; LEAD
+txt(114, 42, 69)
+txt(126, 42, 65)
+txt(138, 42, 68)
+txt(158, 42, 68)            ; DRUM
+txt(170, 42, 82)
+txt(182, 42, 85)
+txt(194, 42, 77)
+txt(214, 42, 80)            ; PAD
+txt(226, 42, 65)
+txt(238, 42, 68)
+
+; Lane tracks.
+rgb(28, 32, 52)
+bx0 = 14
+btop = 64
+bbot = 206
+li = 0
+loc:trackloop
+add(bx0, 28, bx1)
+psh(3)
+jmp(to:drawbar)
+add(bx0, 50, bx0)
+inc(li)
+lth(li, 5, to:trackloop)
+
+; Active bars (same left-to-right order as the labels).
+rgb(255, 150, 70)           ; bass
+bx0 = 14
+add(bx0, 28, bx1)
+sub(bbot, bh, btop)
+psh(3)
+jmp(to:drawbar)
+
+rgb(70, 230, 190)           ; arpeggio
+bx0 = 64
+add(bx0, 28, bx1)
+sub(bbot, ah, btop)
+psh(3)
+jmp(to:drawbar)
+
+rgb(255, 220, 90)           ; lead
+bx0 = 114
+add(bx0, 28, bx1)
+sub(bbot, lh, btop)
+psh(3)
+jmp(to:drawbar)
+
+rgb(235, 95, 175)           ; drums
+bx0 = 164
+add(bx0, 28, bx1)
+sub(bbot, dh, btop)
+psh(3)
+jmp(to:drawbar)
+
+rgb(145, 130, 255)          ; pad
+bx0 = 214
+add(bx0, 28, bx1)
+sub(bbot, ph, btop)
+psh(3)
+jmp(to:drawbar)
+
+; Eight step ticks at the bottom, with the current step highlighted.
+rgb(64, 70, 96)
+bx0 = 52
+btop = 222
+bbot = 230
+li = 0
+loc:tickloop
+add(bx0, 12, bx1)
+psh(3)
+jmp(to:drawbar)
+add(bx0, 20, bx0)
+inc(li)
+lth(li, 8, to:tickloop)
+
+cpy(step, tickx)
+mlt(tickx, 20, tickx)
+add(tickx, 52, tickx)
+cpy(tickx, bx0)
+add(bx0, 12, bx1)
+rgb(255, 245, 170)
+psh(3)
+jmp(to:drawbar)
+
+; Wait one step.
+dly(12)
+
+inc(step)
+lth(step, 8, to:steploop)
+
+; Next bar; wrap back to the first root after bar 4.
+inc16(rootPtr)
+inc(bar)
+lth(bar, 4, to:mainloop)
+cpy16(TBL_ROOTS, rootPtr)
+bar = 0
+jmp(to:mainloop)
+
+; ============================================================
+; Draw a filled rectangle using bx0, bx1, btop, bbot and screen color.
+; Call with psh(3) / jmp(to:drawbar); returns with pop().
+; ============================================================
+loc:drawbar
+put16(bx0, 3300u16)
+put16(bbot, 3301u16)
+put16(bx1, 3302u16)
+put16(bbot, 3303u16)
+put16(bx1, 3304u16)
+put16(btop, 3305u16)
+put16(bx0, 3306u16)
+put16(btop, 3307u16)
+poly(0, 4, 3300u16)
+pop()

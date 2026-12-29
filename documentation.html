@@ -95,13 +95,19 @@ var ox:u16 = 65512u16 <span class="cmnt">; origin x = -24</span>
 var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
 <span class="fun">polyat</span>(mode, count, <span class="num">512u16</span>, ox, oy)</pre>
     <h3>Playing sound</h3>
-    <p>Use 5 different waves to make noises.</p>
+    <p>There are 5 wave types: 0 = square, 1 = sawtooth, 2 = triangle, 3 = noise, and 4 = sine. The sound hardware has 5 matching voice channels, numbered 0-4. By default each channel uses its own wave type (channel 0 is square, channel 1 is sawtooth, channel 2 is triangle, channel 3 is noise, and channel 4 is sine), so you can play one of each at the same time.</p>
+    <p>Use <code>wave</code> to change which waveform a channel will use for its next notes. Use <code>sndc</code> to play a note on a channel. Playing another note on a channel fades out its current voice and reuses that channel. A channel's wave setting only affects notes started after the <code>wave</code> instruction. Channels and wave types outside 0-4, and a duration of 0, are ignored.</p>
     <pre>
-<span class="fun">snd</span>(<span class="num">0</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;square</span>
-<span class="fun">snd</span>(<span class="num">1</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;sawtooth</span>
-<span class="fun">snd</span>(<span class="num">2</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;triangle</span>
-<span class="fun">snd</span>(<span class="num">3</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;noise</span>
-<span class="fun">snd</span>(<span class="num">4</span>, <span class="num">1</span>, <span class="num">2</span>, <span class="num">10</span>)<span class="cmnt">;sine</span></pre>
+<span class="fun">wave</span>(<span class="num">0</span>, <span class="num">2</span>) <span class="cmnt">; channel 0 -> triangle</span>
+<span class="fun">wave</span>(<span class="num">1</span>, <span class="num">0</span>) <span class="cmnt">; channel 1 -> square</span>
+<span class="fun">wave</span>(<span class="num">2</span>, <span class="num">4</span>) <span class="cmnt">; channel 2 -> sine</span>
+<span class="fun">sndc</span>(<span class="num">0</span>, <span class="num">0</span>, <span class="num">3</span>, <span class="num">50</span>) <span class="cmnt">; channel 0: C3 triangle, 500 ms</span>
+<span class="fun">sndc</span>(<span class="num">1</span>, <span class="num">4</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 1: E4 square, 250 ms</span>
+<span class="fun">sndc</span>(<span class="num">2</span>, <span class="num">7</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 2: G4 sine, 250 ms</span>
+<span class="fun">sndc</span>(<span class="num">3</span>, <span class="num">24</span>, <span class="num">7</span>, <span class="num">5</span>) <span class="cmnt">; channel 3: high noise burst, 50 ms</span></pre>
+    <p>The duration is measured in steps of 10 ms. Note 9 at octave 4 is A4 (440 Hz); each octave doubles the frequency and each note step is one semitone. The older <code>snd(wave, note, octave, duration)</code> instruction still works: it uses the channel matching the wave number and assigns that wave to it, so each wave keeps a single voice.</p>
+    <pre>
+<span class="fun">snd</span>(<span class="num">4</span>, <span class="num">9</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 4, sine: A4 for 250 ms</span></pre>
     <h3>Instructions</h3>
     <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
     <ul>
@@ -152,7 +158,9 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>COS - cosinus &lt;angle&gt; &lt;x&gt;</li>
       <li>MPOS - mouse position &lt;x&gt; &lt;y&gt;</li>
       <li>MBTN - mouse position &lt;button&gt; &lt;pressed&gt;</li>
-      <li>SND - play a sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
+      <li>WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt; (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine)</li>
+      <li>SNDC - play note on channel &lt;channel 0-4&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
+      <li>SND - legacy play sound (uses channel = wave) &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;*10ms</li>
       <li>SET16 - 3</li>
       <li>CLR16 - 1</li>
       <li>CPY16 - 2</li>

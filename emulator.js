@@ -7,6 +7,10 @@ let mCtx = mCv.getContext("2d");
 let sCtx = sCv.getContext("2d");
 let tCtx = tCv.getContext("2d");
 let aCtx = null;
+const SOUND_WAVES = ["square", "sawtooth", "triangle", "noise", "sine"];
+const SOUND_CHANNELS = SOUND_WAVES.length;
+let soundVoices = new Array(SOUND_CHANNELS).fill(null);
+let soundChannelWaves = Array.from({ length: SOUND_CHANNELS }, (_, i) => i);
 
 let rData = [];
 let mData = [];
@@ -136,6 +140,7 @@ function emulate(str) {
   }
   hdd = hddElt.value.replace(/\n+/g, "").split("");
   cursor = 0;
+  resetSoundVoices();
   document.getElementById("log").innerText  = "";
   prevLog = "";
   // nextExecute(1); don't auto execute
@@ -223,7 +228,7 @@ function execute() {
       cursor+=2;
       break;
     case 12://DLY
-      nextExecute(bin2dec(readPointer(cursor+1))*10);
+      nextExecutePrecise(bin2dec(readPointer(cursor+1))*10);
       cursor+=2;
       return;
       break;
@@ -408,54 +413,14 @@ function execute() {
       cursor+=3;
       break;
     case 43://SND
-      (() => {
-        const wave = bin2dec(readPointer(cursor+1));
-        const note = bin2dec(readPointer(cursor+2));
-        const octave = bin2dec(readPointer(cursor+3));
-        const duration = bin2dec(readPointer(cursor+4));//+readByte(cursor+5)
-        if(aCtx == null) aCtx = new AudioContext();
-        const oscNode = aCtx.createOscillator();
-        const gainNode = aCtx.createGain();
-        const volume = +document.getElementById("volume").value;
-        if(wave != 3) {
-          oscNode.type = (["square","sawtooth","triangle","noise","sine"])[wave];
-          oscNode.frequency.value = 440 * Math.pow(2, (octave - 4) + (note - 9) / 12);
-          oscNode.connect(gainNode);
-          oscNode.start();
-          gainNode.connect(aCtx.destination);
-          gainNode.gain.value = volume;
-          const endTime = aCtx.currentTime + duration / 100;
-          gainNode.gain.setValueAtTime(volume, endTime-(5/1000));
-          gainNode.gain.linearRampToValueAtTime(0, endTime);
-          oscNode.stop(endTime+0.001);
-        } else {
-          const bufferSize = aCtx.sampleRate * (duration)/100;
-          const noiseBuffer = new AudioBuffer({
-            length: bufferSize,
-            sampleRate: aCtx.sampleRate
-          });
-          const data = noiseBuffer.getChannelData(0);
-          for (let i = 0; i < bufferSize; i++) {
-            data[i] = Math.random() * 2 - 1;
-          }
-          const noise = new AudioBufferSourceNode(aCtx, {
-            buffer: noiseBuffer
-          });
-          noise.loopEnd = duration/100;
-          noise.loop = false;
-          const bandpass = new BiquadFilterNode(aCtx, {
-            type: "bandpass",
-            frequency: 440 * Math.pow(2, (octave - 4) + (note - 9) / 12)
-          });
-          noise.connect(bandpass).connect(gainNode);
-          // noise.connect(gainNode);
-          noise.start();
-          gainNode.connect(aCtx.destination);
-          gainNode.gain.value = volume;
-        }
-        cursor+=5;
-      })();
-      break;
+      playSound(
+        bin2dec(readPointer(cursor+1)),
+        bin2dec(readPointer(cursor+2)),
+        bin2dec(readPointer(cursor+3)),
+        bin2dec(readPointer(cursor+4))
+      );
+      cursor+=5;
+    break;
     case CMDs.indexOf("SET16")://SET16
       writePointer16(cursor+1, readByte(cursor+2)+readByte(cursor+3), false);
       cursor+=4;
@@ -633,6 +598,22 @@ function execute() {
       );
       cursor+=6;
     break;
+    case CMDs.indexOf("SNDC")://SNDC
+      playChannel(
+        bin2dec(readPointer(cursor+1)),
+        bin2dec(readPointer(cursor+2)),
+        bin2dec(readPointer(cursor+3)),
+        bin2dec(readPointer(cursor+4))
+      );
+      cursor+=5;
+    break;
+    case CMDs.indexOf("WAVE")://WAVE
+      setChannelWave(
+        bin2dec(readPointer(cursor+1)),
+        bin2dec(readPointer(cursor+2))
+      );
+      cursor+=3;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -703,6 +684,114 @@ function randRange(min, max) {
   return Math.floor(min+Math.random()*(max-min+1));
 }
 
+// --- Sound engine: 5 channels, one per waveform ---
+// WAVE assigns a waveform to a channel; channels default to one of each wave
+// (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine).
+// SNDC plays on an explicit channel using its assigned waveform and fades out
+// whatever was already playing there.
+// SND is the legacy form: it uses channel `wave` and assigns that channel's
+// waveform to `wave`, which preserves one-voice-per-wave behaviour.
+function setChannelWave(channel, wave) {
+  if(channel >= SOUND_CHANNELS || wave >= SOUND_WAVES.length) return false;
+  soundChannelWaves[channel] = wave;
+  return true;
+}
+
+function playChannel(channel, note, octave, duration) {
+  if(channel >= SOUND_CHANNELS || duration <= 0) return false;
+  return startChannelSound(channel, soundChannelWaves[channel], note, octave, duration);
+}
+
+function playSound(wave, note, octave, duration) {
+  if(wave >= SOUND_WAVES.length || duration <= 0) return false;
+  soundChannelWaves[wave] = wave;
+  return startChannelSound(wave, wave, note, octave, duration);
+}
+
+function startChannelSound(channel, wave, note, octave, duration) {
+  if(aCtx == null) aCtx = new AudioContext();
+  if(aCtx.state === "suspended") aCtx.resume().catch(() => {});
+  if(soundVoices[channel] !== null) fadeOutSoundVoice(soundVoices[channel]);
+  return startSoundVoice(channel, wave, note, octave, duration);
+}
+
+function startSoundVoice(channel, wave, note, octave, duration) {
+  const now = aCtx.currentTime;
+  const endTime = now + duration / 100;
+  const volume = +document.getElementById("volume").value;
+  const gainNode = aCtx.createGain();
+  gainNode.connect(aCtx.destination);
+  gainNode.gain.setValueAtTime(volume, now);
+  gainNode.gain.setValueAtTime(volume, Math.max(now, endTime - 0.005));
+  gainNode.gain.linearRampToValueAtTime(0, endTime);
+
+  const frequency = 440 * Math.pow(2, (octave - 4) + (note - 9) / 12);
+  let source, filter = null;
+  if(wave === 3) {
+    const bufferSize = Math.max(1, Math.round(aCtx.sampleRate * duration / 100));
+    const noiseBuffer = aCtx.createBuffer(1, bufferSize, aCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for(let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    source = aCtx.createBufferSource();
+    source.buffer = noiseBuffer;
+    filter = aCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = frequency;
+    source.connect(filter);
+    filter.connect(gainNode);
+  } else {
+    source = aCtx.createOscillator();
+    source.type = SOUND_WAVES[wave];
+    source.frequency.value = frequency;
+    source.connect(gainNode);
+  }
+
+  const voice = {
+    channel, source, gain: gainNode, filter, wave, note, octave, volume,
+    released: false, ended: false
+  };
+  soundVoices[channel] = voice;
+  source.onended = () => cleanupSoundVoice(voice);
+  source.start(now);
+  source.stop(endTime + 0.001);
+  return true;
+}
+
+function fadeOutSoundVoice(voice, fade = 0.01) {
+  if(voice.released || voice.ended) return;
+  voice.released = true;
+  const now = aCtx.currentTime;
+  const gain = voice.gain.gain;
+  try {
+    if(typeof gain.cancelAndHoldAtTime === "function") gain.cancelAndHoldAtTime(now);
+    else {
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(voice.volume, now);
+    }
+    gain.linearRampToValueAtTime(0, now + fade);
+  } catch (e) {}
+  try { voice.source.stop(now + fade + 0.002); } catch (e) {}
+}
+
+function cleanupSoundVoice(voice) {
+  voice.ended = true;
+  if(soundVoices[voice.channel] === voice) soundVoices[voice.channel] = null;
+  try { voice.source.disconnect(); } catch (e) {}
+  try { voice.gain.disconnect(); } catch (e) {}
+  if(voice.filter) { try { voice.filter.disconnect(); } catch (e) {} }
+}
+
+function resetSoundVoices() {
+  for(let i = 0; i < SOUND_CHANNELS; i++) {
+    const voice = soundVoices[i];
+    if(voice !== null) {
+      fadeOutSoundVoice(voice, 0.005);
+      soundVoices[i] = null;
+    }
+    soundChannelWaves[i] = i;
+  }
+}
+
 function nextExecute(time) {
   clearTimeout(exeTimeout);
   exeTimeout = setTimeout(execute, time);
@@ -712,6 +801,33 @@ function nextExecute(time) {
     clearTimeout(exeTimeout);
     exeTimeout = setTimeout(execute, time);
   }*/
+}
+
+// DLY waits aim at an absolute deadline and use short timer slices. On some
+// platforms setTimeout() on longer delays is rounded up to the next OS timer
+// tick, which adds ~16 ms per wait and makes music drift noticeably slow.
+let exeDeadline = 0;
+function nextExecutePrecise(time) {
+  clearTimeout(exeTimeout);
+  if(time <= 0) {
+    exeTimeout = setTimeout(execute, 0);
+    return;
+  }
+  exeDeadline = performance.now() + time;
+  scheduleExecuteSlice();
+}
+
+function scheduleExecuteSlice() {
+  const remaining = exeDeadline - performance.now();
+  if(remaining <= 1) {
+    execute();
+    return;
+  }
+  const slice = Math.min(remaining, 25);
+  exeTimeout = setTimeout(() => {
+    if(performance.now() >= exeDeadline - 1) execute();
+    else scheduleExecuteSlice();
+  }, slice);
 }
 
 function setPixel(x, y) {

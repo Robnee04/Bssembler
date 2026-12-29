@@ -73,6 +73,45 @@ canvas {
   margin-top: 16px;
 }
 
+#cheat-sheet {
+  margin-top: 8px;
+}
+
+#cheat-sheet > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  padding: 3px 8px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background-color: #394049;
+  font-family: sans-serif;
+  font-size: 13px;
+}
+
+#cheat-sheet > summary::-webkit-details-marker {
+  display: none;
+}
+
+#cheat-sheet > summary::before {
+  content: "\25BE";
+}
+
+#cheat-sheet:not([open]) > summary::before {
+  content: "\25B8";
+}
+
+#cheat-sheet > summary:hover {
+  background-color: #46505c;
+}
+
+#cheat-sheet > pre {
+  margin: 4px 0;
+}
+
 #compiler-errors {
   margin-top: 8px;
   color: #f66;
