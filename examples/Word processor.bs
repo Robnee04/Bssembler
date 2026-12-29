@@ -1,6 +1,6 @@
-; terminal-paged.bs v2.5.1 - Vaffellim's terminal expanded with ROM pages
+; Wordprocessor.bs v2.5.2 - Duckface's Paged word processor!
 ;
-; lowercase support: startup selects mixed-case large font font(4). Unshifted
+; v2.5.2: lowercase support: startup selects mixed-case large font font(4). Unshifted
 ; A-Z keys type lowercase (97..122), SHIFT+A-Z types uppercase (65..90).
 ; cursor underline blinks on/off every 512 ms using TIME16.
 ; per-page size: F2 toggles the current page between Large and Small.
