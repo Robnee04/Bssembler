@@ -85,6 +85,12 @@ CPY - copy &lt;source&gt; &lt;target&gt;
 ADD - add &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
 SUB - subtract &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
 MLT - multiply &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+DIV - unsigned divide &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)
+MOD - unsigned modulo &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)
+AND - bitwise AND &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+OR - bitwise OR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+XOR - bitwise XOR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;
+NOT - bitwise NOT &lt;source&gt; &lt;target&gt;
 INC - increment &lt;source/target&gt;
 DEC - decrement &lt;source/target&gt;
 BSL - shift left &lt;source&gt; &lt;target&gt;
@@ -93,8 +99,11 @@ BSR - shift right &lt;source&gt; &lt;target&gt;
 Misc:
 EXT - exit
 RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt;
+RND16 - 16-bit random &lt;min16&gt; &lt;max16&gt; &lt;target16&gt;
 SIN - sin of &lt;source&gt; &lt;target&gt; (0-255)
 COS - cos of &lt;source&gt; &lt;target&gt; (0-255)
+SIN16 - 16-bit sin of &lt;angle16&gt; &lt;target16&gt; (0-65535, centre 32768)
+COS16 - 16-bit cos of &lt;angle16&gt; &lt;target16&gt; (0-65535, centre 32768)
 
 Control Flow:
 JMP - jump TO:"location name"
@@ -139,7 +148,15 @@ PXL - read a pixel value &lt;x&gt; &lt;y&gt;  &lt;red&gt; &lt;green&gt; &lt;blue
 Sound:
 WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt;
 SNDC - play note on channel &lt;channel 0-4&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;
-SND - legacy play sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;</pre>
+SND - legacy play sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;
+
+16-bit:
+DIV16 - unsigned divide &lt;dividend16&gt; &lt;divisor16&gt; &lt;target16&gt; (divisor 0 -&gt; 0)
+MOD16 - unsigned modulo &lt;dividend16&gt; &lt;divisor16&gt; &lt;target16&gt; (divisor 0 -&gt; 0)
+AND16 - bitwise AND &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
+OR16 - bitwise OR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
+XOR16 - bitwise XOR &lt;source1_16&gt; &lt;source2_16&gt; &lt;target16&gt;
+NOT16 - bitwise NOT &lt;source16&gt; &lt;target16&gt;</pre>
           </details>
           <!-- <a href="https://editor.p5js.org/ask.plays03/full/eIyf4mZZu" target="_blank">bitmap drawer</a><br/>
           <a href="https://editor.p5js.org/ask.plays03/full/SNNkMA9fK" target="_blank">ROM editor</a> -->

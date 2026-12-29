@@ -108,6 +108,15 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
     <p>The duration is measured in steps of 10 ms. Note 9 at octave 4 is A4 (440 Hz); each octave doubles the frequency and each note step is one semitone. The older <code>snd(wave, note, octave, duration)</code> instruction still works: it uses the channel matching the wave number and assigns that wave to it, so each wave keeps a single voice.</p>
     <pre>
 <span class="fun">snd</span>(<span class="num">4</span>, <span class="num">9</span>, <span class="num">4</span>, <span class="num">25</span>) <span class="cmnt">; channel 4, sine: A4 for 250 ms</span></pre>
+    <h3>Bitwise and math operations</h3>
+    <p><code>and</code>, <code>or</code>, <code>xor</code>, and <code>not</code> perform bitwise logic on bytes. The 16-bit versions (<code>and16</code>, <code>or16</code>, <code>xor16</code>, <code>not16</code>) work on u16 register pairs. <code>div</code> and <code>mod</code> compute unsigned integer division and remainder; dividing or taking modulo by zero returns 0. <code>div16</code> and <code>mod16</code> are their 16-bit versions.</p>
+    <pre>
+<span class="fun">and</span>(<span class="num">12</span>, <span class="num">10</span>, foo) <span class="cmnt">; bitwise AND</span>
+<span class="fun">div</span>(<span class="num">20</span>, <span class="num">3</span>, foo) <span class="cmnt">; quotient = 6</span>
+<span class="fun">mod</span>(<span class="num">20</span>, <span class="num">3</span>, foo) <span class="cmnt">; remainder = 2</span>
+<span class="fun">div16</span>(big, <span class="num">10u16</span>, result) <span class="cmnt">; 16-bit quotient</span>
+<span class="fun">rnd16</span>(<span class="num">0u16</span>, <span class="num">65535u16</span>, result) <span class="cmnt">; inclusive 16-bit random</span></pre>
+    <p><code>rnd16(min, max, target)</code> returns an inclusive random 16-bit value. <code>sin16(angle, target)</code> and <code>cos16(angle, target)</code> take a full-turn angle from 0 to 65535 and return an unsigned 16-bit wave value from 0 to 65535, with 32768 as the centre (zero crossing).</p>
     <h3>Instructions</h3>
     <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
     <ul>
@@ -118,6 +127,12 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>ADD - add &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
       <li>SUB - subtract &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
       <li>MLT - multiply &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>DIV - unsigned divide &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)</li>
+      <li>MOD - unsigned modulo &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt; (divisor 0 -&gt; 0)</li>
+      <li>AND - bitwise AND &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>OR - bitwise OR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>XOR - bitwise XOR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;</li>
+      <li>NOT - bitwise NOT &lt;source&gt; &lt;target&gt;</li>
       <li>INC - increment &lt;source/target&gt;</li>
       <li>DEC - decrement &lt;source/target&gt;</li>
       <li>JMP - jump TO:"location name"</li>
@@ -144,7 +159,8 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>BTN - is key down &lt;keycode&gt; &lt;target&gt;</li>
       <li>GPBTN - gamepad button value &lt;gamepad&gt; &lt;buttonnr&gt; &lt;target&gt;</li>
       <li>GPJOY - gamepad joystick axis value &lt;gamepad&gt; &lt;axis&gt; &lt;target&gt;</li>
-      <li>RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt;</li>
+      <li>RND - random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
+      <li>RND16 - 16-bit random number &lt;min&gt; &lt;max&gt; &lt;target&gt; (inclusive)</li>
       <li>BSL - shift left &lt;source&gt; &lt;target&gt;</li>
       <li>BSR - shift right &lt;source&gt; &lt;target&gt;</li>
       <li>TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt;</li>
@@ -154,8 +170,10 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>PSH - save cursor position &lt;offset&gt;</li>
       <li>POP - load cursor position</li>
       <li>NEQ - not equal &lt;source1&gt; &lt;source2&gt; TO:"location name"</li>
-      <li>SIN - sinus &lt;angle&gt; &lt;y&gt;</li>
-      <li>COS - cosinus &lt;angle&gt; &lt;x&gt;</li>
+      <li>SIN - sinus &lt;angle&gt; &lt;y&gt; (0-255 angle, 0-255 output)</li>
+      <li>COS - cosinus &lt;angle&gt; &lt;x&gt; (0-255 angle, 0-255 output)</li>
+      <li>SIN16 - 16-bit sinus &lt;angle&gt; &lt;y&gt; (0-65535 angle, 0-65535 output, centre 32768)</li>
+      <li>COS16 - 16-bit cosinus &lt;angle&gt; &lt;x&gt; (0-65535 angle, 0-65535 output, centre 32768)</li>
       <li>MPOS - mouse position &lt;x&gt; &lt;y&gt;</li>
       <li>MBTN - mouse position &lt;button&gt; &lt;pressed&gt;</li>
       <li>WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt; (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine)</li>
@@ -169,6 +187,15 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>ADD16 - 3</li>
       <li>SUB16 - 3</li>
       <li>MLT16 - 3</li>
+      <li>DIV16 - 3 (unsigned divide &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt;, divisor 0 -&gt; 0)</li>
+      <li>MOD16 - 3 (unsigned modulo &lt;dividend&gt; &lt;divisor&gt; &lt;target&gt;, divisor 0 -&gt; 0)</li>
+      <li>AND16 - 3 (bitwise AND &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
+      <li>OR16 - 3 (bitwise OR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
+      <li>XOR16 - 3 (bitwise XOR &lt;source1&gt; &lt;source2&gt; &lt;target&gt;)</li>
+      <li>NOT16 - 2 (bitwise NOT &lt;source&gt; &lt;target&gt;)</li>
+      <li>RND16 - 3 (16-bit random &lt;min&gt; &lt;max&gt; &lt;target&gt;)</li>
+      <li>SIN16 - 2 (16-bit sinus &lt;angle&gt; &lt;y&gt;)</li>
+      <li>COS16 - 2 (16-bit cosinus &lt;angle&gt; &lt;x&gt;)</li>
       <li>BSL16 - 2</li>
       <li>BSR16 - 2</li>
       <li>EQL16 - 3</li>

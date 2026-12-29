@@ -614,6 +614,82 @@ function execute() {
       );
       cursor+=3;
     break;
+    case CMDs.indexOf("AND")://AND
+      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) & bin2dec(readPointer(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("OR")://OR
+      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) | bin2dec(readPointer(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("XOR")://XOR
+      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) ^ bin2dec(readPointer(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("NOT")://NOT
+      writePointer(cursor+2, dec2bin((~bin2dec(readPointer(cursor+1))) & 255));
+      cursor+=3;
+    break;
+    case CMDs.indexOf("DIV")://DIV
+      (() => {
+        const dividend = bin2dec(readPointer(cursor+1));
+        const divisor = bin2dec(readPointer(cursor+2));
+        writePointer(cursor+3, dec2bin(divisor === 0 ? 0 : Math.floor(dividend / divisor)));
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("MOD")://MOD
+      (() => {
+        const dividend = bin2dec(readPointer(cursor+1));
+        const divisor = bin2dec(readPointer(cursor+2));
+        writePointer(cursor+3, dec2bin(divisor === 0 ? 0 : dividend % divisor));
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("AND16")://AND16
+      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) & bin2dec(readPointer16(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("OR16")://OR16
+      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) | bin2dec(readPointer16(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("XOR16")://XOR16
+      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) ^ bin2dec(readPointer16(cursor+2))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("NOT16")://NOT16
+      writePointer16(cursor+2, dec2bin((~bin2dec(readPointer16(cursor+1))) & 65535));
+      cursor+=3;
+    break;
+    case CMDs.indexOf("DIV16")://DIV16
+      (() => {
+        const dividend = bin2dec(readPointer16(cursor+1));
+        const divisor = bin2dec(readPointer16(cursor+2));
+        writePointer16(cursor+3, dec2bin(divisor === 0 ? 0 : Math.floor(dividend / divisor)));
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("MOD16")://MOD16
+      (() => {
+        const dividend = bin2dec(readPointer16(cursor+1));
+        const divisor = bin2dec(readPointer16(cursor+2));
+        writePointer16(cursor+3, dec2bin(divisor === 0 ? 0 : dividend % divisor));
+      })();
+      cursor+=4;
+    break;
+    case CMDs.indexOf("RND16")://RND16
+      writePointer16(cursor+3, dec2bin(randRange(bin2dec(readPointer16(cursor+1)), bin2dec(readPointer16(cursor+2)))));
+      cursor+=4;
+    break;
+    case CMDs.indexOf("SIN16")://SIN16
+      writePointer16(cursor+2, dec2bin(Math.round((Math.sin(bin2dec(readPointer16(cursor+1)) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9)));
+      cursor+=3;
+    break;
+    case CMDs.indexOf("COS16")://COS16
+      writePointer16(cursor+2, dec2bin(Math.round((Math.cos(bin2dec(readPointer16(cursor+1)) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9)));
+      cursor+=3;
+    break;
   }
   if(!overclocked) break;
   loops++;
