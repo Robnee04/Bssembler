@@ -23,7 +23,7 @@
     <p>
       Regestries: 256<br/>
       RAM: 4096 Bytes default, expandable to 65536 Bytes<br/>
-      ROM: Infinite<br/>
+      ROM: 16 MB banked (256 banks x 64 KB)<br/>
       Screen: 256x256 = 65536 Pixels<br/>
       Colors: 24 bits<br/>
     </p>
@@ -154,6 +154,11 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
 <span class="fun">fps16</span>(<span class="num">0</span>) <span class="cmnt">; unthrottled animation frame rate</span>
 <span class="fun">ramh16</span>(<span class="num">2048</span>) <span class="cmnt">; expand to 65536 bytes (64 KB)</span>
 <span class="fun">ramh16</span>(<span class="num">128</span>) <span class="cmnt">; back to 4096 bytes</span></pre>
+    <h3>ROM banking and storage</h3>
+    <p>ROM is a 16 MB image split into 256 banks of 64 KB each. <code>romb(bank)</code> selects the active bank (0-255); reset/execute always returns the machine to bank 0. <code>ipt16</code> reads from the active bank at a 16-bit byte offset and <code>xpt16</code> writes back to the active bank, with offsets wrapping inside the current 64 KB bank. The ROM panel in the emulator popup shows the active bank next to <code>ROM:</code> and can import/export the entire image as a single <code>.bsrom</code> text file (base64 bank sections; empty banks are omitted).</p>
+    <pre>
+<span class="fun">romb</span>(<span class="num">2</span>) <span class="cmnt">; select ROM bank 2</span>
+<span class="fun">ipt16</span>(<span class="num">0</span>, <span class="num">1024u16</span>, <span class="num">256</span>) <span class="cmnt">; copy bank 2 bytes 0..255 to RAM 1024</span></pre>
     <h3>Instructions</h3>
     <p>Instructions are the building blocks of Bscript and Bssembly. They are the commands that the computer executes. Each instruction has a unique number. The instructions are listed below.</p>
     <ul>
@@ -179,8 +184,9 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>OUT - output &lt;source&gt;</li>
       <li>INP - input &lt;target&gt;</li>
       <li>DLY - delay &lt;time (10x ms)&gt;</li>
-      <li>IPT16 - import ROM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}</li>
-      <li>XPT16 - export RAM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}</li>
+      <li>ROMB - select ROM bank &lt;bank&gt; (0-255, 64 KB per bank = 16 MB total)</li>
+      <li>IPT16 - import ROM data &lt;offset in selected bank&gt; {&lt;target&gt;} {&lt;length&gt;}</li>
+      <li>XPT16 - export RAM data {&lt;source&gt;} &lt;offset in selected bank&gt; {&lt;length&gt;}</li>
       <li>PUT16 - put &lt;source&gt; {&lt;location&gt;}</li>
       <li>RET16 - retrieve {&lt;location&gt;} &lt;target&gt;</li>
       <li>LOC - jump point LOC:"location name"</li>
@@ -245,6 +251,7 @@ var oy:u16 = 20u16    <span class="cmnt">; origin y = 20</span>
       <li>FPS16 - 1 (set target FPS &lt;rate16&gt;)</li>
       <li>RAMH16 - 1 (set RAM height &lt;rows16&gt;)</li>
       <li>FONT - 1 (select text mode &lt;mode&gt;: 0 large upper, 1 large lower, 2 small upper, 3 small lower, 4 large mixed, 5 small mixed)</li>
+      <li>ROMB - 1 (select ROM bank 0-255)</li>
       <li>BSL16 - 2</li>
       <li>BSR16 - 2</li>
       <li>EQL16 - 3</li>

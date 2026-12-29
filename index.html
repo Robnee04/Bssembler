@@ -135,8 +135,9 @@ IO:
 INP - input &lt;target&gt;
 OUT - output &lt;source&gt;
 DLY - delay &lt;time (10x ms)&gt;
-IPT16 - import ROM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}
-XPT16 - export RAM data {&lt;source&gt;} {&lt;target&gt;} {&lt;length&gt;}
+ROMB - select ROM bank &lt;bank&gt; (0-255, 64 KB per bank = 16 MB)
+IPT16 - import ROM data &lt;offset in selected bank&gt; {&lt;target&gt;} {&lt;length&gt;}
+XPT16 - export RAM data {&lt;source&gt;} &lt;offset in selected bank&gt; {&lt;length&gt;}
 PUT16 - put &lt;source&gt; {&lt;location&gt;}
 RET16 - retrieve {&lt;location&gt;} &lt;target&gt;
 BTN - is key down &lt;keycode&gt; &lt;target&gt;
@@ -191,23 +192,14 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
           <button id="emulate-reset">Reset</button>
           <button id="emulate-overclock">Overclock</button>
           <button id="emulate-step">Step</button>
-          <button id="copy-rom">Copy ROM</button>
-          <textarea id="copy-rom-text" style="display:none"></textarea><br/>
           Cursor: <span id="cursor-pos">0</span>
           Command: <span id="command">0</span><br/>
           RAM Height: <input id="memory-height" type="number" value="128" min="1" max="2048" step="1" title="Rows of 256 bits (32 bytes); 128 rows = 4 KB, 2048 rows = 64 KB"/>
-          <h1>ROM <span class="closer">></span></h1>
-          <div class="scroll" style="height:400px;">
-            <div class="code-container" id="hdd-container">
-              <div class="line-numbers" id="hdd-lines"></div>
-              <textarea class="code" id="hdd-code" placeholder="ROM" spellcheck="false"></textarea>
-            </div>
-            <div class="buttons">
-              <button id="hdd-download">Download</button>
-              <button id="hdd-open">Open</button>
-              <button id="hdd-save" class="hidden">Save</button>
-              <button id="hdd-save-as">Save As</button>
-            </div>
+          <h1>ROM: <span id="rom-bank">0</span></h1>
+          <div class="buttons">
+            <button id="rom-import">Import .bsrom</button>
+            <button id="rom-export">Export .bsrom</button>
+            <input id="rom-file" type="file" accept=".bsrom,text/plain" style="display:none">
           </div>
         </div>
         <div id="screen-container">

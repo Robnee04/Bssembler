@@ -153,34 +153,34 @@ function setup() {
     });
   }
 
-  // Harddrive
-  hddLines = document.getElementById("hdd-lines");
-  hddElt = document.getElementById("hdd-code");
-  hddElt.value = localStorage.getItem("hdd") || "";
-  updateLines(hddLines, hddElt.value);
-  hddElt.addEventListener("input", (e)=>{
-    localStorage.setItem("hdd", hddElt.value);
-    updateLines(hddLines, e.target.value);
+  // ROM image import/export (.bsrom text file)
+  const romFile = document.getElementById("rom-file");
+  document.getElementById("rom-import").addEventListener("click", () => {
+    romFile.value = "";
+    romFile.click();
   });
-  document.getElementById("hdd-download").addEventListener("click", (event)=>{
-    let a = document.createElement('a');
-    a.href = "data:application/octet-stream,"+encodeURIComponent(hddElt.value);
-    a.download = 'hardrive.txt';
+  romFile.addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importRomText(text);
+    } catch (err) {
+      alert("Could not import ROM: " + err.message);
+    }
+    e.target.value = "";
+  });
+  document.getElementById("rom-export").addEventListener("click", () => {
+    const blob = new Blob([exportRomText()], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "rom.bsrom";
+    document.body.appendChild(a);
     a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-  document.getElementById("hdd-open").onclick = async ()=>{
-    hddFile = await openFile();
-    let fileData = await hddFile.getFile();
-    hddElt.value = await fileData.text();
-  }
-  document.getElementById("hdd-save").onclick = ()=>{
-    saveFile(hddFile, hddElt.value);
-  }
-  document.getElementById("hdd-save-as").onclick = async ()=>{
-    hddFile = await saveFileAs(hddElt.value);
-    document.getElementById("hdd-save-as").classList.add("hidden");
-    document.getElementById("hdd-save").classList.remove("hidden");
-  }
 }
 
 function dec2bin(dec) {
@@ -621,10 +621,7 @@ function syntaxBscript(code) {
 
 // let fileHandle;
 
-let bscriptFile;
-let bssemblyFile;
-let binaryFile;
-let hddFile;
+
 
 async function openFile() {
   let [fileHandle] = await window.showOpenFilePicker();
@@ -764,6 +761,7 @@ const ARGs = {
   'FPS16': 1,
   'RAMH16': 1,
   'FONT': 1,
+  'ROMB': 1,
 }
 
 const CMDs = Object.keys(ARGs);

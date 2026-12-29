@@ -19,7 +19,134 @@ let soundChannelWaves = Array.from({ length: SOUND_CHANNELS }, (_, i) => i);
 let rData = [];
 let mData = [];
 let bin = "";
-let hdd = "";
+const ROM_BANK_SIZE = 65536;
+const ROM_BANK_COUNT = 256;
+const ROM_SIZE = ROM_BANK_SIZE * ROM_BANK_COUNT; // 16 MB
+let romImage = new Uint8Array(ROM_SIZE);
+let romBank = 0;
+const ROM_PAGE_DISPLAY = document.getElementById("rom-bank");
+
+function updateRomBankDisplay() {
+  if (ROM_PAGE_DISPLAY) ROM_PAGE_DISPLAY.textContent = romBank;
+}
+
+function setRomBank(bank) {
+  romBank = bank & 0xFF;
+  updateRomBankDisplay();
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text) {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function legacyBitsToRom(bits) {
+  const next = new Uint8Array(ROM_SIZE);
+  const limit = Math.min(bits.length, ROM_SIZE * 8);
+  for (let i = 0; i < limit; i++) {
+    if (bits[i] === "1") next[i >> 3] |= 1 << (7 - (i & 7));
+  }
+  return next;
+}
+
+// Text format:
+// BSROM 1
+// BANK <bank 0..255> <byte length 0..65536>
+// <base64 data wrapped at 76 columns>
+// Only non-empty banks are stored; unused banks are zero-filled on import.
+function exportRomText() {
+  const lines = ["BSROM 1", "; Bssembler banked ROM image (256 banks x 64 KB)"];
+  for (let bank = 0; bank < ROM_BANK_COUNT; bank++) {
+    const start = bank * ROM_BANK_SIZE;
+    let last = ROM_BANK_SIZE - 1;
+    while (last >= 0 && romImage[start + last] === 0) last--;
+    if (last < 0) continue;
+    const len = last + 1;
+    lines.push(`BANK ${bank} ${len}`);
+    const b64 = bytesToBase64(romImage.subarray(start, start + len));
+    for (let i = 0; i < b64.length; i += 76) lines.push(b64.slice(i, i + 76));
+  }
+  return lines.join("\n") + "\n";
+}
+
+function importRomText(text) {
+  const cleaned = String(text ?? "").replace(/^\uFEFF/, "");
+  const rawLines = cleaned.split(/\r?\n/);
+  const firstLine = rawLines.find(line => {
+    const t = line.trim();
+    return t !== "" && !t.startsWith(";");
+  });
+  if (!firstLine) throw new Error("Empty ROM file");
+  if (!/^BSROM\s+1$/i.test(firstLine.trim())) {
+    if (/^[\s01]+$/.test(cleaned) && cleaned.replace(/\s+/g, "").length > 0) {
+      romImage = legacyBitsToRom(cleaned.replace(/\s+/g, ""));
+      setRomBank(0);
+      return { banks: 1, legacy: true };
+    }
+    throw new Error("Not a BSROM 1 text file");
+  }
+  const next = new Uint8Array(ROM_SIZE);
+  let bank = -1;
+  let bankLen = 0;
+  let parts = [];
+  let bankCount = 0;
+  let headerSeen = false;
+  const flushBank = () => {
+    if (bank < 0) return;
+    let bytes;
+    try {
+      bytes = base64ToBytes(parts.join(""));
+    } catch (err) {
+      throw new Error(`Invalid base64 in bank ${bank}`);
+    }
+    const len = Math.min(bankLen, bytes.length, ROM_BANK_SIZE);
+    next.set(bytes.subarray(0, len), bank * ROM_BANK_SIZE);
+    bank = -1;
+    parts = [];
+    bankCount++;
+  };
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(";")) continue;
+    if (!headerSeen) {
+      headerSeen = true;
+      continue;
+    }
+    const bankMatch = /^BANK\s+(\d+)\s+(\d+)$/i.exec(trimmed);
+    if (bankMatch) {
+      flushBank();
+      const b = Number(bankMatch[1]);
+      const len = Number(bankMatch[2]);
+      if (!Number.isInteger(b) || b < 0 || b >= ROM_BANK_COUNT) {
+        throw new Error(`Invalid bank number ${bankMatch[1]}`);
+      }
+      if (!Number.isInteger(len) || len < 0 || len > ROM_BANK_SIZE) {
+        throw new Error(`Invalid bank length ${bankMatch[2]}`);
+      }
+      bank = b;
+      bankLen = len;
+      parts = [];
+      continue;
+    }
+    if (bank < 0) throw new Error("Unexpected data before BANK line");
+    parts.push(trimmed.replace(/\s+/g, ""));
+  }
+  flushBank();
+  romImage = next;
+  setRomBank(0);
+  return { banks: bankCount, legacy: false };
+}
 
 let width = 256;
 let height = 128;
@@ -428,7 +555,7 @@ function emulate(str) {
   }
   textureVersion++;
   markMemoryDirty();
-  hdd = hddElt.value.replace(/\n+/g, "").split("");
+  setRomBank(0);
   cursor = 0;
   timerStartTime = performance.now();
   frameCounter = 0;
@@ -533,7 +660,13 @@ function execute() {
         let target = bin2dec(readPointer16(cursor+2)+readPointer(cursor+4))*8;
         let length = bin2dec(readPointer16(cursor+3)+readPointer(cursor+6))*8;
         for (let i = 0; i < length; i++) {
-          mData[target+i] = hdd[source+i]-0;
+          const bitIndex = source + i;
+          const byteIndex = Math.floor(bitIndex / 8);
+          let bit = 0;
+          if (byteIndex >= 0 && byteIndex < ROM_BANK_SIZE) {
+            bit = (romImage[byteIndex] >> (7 - (bitIndex & 7))) & 1;
+          }
+          mData[target+i] = bit;
         }
         textureVersion++;
         markMemoryDirty();
@@ -785,11 +918,16 @@ function execute() {
       break;
     case CMDs.indexOf("IPT16")://IPT16
       (()=>{
-        let source = bin2dec(readPointer16(cursor+1))*8;
+        let offset = bin2dec(readPointer16(cursor+1));
         let target = bin2dec(readPointer16(cursor+2))*8;
-        let length = bin2dec(readPointer16(cursor+3))*8;
+        let length = bin2dec(readPointer16(cursor+3));
+        const bankBase = romBank * ROM_BANK_SIZE;
         for (let i = 0; i < length; i++) {
-          mData[target+i] = (hdd[source+i]??0)-0;
+          const byte = romImage[bankBase + ((offset + i) & 0xFFFF)];
+          const dest = target + i * 8;
+          for (let bit = 0; bit < 8; bit++) {
+            mData[dest + bit] = (byte >> (7 - bit)) & 1;
+          }
         }
         textureVersion++;
         markMemoryDirty();
@@ -862,14 +1000,23 @@ function execute() {
     case CMDs.indexOf("XPT16")://XPT16
       (()=>{
         let source = bin2dec(readPointer16(cursor+1))*8;
-        let target = bin2dec(readPointer16(cursor+2))*8;
-        let length = bin2dec(readPointer16(cursor+3))*8;
+        let offset = bin2dec(readPointer16(cursor+2));
+        let length = bin2dec(readPointer16(cursor+3));
+        const bankBase = romBank * ROM_BANK_SIZE;
         for (let i = 0; i < length; i++) {
-          hdd[target+i] = mData[source+i]-0;
+          let byte = 0;
+          const src = source + i * 8;
+          for (let bit = 0; bit < 8; bit++) {
+            byte = (byte << 1) | (mData[src + bit] ? 1 : 0);
+          }
+          romImage[bankBase + ((offset + i) & 0xFFFF)] = byte;
         }
-        hddElt.value = hdd.join("").replace(/(.{8})/g, "$1\n");
       })();
       cursor+=4;
+    break;
+    case CMDs.indexOf("ROMB")://ROMB
+      setRomBank(bin2dec(readPointer(cursor+1)));
+      cursor+=2;
     break;
     case CMDs.indexOf("GPBTN")://GPBTN
       (()=>{
@@ -1489,17 +1636,7 @@ overclockBtn.addEventListener("click", () => {
   applyOverclock(!overclocked, true);
 });
 
-document.getElementById("copy-rom").addEventListener("click", () => {
-  var copyText = document.getElementById("copy-rom-text");
-  copyText.value = hdd.replace(/(.{8})/g, "$1\n");
 
-  // Select the text field
-  copyText.select();
-  copyText.setSelectionRange(0, 99999); // For mobile devices
-
-   // Copy the text inside the text field
-  navigator.clipboard.writeText(copyText.value);
-});
 
 document.getElementById("screen-color").addEventListener("change", (e) => {
   screenColor = e.target.value;
@@ -1516,4 +1653,19 @@ const keyCode = {
   "ArrowRight":3,
   "ArrowDown":4,
   "Space":5,
-}
+};
+
+// Migrate one legacy bit-text ROM (localStorage "hdd") into bank 0 once.
+(function migrateLegacyRom() {
+  try {
+    const legacy = localStorage.getItem("hdd");
+    if (legacy !== null) {
+      if (/^[\s01]+$/.test(legacy)) {
+        const bits = legacy.replace(/\s+/g, "");
+        if (bits.length) romImage = legacyBitsToRom(bits);
+      }
+      localStorage.removeItem("hdd");
+    }
+  } catch (e) {}
+  updateRomBankDisplay();
+})();
