@@ -1,0 +1,600 @@
+; terminal-paged.bs v2.5.1 - Vaffellim's terminal expanded with ROM pages
+;
+; v2.5.1: cursor underline erase in frame now redraws the current cell
+; and the cell below it (if y < 230). Because the underline sits at
+; y+11, erasing it in black previously sliced through tall/descender
+; glyphs on the current row and top pixels ($ and ^) on the row below.
+;
+; v2.5.0: SHIFT support. Printable keys are converted from Windows
+; virtual-key codes to ASCII before they are stored or drawn. OEM
+; punctuation keys now type their unshifted symbols, SHIFT turns
+; them into their shifted symbols, and SHIFT+0..9 types the symbol
+; above the digit. Stored page cells are plain ASCII, so the ROM
+; format and full-page redraw work unchanged.
+;
+; v2.4.5: cell wipe moved down to y+1..y+10. glyphs render a row
+; below their draw position, so the old y..y+9 window clipped the
+; row above and left bottom pixel rows behind.
+;
+; v2.4.4: backspace never erased live - it drew a space with txt,
+; but txt blends glyphs, so blank-over-letter changes nothing; the
+; fix only showed after a full re-render. Cells are now wiped with
+; 10 thin black lft fills before redrawing (no rect command needed).
+; prn2 wipes too, so typing over an existing glyph no longer blends.
+;
+; v2.4.3: v2.4.2's guesses were wrong. XPT16/IPT16 touch only RAM and
+; ROM, never registers (Kim). Worse, the "insurance" export added to
+; pgload re-saved the current buffer over the DESTINATION page in ROM
+; before importing it, so every page converged to the same content.
+; And the 8-row render deaths were the step budget, not corruption:
+; a switch frame paid for the keymap scan, XPT16, IPT16 and a
+; 744-cell render inside 20000 steps and the watchdog cut it down.
+; Fix: pgload imports only, and the full render is split into two
+; 12-row halves on consecutive frames - fullrender 3 arms on the
+; transfer frame, 1 renders rows 0..11, 2 renders rows 12..23,
+; 0 idle. Kept from v2.4.2: pen goes green after the black underline
+; erase and white before the underline draw.
+;
+; v2.4.1 (Kim): clb() at the start of the full render. txt blends
+; glyphs onto the screen instead of painting a background, so a
+; page switch without clb ghosts the old page under the new one.
+;
+; v2.3 strobed: clb wiped the screen every frame while only 1/8 of the
+; page re-rendered per frame. v2.4 drops per-frame clb: typed and
+; erased cells draw themselves inline, the cursor line erases itself
+; in black before moving, and the full render runs only on page
+; switches and startup, split over consecutive frames to fit budget.
+;
+; typing auto-advances, backspace (8) deletes, enter (13) new row,
+; pageup (33) / pagedown (34) switch 8 pages of 744 chars (31x24).
+; switching exports the working page to ROM (XPT16) and imports the
+; target page back (IPT16). page number shown top-right.
+;
+; RAM map (data sits at the top, clear of the ~708-byte binary):
+;   3288..4031  working page, 744 chars
+;   4032..4063  keyboard bitmap, current frame
+;   4064..4095  keyboard bitmap, previous frame
+; ROM map:
+;   page N at address N*744
+;
+; scancodes are Windows VK style, matching the original terminal:
+; 8 backspace, 13 enter, 33 pgup, 34 pgdn, 37/38/39/40 arrows.
+
+; ---- vars
+var sc = 0
+var pressed = 0
+var acc = 0
+var bitw = 0
+var wsc = 0
+var prv = 0
+var cb = 0
+var pb = 0
+var bt = 0
+var ch = 0
+var x = 0
+var y = 0
+var rx = 0
+var ry = 0
+var t = 0
+var t2 = 0
+var pd = 0
+var bxe = 0         ; wipe helper: x + 7, right edge of a cell
+var pageb = 0       ; page counter, byte 0..7
+var fullrender = 3  ; 3 = arm, 1 = top half next, 2 = bottom half next, 0 = idle
+var flag = 0        ; receives eql16 results
+var page16 :u16 = 0
+var romaddr :u16 = 0
+var memposition :u16 = 3288
+var ad :u16 = 0
+var ad2 :u16 = 0
+var t16 :u16 = 0
+var rowleft = 0      ; rows left in the current render half
+var colc = 0         ; render column counter, 0..30
+var pagebase :u16 = 3288
+var mapbase :u16 = 4032
+var prevbase :u16 = 4064
+var kend :u16 = 4031
+var k744 :u16 = 744
+var k4064 :u16 = 4064
+var k4096 :u16 = 4096
+var k31 :u16 = 31
+var k372 :u16 = 372  ; 12 rows * 31 cols, buffer offset of row 12
+var k816 :u16 = 8
+var shiftbits = 0         ; keyboard-map byte 2 from the current frame
+var shiftaddr :u16 = 4034 ; mapbase + 2: scancodes 16..23, Shift is bit 7
+var redrawcur = 0         ; 1 = redraw wiped cell (print), 0 = leave blank (backspace)
+var bch = 0               ; neighbouring cell glyph during column refresh
+var below :u16 = 0        ; neighbouring cell address during column refresh
+
+; ---- init: load page 0 from ROM, zero previous-frame keymap
+cpy(pageb, page16)
+mlt16(page16, k744, romaddr)
+ipt16(romaddr, pagebase, k744)
+cpy16(prevbase, ad)
+loc:initprev
+    put16(0, ad)
+    inc16(ad)
+    eql16(ad, k4096, flag)
+    eql(flag, 1, to:initprvd)
+    jmp(to:initprev)
+loc:initprvd
+
+loc:frame
+    ; erase the old cursor underline in black before anything moves
+    rgb(0, 0, 0)
+    cpy(y, t)
+    t = t + 11
+    cpy(x, t2)
+    t2 = t2 + 7
+    lft(x, t, t2, t)
+    ; pen back to text green: dispatch-time txt draws in this color
+    rgb(120, 255, 120)
+    ; restore any glyph pixels the cursor underline erase touched
+    ; (y+11 crosses both the current row's tall/descender glyphs
+    ; and row+1's top pixels such as $ and ^).
+    ret16(memposition, bch)
+    eql(bch, 0, to:curcurblank)
+    jmp(to:curcurdraw)
+loc:curcurblank
+    cpy(32, bch)
+loc:curcurdraw
+    txt(x, y, bch)
+    eql(y, 230, to:curnobelow)
+    add16(memposition, k31, below)
+    ret16(below, bch)
+    eql(bch, 0, to:curblwblank)
+    jmp(to:curblwdraw)
+loc:curblwblank
+    cpy(32, bch)
+loc:curblwdraw
+    cpy(y, t)
+    t = t + 10
+    txt(x, t, bch)
+loc:curnobelow
+
+    ; ---- scan 256 scancodes into 4032..4063.
+    ; bytes that changed since last frame get their 8 bits walked,
+    ; and newly-pressed keys (set now, clear before) are dispatched.
+    cpy(0, sc)
+    cpy16(mapbase, ad)
+    cpy16(prevbase, ad2)
+loc:scanbyte
+    cpy(0, acc)
+    cpy(128, bitw)
+loc:scanbit
+    btn(sc, pressed)
+    pressed = pressed * bitw
+    acc = acc + pressed
+    bsr(bitw, bitw)
+    inc(sc)
+    gth(bitw, 0, to:scanbit)
+    put16(acc, ad)
+    ret16(ad2, prv)
+    eql(acc, prv, to:samebyte)
+    cpy(acc, cb)
+    cpy(prv, pb)
+    cpy(0, bt)
+    cpy(sc, wsc)
+    wsc = wsc - 8
+loc:diffbit
+    lth(cb, 128, to:dnext)
+    lth(pb, 128, to:dnew)
+    jmp(to:dnext)
+loc:dnew
+    ; ---- dispatch on scancode
+    eql(wsc, 37, to:kleft)
+    eql(wsc, 39, to:kright)
+    eql(wsc, 38, to:kup)
+    eql(wsc, 40, to:kdown)
+    eql(wsc, 33, to:pgup)
+    eql(wsc, 34, to:pgdn)
+    eql(wsc, 8, to:bksp)
+    eql(wsc, 13, to:enterr)
+    lth(wsc, 32, to:dnext)
+    jmp(to:prn2)
+loc:prn2
+    cpy(wsc, ch)                ; default: character is the key itself
+    ; ---- translate the virtual-key code into ASCII.
+    ; scancode 16 is SHIFT. The current-frame keyboard bitmap stores
+    ; scancodes 16..23 in byte 2 (4034), with SHIFT in bit 7.
+    ret16(shiftaddr, shiftbits)
+
+    ; Space is Space either way.
+    eql(wsc, 32, to:emit)
+    gth(wsc, 47, to:chkdigit)
+    jmp(to:dnext)
+loc:chkdigit
+    lth(wsc, 58, to:dodigit)   ; 48..57: digit row
+    gth(wsc, 64, to:chkupper)
+    jmp(to:dnext)              ; 58..64: unmapped
+loc:chkupper
+    lth(wsc, 91, to:emit)      ; 65..90: A..Z already uppercase ASCII
+    jmp(to:chkoem)
+loc:dodigit
+    ; digits are ASCII 48..57 when unshifted; map to symbols when shifted
+    lth(shiftbits, 128, to:emit)
+    eql(wsc, 48, to:sh0)
+    eql(wsc, 49, to:sh1)
+    eql(wsc, 50, to:sh2)
+    eql(wsc, 51, to:sh3)
+    eql(wsc, 52, to:sh4)
+    eql(wsc, 53, to:sh5)
+    eql(wsc, 54, to:sh6)
+    eql(wsc, 55, to:sh7)
+    eql(wsc, 56, to:sh8)
+    eql(wsc, 57, to:sh9)
+    jmp(to:dnext)
+loc:sh0
+    ch = 41
+    jmp(to:emit)
+loc:sh1
+    ch = 33
+    jmp(to:emit)
+loc:sh2
+    ch = 64
+    jmp(to:emit)
+loc:sh3
+    ch = 35
+    jmp(to:emit)
+loc:sh4
+    ch = 36
+    jmp(to:emit)
+loc:sh5
+    ch = 37
+    jmp(to:emit)
+loc:sh6
+    ch = 94
+    jmp(to:emit)
+loc:sh7
+    ch = 38
+    jmp(to:emit)
+loc:sh8
+    ch = 42
+    jmp(to:emit)
+loc:sh9
+    ch = 40
+    jmp(to:emit)
+loc:chkoem
+    ; OEM punctuation virtual keys: 186..192 and 219..222
+    lth(shiftbits, 128, to:oemplain)
+    eql(wsc, 186, to:ssemi)
+    eql(wsc, 187, to:seq)
+    eql(wsc, 188, to:scomma)
+    eql(wsc, 189, to:sminus)
+    eql(wsc, 190, to:speriod)
+    eql(wsc, 191, to:sslash)
+    eql(wsc, 192, to:sgrave)
+    eql(wsc, 219, to:slbrack)
+    eql(wsc, 220, to:sbslash)
+    eql(wsc, 221, to:srbrack)
+    eql(wsc, 222, to:squote)
+    jmp(to:dnext)
+loc:ssemi
+    ch = 58
+    jmp(to:emit)
+loc:seq
+    ch = 43
+    jmp(to:emit)
+loc:scomma
+    ch = 60
+    jmp(to:emit)
+loc:sminus
+    ch = 95
+    jmp(to:emit)
+loc:speriod
+    ch = 62
+    jmp(to:emit)
+loc:sslash
+    ch = 63
+    jmp(to:emit)
+loc:sgrave
+    ch = 126
+    jmp(to:emit)
+loc:slbrack
+    ch = 123
+    jmp(to:emit)
+loc:sbslash
+    ch = 124
+    jmp(to:emit)
+loc:srbrack
+    ch = 125
+    jmp(to:emit)
+loc:squote
+    ch = 34
+    jmp(to:emit)
+loc:oemplain
+    eql(wsc, 186, to:usemi)
+    eql(wsc, 187, to:ueq)
+    eql(wsc, 188, to:ucomma)
+    eql(wsc, 189, to:uminus)
+    eql(wsc, 190, to:uperiod)
+    eql(wsc, 191, to:uslash)
+    eql(wsc, 192, to:ugrave)
+    eql(wsc, 219, to:ulbrack)
+    eql(wsc, 220, to:ubslash)
+    eql(wsc, 221, to:urbrack)
+    eql(wsc, 222, to:uquote)
+    jmp(to:dnext)
+loc:usemi
+    ch = 59
+    jmp(to:emit)
+loc:ueq
+    ch = 61
+    jmp(to:emit)
+loc:ucomma
+    ch = 44
+    jmp(to:emit)
+loc:uminus
+    ch = 45
+    jmp(to:emit)
+loc:uperiod
+    ch = 46
+    jmp(to:emit)
+loc:uslash
+    ch = 47
+    jmp(to:emit)
+loc:ugrave
+    ch = 96
+    jmp(to:emit)
+loc:ulbrack
+    ch = 91
+    jmp(to:emit)
+loc:ubslash
+    ch = 92
+    jmp(to:emit)
+loc:urbrack
+    ch = 93
+    jmp(to:emit)
+loc:uquote
+    ch = 39
+    jmp(to:emit)
+loc:emit
+    ; write the ASCII char at the cursor, refresh its column, advance
+    put16(ch, memposition)
+    cpy(1, redrawcur)
+    jmp(to:dotwipe)
+loc:dotwipe
+    ; wipe rows y+1..y+13 black (descenders reach y+14). txt blends,
+    ; so the old glyph must be cleared before the new one is drawn.
+    rgb(0, 0, 0)
+    cpy(x, bxe)
+    bxe = bxe + 7
+    cpy(y, t2)
+    cpy(14, t)      ; rows y..y+13: top pixels of ^ and $ through descenders
+loc:pwipe
+    lft(x, t2, bxe, t2)
+    inc(t2)
+    t = t - 1
+    gth(t, 0, to:pwipe)
+    rgb(120, 255, 120)
+
+    ; the tall wipe reaches into the neighbouring rows of this column.
+    ; redraw the cell above (same x, y-10) if there is one.
+    eql(y, 0, to:noabove)
+    sub16(memposition, k31, below)
+    ret16(below, bch)
+    eql(bch, 0, to:aboveblank)
+    jmp(to:drawabove)
+loc:aboveblank
+    cpy(32, bch)
+loc:drawabove
+    cpy(y, t)
+    t = t - 10
+    txt(x, t, bch)
+loc:noabove
+
+    ; redraw the current cell only when printing, not when backspacing.
+    eql(redrawcur, 1, to:drawcur)
+    jmp(to:dobelow)
+loc:drawcur
+    txt(x, y, ch)
+loc:dobelow
+
+    ; redraw the cell below (same x, y+10) if there is one.
+    eql(y, 230, to:refreshend)
+    add16(memposition, k31, below)
+    ret16(below, bch)
+    eql(bch, 0, to:belowblank)
+    jmp(to:drawbelow)
+loc:belowblank
+    cpy(32, bch)
+loc:drawbelow
+    cpy(y, t)
+    t = t + 10
+    txt(x, t, bch)
+loc:refreshend
+    eql(redrawcur, 1, to:emitadv)
+    jmp(to:dnext)
+loc:emitadv
+    eql16(memposition, kend, flag)
+    eql(flag, 1, to:dnext)
+    inc16(memposition)
+    x = x + 8
+    eql(x, 248, to:advw)
+    jmp(to:dnext)
+loc:advw
+    cpy(0, x)
+    y = y + 10
+    jmp(to:dnext)
+
+loc:kright
+    eql(x, 240, to:dnext)
+    x = x + 8
+    inc16(memposition)
+    jmp(to:dnext)
+loc:kleft
+    eql(x, 0, to:dnext)
+    x = x - 8
+    dec16(memposition)
+    jmp(to:dnext)
+loc:kup
+    eql(y, 0, to:dnext)
+    y = y - 10
+    sub16(memposition, k31, t16)
+    cpy16(t16, memposition)
+    jmp(to:dnext)
+loc:kdown
+    eql(y, 230, to:dnext)
+    y = y + 10
+    add16(memposition, k31, t16)
+    cpy16(t16, memposition)
+    jmp(to:dnext)
+
+loc:bksp
+    eql16(memposition, pagebase, flag)
+    eql(flag, 1, to:dnext)
+    eql(x, 0, to:bkspw)
+    x = x - 8
+    jmp(to:bkspd)
+loc:bkspw
+    cpy(240, x)
+    y = y - 10
+loc:bkspd
+    dec16(memposition)
+    put16(0, memposition)
+    ; wipe the cell and restore any neighbour text the tall wipe covered
+    cpy(0, redrawcur)
+    jmp(to:dotwipe)
+
+loc:enterr
+    eql16(memposition, kend, flag)
+    eql(flag, 1, to:dnext)
+    inc16(memposition)
+    x = x + 8
+    eql(x, 248, to:enterw)
+    jmp(to:enterr)
+loc:enterw
+    cpy(0, x)
+    y = y + 10
+    jmp(to:dnext)
+
+loc:pgup
+    ; save working page to ROM
+    cpy(pageb, page16)
+    mlt16(page16, k744, romaddr)
+    xpt16(pagebase, romaddr, k744)
+    pageb = pageb - 1
+    eql(pageb, 255, to:pguw)
+    jmp(to:pgload)
+loc:pguw
+    cpy(7, pageb)
+    jmp(to:pgload)
+loc:pgdn
+    cpy(pageb, page16)
+    mlt16(page16, k744, romaddr)
+    xpt16(pagebase, romaddr, k744)
+    pageb = pageb + 1
+    eql(pageb, 8, to:pgdw)
+    jmp(to:pgload)
+loc:pgdw
+    cpy(0, pageb)
+loc:pgload
+    ; load new page over the buffer, home cursor, arm the render.
+    ; no export here: pgup/pgdn already saved the working page, and a
+    ; second export would overwrite the destination page in ROM with
+    ; the old content (the v2.4.2 bug that made every page identical).
+    cpy(pageb, page16)
+    mlt16(page16, k744, romaddr)
+    ipt16(romaddr, pagebase, k744)
+    cpy16(pagebase, memposition)
+    cpy(0, x)
+    cpy(0, y)
+    cpy(3, fullrender)
+    jmp(to:dnext)
+
+loc:dnext
+    bsl(cb, cb)
+    bsl(pb, pb)
+    inc(wsc)
+    inc(bt)
+    eql(bt, 8, to:dbytedone)
+    jmp(to:diffbit)
+loc:dbytedone
+loc:samebyte
+    ; current bitmap becomes previous for this byte
+    put16(acc, ad2)
+    inc16(ad)
+    inc16(ad2)
+    eql16(ad2, k4096, flag)
+    eql(flag, 1, to:scandone)
+    jmp(to:scanbyte)
+loc:scandone
+
+    ; ---- full page render, split over consecutive frames.
+    ; 3 = armed on a transfer frame: burn this one, render next,
+    ; so the frame that pays for XPT16/IPT16 never also renders.
+    eql(fullrender, 3, to:farm)
+    eql(fullrender, 1, to:dofull)
+    eql(fullrender, 2, to:dofull)
+    jmp(to:nofull)
+loc:farm
+    cpy(1, fullrender)
+    jmp(to:nofull)
+loc:dofull
+    eql(fullrender, 1, to:fsetupa)
+    jmp(to:fsetupb)
+loc:fsetupa
+    ; top half: clear screen, indicator, rows 0..11
+    clb()
+    rgb(120, 255, 120)
+    cpy16(pagebase, ad)
+    cpy(0, rx)
+    cpy(0, ry)
+    cpy(12, rowleft)
+    ; ---- page indicator, top right. drawn only on full renders:
+    ; txt blends additively, so every-frame redraws thicken the glyphs.
+    rgb(255, 255, 255)
+    pd = pageb + 48
+    txt(232, 0, 80)
+    txt(240, 0, pd)
+    rgb(120, 255, 120)
+    jmp(to:fgo)
+loc:fsetupb
+    ; bottom half: rows 12..23, buffer offset 12*31 = 372
+    rgb(120, 255, 120)
+    cpy16(pagebase, ad)
+    add16(ad, k372, t16)
+    cpy16(t16, ad)
+    cpy(0, rx)
+    cpy(120, ry)
+    cpy(12, rowleft)
+loc:fgo
+loc:frow
+    cpy(0, colc)
+loc:fcol
+    ret16(ad, ch)
+    eql(ch, 0, to:fspc)
+    jmp(to:fdraw)
+loc:fspc
+    cpy(32, ch)
+loc:fdraw
+    txt(rx, ry, ch)
+    inc16(ad)
+    rx = rx + 8
+    inc(colc)
+    eql(colc, 31, to:frowdone)
+    jmp(to:fcol)
+loc:frowdone
+    cpy(0, rx)
+    ry = ry + 10
+    rowleft = rowleft - 1
+    gth(rowleft, 0, to:frow)
+    ; half done: queue the other half, or finish
+    eql(fullrender, 1, to:fqueb)
+    cpy(0, fullrender)
+    jmp(to:nofull)
+loc:fqueb
+    cpy(2, fullrender)
+loc:nofull
+
+    ; ---- cursor underline, always white
+    rgb(255, 255, 255)
+    cpy(y, t)
+    t = t + 11
+    cpy(x, t2)
+    t2 = t2 + 7
+    lft(x, t, t2, t)
+
+    syn()
+    dly(1)
+    jmp(to:frame)

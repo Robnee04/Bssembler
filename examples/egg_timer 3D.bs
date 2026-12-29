@@ -1,0 +1,1352 @@
+; egg_timer.bs
+;
+; A 3D rotating egg timer powered by the TIME16 hardware timer.
+; The dial is a shaded 3D egg-shaped body with a rotating ring of dots,
+; five-second tick lines and second numbers. A fixed red pointer marks
+; the remaining seconds, and a digital MM:SS readout sits above it.
+;
+; Controls (click with the mouse):
+;   1m     start a 1 minute countdown
+;   3m     start a 3 minute countdown
+;   5m     start a 5 minute countdown
+;   10m    start a 10 minute countdown
+;   RESET  stop the timer and clear it to 00:00
+;
+; Tip: turn Overclock on before Execute so the animation stays smooth.
+
+; --- RAM addresses (static tables live above the program) ---
+var TOP_RING:u16 = 3360u16
+var MID_RING:u16 = 3426u16
+var BOT_RING:u16 = 3492u16
+var SIDE_COL:u16 = 3558u16
+var HALO:u16 = 3750u16
+var SHADOW:u16 = 3814u16
+var KNOB_OUT:u16 = 3878u16
+var KNOB_IN:u16 = 3910u16
+var POINTER:u16 = 3942u16
+var BG_RECT:u16 = 3948u16
+var TMPL_A:u16 = 3956u16
+var TMPL_B:u16 = 3980u16
+var POLYBUF:u16 = 4004u16
+var BTN_TABLE:u16 = 4012u16
+var BTN_LABELS:u16 = 4032u16
+var STR_EGG:u16 = 4051u16
+var STR_DONE:u16 = 4061u16
+
+; --- shared u16 constants ---
+var C64:u16 = 64u16
+var SH7:u16 = 7u16
+var SH8:u16 = 8u16
+var S1:u16 = 1u16
+var C2:u16 = 2u16
+var C6:u16 = 6u16
+var C55:u16 = 55u16
+var C255:u16 = 255u16
+var K60:u16 = 60u16
+var K1000:u16 = 1000u16
+var KBELL:u16 = 300u16
+var STEP:u16 = 1092u16
+var STEP5:u16 = 5460u16
+var ZERO16:u16 = 0u16
+
+; --- timer / state ---
+var remaining:u16 = 300u16
+var frac:u16 = 0
+var lastMs:u16 = 0
+var nowMs:u16 = 0
+var delta:u16 = 0
+var running = 1
+var done = 0
+var active = 2
+var hover = 255
+var mx = 0
+var my = 0
+var mb = 0
+var prevMb = 0
+
+; --- geometry / math working variables ---
+var pRX = 0
+var pRY = 0
+var pOX = 0
+var pOY = 0
+var s16:u16 = 0
+var c16:u16 = 0
+var angle8 = 0
+var angle2 = 0
+var px8 = 0
+var py8 = 0
+var tmp16:u16 = 0
+var w16:u16 = 0
+
+; --- drawing / loop scratch ---
+var i = 0
+var j = 0
+var a = 0
+var b = 0
+var c = 0
+var d = 0
+var cnt = 0
+var ch = 0
+var tx = 0
+var ty = 0
+var tw = 0
+var off = 0
+
+; --- body / button colours ---
+var br = 0
+var bg = 0
+var bb = 0
+var cl = 0
+var fillR = 0
+var fillG = 0
+var fillB = 0
+var edgeR = 0
+var edgeG = 0
+var edgeB = 0
+var textR = 0
+var textG = 0
+var textB = 0
+
+; --- dial / animation ---
+var rsec16:u16 = 0
+var rot16:u16 = 0
+var negRot:u16 = 0
+var ang16:u16 = 0
+var rsec8 = 0
+var p1x = 0
+var p1y = 0
+var numVal = 0
+var tens = 0
+var ones = 0
+
+; --- text and button helpers ---
+var sp:u16 = 0
+var slen = 0
+var si = 0
+var sch = 0
+var bp:u16 = 0
+var lp:u16 = 0
+var bi = 0
+var bx = 0
+var by = 0
+var bw = 0
+var bh = 0
+var lblen = 0
+var origX:u16 = 0
+var origY:u16 = 0
+var tmplAdr:u16 = 0
+
+; --- side / ellipse setup ---
+var ep:u16 = 0
+var ecount = 0
+var estep16:u16 = 0
+var colPtr:u16 = 0
+var tP:u16 = 0
+var mP:u16 = 0
+var bP:u16 = 0
+var u16tmp:u16 = 0
+
+; --- digital readout ---
+var mins16:u16 = 0
+var secs16:u16 = 0
+var mins8 = 0
+var secs8 = 0
+var d0 = 0
+var d1 = 0
+var d2 = 0
+var d3 = 0
+var TEN = 10
+
+; ============================================================
+; Startup: static tables
+; ============================================================
+cpy16(BG_RECT, ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 255
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 255
+put16(d, ep)
+inc16(ep)
+d = 255
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 255
+put16(d, ep)
+inc16(ep)
+
+cpy16(POINTER, ep)
+d = 121
+put16(d, ep)
+inc16(ep)
+d = 67
+put16(d, ep)
+inc16(ep)
+d = 135
+put16(d, ep)
+inc16(ep)
+d = 67
+put16(d, ep)
+inc16(ep)
+d = 128
+put16(d, ep)
+inc16(ep)
+d = 88
+put16(d, ep)
+inc16(ep)
+
+; rounded pill template, 42 x 22
+cpy16(TMPL_A, ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 36
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 40
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 16
+put16(d, ep)
+inc16(ep)
+d = 40
+put16(d, ep)
+inc16(ep)
+d = 20
+put16(d, ep)
+inc16(ep)
+d = 36
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 20
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 16
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+
+; rounded pill template, 58 x 22
+cpy16(TMPL_B, ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 52
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 56
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 58
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 58
+put16(d, ep)
+inc16(ep)
+d = 16
+put16(d, ep)
+inc16(ep)
+d = 56
+put16(d, ep)
+inc16(ep)
+d = 20
+put16(d, ep)
+inc16(ep)
+d = 52
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 20
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 16
+put16(d, ep)
+inc16(ep)
+d = 0
+put16(d, ep)
+inc16(ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+
+; button table: x, y, width, height
+cpy16(BTN_TABLE, ep)
+d = 6
+put16(d, ep)
+inc16(ep)
+d = 224
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 52
+put16(d, ep)
+inc16(ep)
+d = 224
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 98
+put16(d, ep)
+inc16(ep)
+d = 224
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 144
+put16(d, ep)
+inc16(ep)
+d = 224
+put16(d, ep)
+inc16(ep)
+d = 42
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+d = 190
+put16(d, ep)
+inc16(ep)
+d = 224
+put16(d, ep)
+inc16(ep)
+d = 58
+put16(d, ep)
+inc16(ep)
+d = 22
+put16(d, ep)
+inc16(ep)
+
+; length-prefixed button labels: 1m, 3m, 5m, 10m, RESET
+cpy16(BTN_LABELS, ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 49
+put16(d, ep)
+inc16(ep)
+d = 109
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 51
+put16(d, ep)
+inc16(ep)
+d = 109
+put16(d, ep)
+inc16(ep)
+d = 2
+put16(d, ep)
+inc16(ep)
+d = 53
+put16(d, ep)
+inc16(ep)
+d = 109
+put16(d, ep)
+inc16(ep)
+d = 3
+put16(d, ep)
+inc16(ep)
+d = 49
+put16(d, ep)
+inc16(ep)
+d = 48
+put16(d, ep)
+inc16(ep)
+d = 109
+put16(d, ep)
+inc16(ep)
+d = 5
+put16(d, ep)
+inc16(ep)
+d = 82
+put16(d, ep)
+inc16(ep)
+d = 69
+put16(d, ep)
+inc16(ep)
+d = 83
+put16(d, ep)
+inc16(ep)
+d = 69
+put16(d, ep)
+inc16(ep)
+d = 84
+put16(d, ep)
+inc16(ep)
+
+; length-prefixed "EGG TIMER"
+cpy16(STR_EGG, ep)
+d = 9
+put16(d, ep)
+inc16(ep)
+d = 69
+put16(d, ep)
+inc16(ep)
+d = 71
+put16(d, ep)
+inc16(ep)
+d = 71
+put16(d, ep)
+inc16(ep)
+d = 32
+put16(d, ep)
+inc16(ep)
+d = 84
+put16(d, ep)
+inc16(ep)
+d = 73
+put16(d, ep)
+inc16(ep)
+d = 77
+put16(d, ep)
+inc16(ep)
+d = 69
+put16(d, ep)
+inc16(ep)
+d = 82
+put16(d, ep)
+inc16(ep)
+
+; length-prefixed "TIME'S UP!"
+cpy16(STR_DONE, ep)
+d = 10
+put16(d, ep)
+inc16(ep)
+d = 84
+put16(d, ep)
+inc16(ep)
+d = 73
+put16(d, ep)
+inc16(ep)
+d = 77
+put16(d, ep)
+inc16(ep)
+d = 69
+put16(d, ep)
+inc16(ep)
+d = 39
+put16(d, ep)
+inc16(ep)
+d = 83
+put16(d, ep)
+inc16(ep)
+d = 32
+put16(d, ep)
+inc16(ep)
+d = 85
+put16(d, ep)
+inc16(ep)
+d = 80
+put16(d, ep)
+inc16(ep)
+d = 33
+put16(d, ep)
+inc16(ep)
+
+; ============================================================
+; Startup: build 3D geometry in RAM
+; ============================================================
+; top face rim (33 points; last repeats first)
+pRX = 64
+pRY = 35
+pOX = 64
+pOY = 153
+ecount = 33
+estep16 = 2048
+cpy16(TOP_RING, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; widest middle ring
+pRX = 74
+pRY = 41
+pOX = 54
+pOY = 167
+ecount = 33
+estep16 = 2048
+cpy16(MID_RING, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; bottom ring
+pRX = 60
+pRY = 34
+pOX = 68
+pOY = 179
+ecount = 33
+estep16 = 2048
+cpy16(BOT_RING, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; soft background halo
+pRX = 94
+pRY = 62
+pOX = 34
+pOY = 186
+ecount = 32
+estep16 = 2048
+cpy16(HALO, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; table shadow
+pRX = 78
+pRY = 13
+pOX = 50
+pOY = 198
+ecount = 32
+estep16 = 2048
+cpy16(SHADOW, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; centre knob outer and inner ellipses
+pRX = 20
+pRY = 11
+pOX = 108
+pOY = 130
+ecount = 16
+estep16 = 4096
+cpy16(KNOB_OUT, ep)
+psh(3)
+jmp(to:buildellipse)
+
+pRX = 14
+pRY = 7
+pOX = 112
+pOY = 124
+ecount = 16
+estep16 = 4096
+cpy16(KNOB_IN, ep)
+psh(3)
+jmp(to:buildellipse)
+
+; side wall colours: 32 segments x (upper RGB, lower RGB)
+br = 208
+bg = 100
+bb = 54
+cpy16(SIDE_COL, colPtr)
+angle8 = 0
+i = 0
+loc:color_loop
+add(angle8, 96, angle2)
+cos(angle2, cl)
+clr16(w16)
+cpy(cl, w16)
+add16(w16, C255, w16)
+bsr16(w16, S1)
+
+clr16(tmp16)
+cpy(br, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillR)
+put16(fillR, colPtr)
+inc16(colPtr)
+
+clr16(tmp16)
+cpy(bg, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillG)
+put16(fillG, colPtr)
+inc16(colPtr)
+
+clr16(tmp16)
+cpy(bb, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillB)
+put16(fillB, colPtr)
+inc16(colPtr)
+
+sub16(w16, C55, w16)
+
+clr16(tmp16)
+cpy(br, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillR)
+put16(fillR, colPtr)
+inc16(colPtr)
+
+clr16(tmp16)
+cpy(bg, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillG)
+put16(fillG, colPtr)
+inc16(colPtr)
+
+clr16(tmp16)
+cpy(bb, tmp16)
+mlt16(tmp16, w16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, fillB)
+put16(fillB, colPtr)
+inc16(colPtr)
+
+add(angle8, 8, angle8)
+inc(i)
+lth(i, 32, to:color_loop)
+
+; start with a 5 minute countdown and set up bell voices
+; channel 0: triangle, 1: sine, 2: triangle (default), 3: noise (default),
+; channel 4: sine (default)
+wave(0, 2)
+wave(1, 4)
+time16(lastMs)
+
+; ============================================================
+; Main loop
+; ============================================================
+loc:frame
+time16(nowMs)
+not16(lastMs, tmp16)
+inc16(tmp16)
+add16(nowMs, tmp16, delta)
+cpy16(nowMs, lastMs)
+
+; --- countdown using wrap-safe TIME16 deltas ---
+eql(running, 0, to:timer_not_running)
+add16(frac, delta, frac)
+loc:tick_loop
+lth16(frac, K1000, a)
+eql(a, 1, to:timer_done)
+sub16(frac, K1000, frac)
+eql16(remaining, ZERO16, a)
+eql(a, 1, to:timer_done)
+dec16(remaining)
+eql16(remaining, ZERO16, a)
+eql(a, 1, to:reached_zero)
+jmp(to:tick_loop)
+loc:reached_zero
+running = 0
+done = 1
+clr16(frac)
+psh(3)
+jmp(to:ringbell)
+jmp(to:timer_done)
+loc:timer_not_running
+eql(done, 0, to:timer_done)
+add16(frac, delta, frac)
+lth16(frac, KBELL, a)
+eql(a, 1, to:timer_done)
+sub16(frac, KBELL, frac)
+psh(3)
+jmp(to:ringbell)
+loc:timer_done
+
+; --- mouse position / button hover ---
+mpos(mx, my)
+mbtn(0, mb)
+hover = 255
+cpy16(BTN_TABLE, bp)
+i = 0
+loc:hover_loop
+ret16(bp, bx)
+inc16(bp)
+ret16(bp, by)
+inc16(bp)
+ret16(bp, bw)
+inc16(bp)
+ret16(bp, bh)
+inc16(bp)
+lth(mx, bx, to:hover_next)
+add(bx, bw, j)
+lth(mx, j, to:hover_xok)
+jmp(to:hover_next)
+loc:hover_xok
+lth(my, by, to:hover_next)
+add(by, bh, j)
+lth(my, j, to:hover_yok)
+jmp(to:hover_next)
+loc:hover_yok
+cpy(i, hover)
+jmp(to:hover_done)
+loc:hover_next
+inc(i)
+lth(i, 5, to:hover_loop)
+loc:hover_done
+
+; --- click handling (rising edge) ---
+eql(mb, 0, to:no_click)
+eql(prevMb, 0, to:check_hover)
+jmp(to:no_click)
+loc:check_hover
+eql(hover, 255, to:no_click)
+eql(hover, 0, to:click_1m)
+eql(hover, 1, to:click_3m)
+eql(hover, 2, to:click_5m)
+eql(hover, 3, to:click_10m)
+; reset button
+active = 4
+clr16(remaining)
+clr16(frac)
+running = 0
+done = 0
+jmp(to:no_click)
+loc:click_1m
+remaining = 60
+jmp(to:set_preset)
+loc:click_3m
+remaining = 180
+jmp(to:set_preset)
+loc:click_5m
+remaining = 300
+jmp(to:set_preset)
+loc:click_10m
+remaining = 600
+loc:set_preset
+active = hover
+running = 1
+done = 0
+clr16(frac)
+loc:no_click
+
+; --- compute dial rotation from remaining time (smooth while running) ---
+mod16(remaining, K60, rsec16)
+cpy(rsec16, rsec8)
+mlt16(rsec16, STEP, rot16)
+eql(running, 0, to:rot_ready)
+; frac * 70 / 64 = frac + (frac * 6 >> 6), computed without 16-bit overflow
+mlt16(frac, C6, tmp16)
+bsr16(tmp16, C6)
+add16(tmp16, frac, tmp16)
+not16(tmp16, tmp16)
+inc16(tmp16)
+add16(rot16, tmp16, rot16)
+loc:rot_ready
+not16(rot16, negRot)
+inc16(negRot)
+
+; ============================================================
+; Draw frame
+; ============================================================
+clb()
+
+; background and soft halo
+fillR = 10
+fillG = 18
+fillB = 26
+rgb(fillR, fillG, fillB)
+poly(0, 4, BG_RECT)
+fillR = 19
+fillG = 34
+fillB = 46
+rgb(fillR, fillG, fillB)
+poly(0, 32, HALO)
+
+; table shadow
+fillR = 4
+fillG = 8
+fillB = 12
+rgb(fillR, fillG, fillB)
+poly(0, 32, SHADOW)
+
+; --- 3D body side wall: 32 quads, upper and lower bands ---
+cpy16(TOP_RING, tP)
+cpy16(MID_RING, mP)
+cpy16(BOT_RING, bP)
+cpy16(SIDE_COL, colPtr)
+i = 0
+loc:side_loop
+; upper band quad: top_i, top_next, mid_next, mid_i
+cpy16(POLYBUF, w16)
+cpy16(tP, tmp16)
+psh(3)
+jmp(to:copypoint)
+add16(tP, C2, tmp16)
+psh(3)
+jmp(to:copypoint)
+add16(mP, C2, tmp16)
+psh(3)
+jmp(to:copypoint)
+cpy16(mP, tmp16)
+psh(3)
+jmp(to:copypoint)
+ret16(colPtr, fillR)
+inc16(colPtr)
+ret16(colPtr, fillG)
+inc16(colPtr)
+ret16(colPtr, fillB)
+inc16(colPtr)
+rgb(fillR, fillG, fillB)
+poly(0, 4, POLYBUF)
+
+; lower band quad: mid_i, mid_next, bot_next, bot_i
+cpy16(POLYBUF, w16)
+cpy16(mP, tmp16)
+psh(3)
+jmp(to:copypoint)
+add16(mP, C2, tmp16)
+psh(3)
+jmp(to:copypoint)
+add16(bP, C2, tmp16)
+psh(3)
+jmp(to:copypoint)
+cpy16(bP, tmp16)
+psh(3)
+jmp(to:copypoint)
+ret16(colPtr, fillR)
+inc16(colPtr)
+ret16(colPtr, fillG)
+inc16(colPtr)
+ret16(colPtr, fillB)
+inc16(colPtr)
+rgb(fillR, fillG, fillB)
+poly(0, 4, POLYBUF)
+
+add16(tP, C2, tP)
+add16(mP, C2, mP)
+add16(bP, C2, bP)
+inc(i)
+lth(i, 32, to:side_loop)
+
+; top face
+fillR = 245
+fillG = 232
+fillB = 203
+rgb(fillR, fillG, fillB)
+poly(0, 32, TOP_RING)
+fillR = 112
+fillG = 72
+fillB = 42
+rgb(fillR, fillG, fillB)
+poly(1, 32, TOP_RING)
+
+; --- 60 second dots ---
+fillR = 74
+fillG = 50
+fillB = 32
+rgb(fillR, fillG, fillB)
+ang16 = 0
+i = 0
+loc:dot_loop
+add16(ang16, negRot, tmp16)
+sin16(tmp16, s16)
+cos16(tmp16, c16)
+pRX = 54
+pRY = 30
+pOX = 74
+pOY = 148
+psh(3)
+jmp(to:calcpt)
+pnt(px8, py8)
+add16(ang16, STEP, ang16)
+inc(i)
+lth(i, 60, to:dot_loop)
+
+; --- 12 major five-second tick lines ---
+fillR = 190
+fillG = 68
+fillB = 44
+rgb(fillR, fillG, fillB)
+ang16 = 0
+i = 0
+loc:major_loop
+add16(ang16, negRot, tmp16)
+sin16(tmp16, s16)
+cos16(tmp16, c16)
+pRX = 52
+pRY = 29
+pOX = 76
+pOY = 147
+psh(3)
+jmp(to:calcpt)
+cpy(px8, p1x)
+cpy(py8, p1y)
+pRX = 64
+pRY = 35
+pOX = 64
+pOY = 153
+psh(3)
+jmp(to:calcpt)
+lft(p1x, p1y, px8, py8)
+add16(ang16, STEP5, ang16)
+inc(i)
+lth(i, 12, to:major_loop)
+
+; --- rotating second numbers (0, 10, 20 ... 50) ---
+ang16 = 0
+numVal = 0
+i = 0
+loc:num_loop
+add16(ang16, negRot, tmp16)
+sin16(tmp16, s16)
+cos16(tmp16, c16)
+pRX = 35
+pRY = 19
+pOX = 93
+pOY = 137
+psh(3)
+jmp(to:calcpt)
+div(numVal, TEN, tens)
+mod(numVal, TEN, ones)
+eql(numVal, rsec8, to:num_active)
+fillR = 72
+fillG = 48
+fillB = 30
+rgb(fillR, fillG, fillB)
+jmp(to:num_col_done)
+loc:num_active
+fillR = 198
+fillG = 60
+fillB = 40
+rgb(fillR, fillG, fillB)
+loc:num_col_done
+sub(py8, 6, ty)
+eql(tens, 0, to:num_single)
+sub(px8, 9, tx)
+add(tens, 48, ch)
+txt(tx, ty, ch)
+add(tx, 10, tx)
+add(ones, 48, ch)
+txt(tx, ty, ch)
+jmp(to:num_drawn)
+loc:num_single
+sub(px8, 4, tx)
+add(ones, 48, ch)
+txt(tx, ty, ch)
+loc:num_drawn
+add16(ang16, STEP5, ang16)
+add16(ang16, STEP5, ang16)
+add(numVal, 10, numVal)
+inc(i)
+lth(i, 6, to:num_loop)
+
+; fixed red pointer at the top of the dial
+fillR = 232
+fillG = 58
+fillB = 44
+rgb(fillR, fillG, fillB)
+poly(0, 3, POINTER)
+
+; centre knob
+fillR = 122
+fillG = 76
+fillB = 46
+rgb(fillR, fillG, fillB)
+poly(0, 16, KNOB_OUT)
+fillR = 224
+fillG = 186
+fillB = 130
+rgb(fillR, fillG, fillB)
+poly(0, 16, KNOB_IN)
+fillR = 250
+fillG = 236
+fillB = 198
+rgb(fillR, fillG, fillB)
+pnt(122, 114)
+pnt(123, 114)
+pnt(122, 115)
+
+; --- title ---
+eql(done, 0, to:title_normal)
+fillR = 255
+fillG = 138
+fillB = 70
+rgb(fillR, fillG, fillB)
+cpy16(STR_DONE, sp)
+tx = 68
+jmp(to:title_draw)
+loc:title_normal
+fillR = 242
+fillG = 230
+fillB = 200
+rgb(fillR, fillG, fillB)
+cpy16(STR_EGG, sp)
+tx = 76
+loc:title_draw
+ty = 4
+psh(3)
+jmp(to:drawstr)
+
+; --- digital MM:SS readout ---
+div16(remaining, K60, mins16)
+mod16(remaining, K60, secs16)
+cpy(mins16, mins8)
+cpy(secs16, secs8)
+div(mins8, TEN, d0)
+mod(mins8, TEN, d1)
+div(secs8, TEN, d2)
+mod(secs8, TEN, d3)
+eql(done, 0, to:dig_not_done)
+fillR = 255
+fillG = 150
+fillB = 80
+rgb(fillR, fillG, fillB)
+jmp(to:dig_col_done)
+loc:dig_not_done
+eql(running, 0, to:dig_idle)
+fillR = 250
+fillG = 244
+fillB = 225
+rgb(fillR, fillG, fillB)
+jmp(to:dig_col_done)
+loc:dig_idle
+fillR = 150
+fillG = 170
+fillB = 185
+rgb(fillR, fillG, fillB)
+loc:dig_col_done
+ty = 21
+tx = 98
+add(d0, 48, ch)
+txt(tx, ty, ch)
+add(tx, 12, tx)
+add(d1, 48, ch)
+txt(tx, ty, ch)
+add(tx, 12, tx)
+ch = 58
+txt(tx, ty, ch)
+add(tx, 12, tx)
+add(d2, 48, ch)
+txt(tx, ty, ch)
+add(tx, 12, tx)
+add(d3, 48, ch)
+txt(tx, ty, ch)
+
+; --- clickable buttons ---
+cpy16(BTN_TABLE, bp)
+cpy16(BTN_LABELS, lp)
+bi = 0
+loc:btn_loop
+ret16(bp, bx)
+inc16(bp)
+ret16(bp, by)
+inc16(bp)
+ret16(bp, bw)
+inc16(bp)
+ret16(bp, bh)
+inc16(bp)
+clr16(origX)
+cpy(bx, origX)
+clr16(origY)
+cpy(by, origY)
+lth(bi, 4, to:btn_tmpl_a)
+cpy16(TMPL_B, tmplAdr)
+jmp(to:btn_tmpl_done)
+loc:btn_tmpl_a
+cpy16(TMPL_A, tmplAdr)
+loc:btn_tmpl_done
+
+; idle colours
+fillR = 24
+fillG = 42
+fillB = 58
+edgeR = 58
+edgeG = 88
+edgeB = 110
+textR = 232
+textG = 240
+textB = 246
+eql(bi, active, to:btn_col_active)
+eql(bi, hover, to:btn_col_hover)
+jmp(to:btn_col_done)
+loc:btn_col_active
+lth(bi, 4, to:btn_active_preset)
+fillR = 145
+fillG = 44
+fillB = 42
+edgeR = 255
+edgeG = 150
+edgeB = 120
+textR = 255
+textG = 244
+textB = 232
+jmp(to:btn_col_done)
+loc:btn_active_preset
+fillR = 232
+fillG = 160
+fillB = 52
+edgeR = 255
+edgeG = 220
+edgeB = 150
+textR = 28
+textG = 24
+textB = 18
+jmp(to:btn_col_done)
+loc:btn_col_hover
+lth(bi, 4, to:btn_hover_preset)
+fillR = 120
+fillG = 38
+fillB = 36
+edgeR = 255
+edgeG = 120
+edgeB = 100
+textR = 255
+textG = 246
+textB = 238
+jmp(to:btn_col_done)
+loc:btn_hover_preset
+fillR = 38
+fillG = 72
+fillB = 94
+edgeR = 120
+edgeG = 170
+edgeB = 200
+textR = 255
+textG = 255
+textB = 255
+loc:btn_col_done
+
+rgb(fillR, fillG, fillB)
+polyat(0, 12, tmplAdr, origX, origY)
+rgb(edgeR, edgeG, edgeB)
+polyat(1, 12, tmplAdr, origX, origY)
+
+; label centred in button
+ret16(lp, lblen)
+inc16(lp)
+mlt(lblen, 12, tw)
+sub(tw, 4, tw)
+sub(bw, tw, tw)
+bsr(tw, off)
+add(bx, off, tx)
+add(by, 5, ty)
+rgb(textR, textG, textB)
+i = 0
+loc:btn_char_loop
+ret16(lp, ch)
+inc16(lp)
+txt(tx, ty, ch)
+add(tx, 12, tx)
+inc(i)
+lth(i, lblen, to:btn_char_loop)
+inc(bi)
+lth(bi, 5, to:btn_loop)
+
+prevMb = mb
+syn()
+jmp(to:frame)
+
+; ============================================================
+; Subroutines
+; ============================================================
+; calcpt: project a tilted-circle point using s16/c16 and the byte
+; radius/offset parameters pRX, pRY, pOX, pOY. Result: px8, py8.
+loc:calcpt
+; X = pOX + round(s16 * pRX / 32768)
+cpy16(s16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, a)
+cpy(s16, b)
+clr16(w16)
+cpy(pRX, w16)
+clr16(tmp16)
+cpy(a, tmp16)
+mlt16(tmp16, w16, tmp16)
+clr16(u16tmp)
+cpy(b, u16tmp)
+mlt16(u16tmp, w16, u16tmp)
+bsr16(u16tmp, SH8)
+add16(tmp16, u16tmp, tmp16)
+add16(tmp16, C64, tmp16)
+bsr16(tmp16, SH7)
+clr16(u16tmp)
+cpy(pOX, u16tmp)
+add16(tmp16, u16tmp, tmp16)
+cpy(tmp16, px8)
+
+; Y = pOY - round(c16 * pRY / 32768)
+cpy16(c16, tmp16)
+bsr16(tmp16, SH8)
+cpy(tmp16, a)
+cpy(c16, b)
+clr16(w16)
+cpy(pRY, w16)
+clr16(tmp16)
+cpy(a, tmp16)
+mlt16(tmp16, w16, tmp16)
+clr16(u16tmp)
+cpy(b, u16tmp)
+mlt16(u16tmp, w16, u16tmp)
+bsr16(u16tmp, SH8)
+add16(tmp16, u16tmp, tmp16)
+add16(tmp16, C64, tmp16)
+bsr16(tmp16, SH7)
+clr16(u16tmp)
+cpy(pOY, u16tmp)
+sub16(u16tmp, tmp16, tmp16)
+cpy(tmp16, py8)
+pop()
+
+; buildellipse: append ecount points (with angle step estep16) to address ep
+loc:buildellipse
+clr16(ang16)
+i = 0
+loc:be_loop
+sin16(ang16, s16)
+cos16(ang16, c16)
+psh(3)
+jmp(to:calcpt)
+put16(px8, ep)
+inc16(ep)
+put16(py8, ep)
+inc16(ep)
+add16(ang16, estep16, ang16)
+inc(i)
+lth(i, ecount, to:be_loop)
+pop()
+
+; copypoint: append the x,y pair at address tmp16 to address w16
+loc:copypoint
+ret16(tmp16, px8)
+inc16(tmp16)
+ret16(tmp16, py8)
+put16(px8, w16)
+inc16(w16)
+put16(py8, w16)
+inc16(w16)
+pop()
+
+; ringbell: one inharmonic bell strike using all five voices
+; (low prime + minor-third tierce + fifth + high octave + short noise tick)
+loc:ringbell
+a = 0
+b = 9
+c = 4
+d = 25
+sndc(a, b, c, d)
+a = 1
+b = 0
+c = 5
+d = 22
+sndc(a, b, c, d)
+a = 2
+b = 4
+c = 5
+d = 18
+sndc(a, b, c, d)
+a = 3
+b = 24
+c = 7
+d = 2
+sndc(a, b, c, d)
+a = 4
+b = 9
+c = 5
+d = 15
+sndc(a, b, c, d)
+pop()
+
+; drawstr: draw length-prefixed string at address sp with top-left tx,ty
+loc:drawstr
+ret16(sp, slen)
+inc16(sp)
+si = 0
+loc:ds_loop
+ret16(sp, sch)
+inc16(sp)
+txt(tx, ty, sch)
+add(tx, 12, tx)
+inc(si)
+lth(si, slen, to:ds_loop)
+pop()
