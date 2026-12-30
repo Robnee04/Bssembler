@@ -528,6 +528,7 @@
       "id": "pickup",
       "name": "Pickup",
       "description": "Quick rising square arpeggio.",
+      "priority": 40,
       "events": [
         {
           "delay": 0,
@@ -559,6 +560,7 @@
       "id": "laser",
       "name": "Laser",
       "description": "Short saw falling zap.",
+      "priority": 90,
       "events": [
         {
           "delay": 0,
@@ -582,6 +584,7 @@
       "id": "impact",
       "name": "Impact",
       "description": "Noise burst layered with a low triangle thud.",
+      "priority": 160,
       "events": [
         {
           "delay": 0,
@@ -605,6 +608,7 @@
       "id": "blip",
       "name": "Blip",
       "description": "Short sine UI blip.",
+      "priority": 20,
       "events": [
         {
           "delay": 0,

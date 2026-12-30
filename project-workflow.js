@@ -7,6 +7,8 @@
   var core = window.BssProjectCore;
   if (!core) return;
 
+  var HANDOFF_KEY = 'bsMainEditorHandoff';
+
   var state = {
     project: core.createProject({ name: 'Untitled project' }),
     activeTab: 'gallery',
@@ -998,6 +1000,55 @@
     else openModal();
   }
 
+  function checkHandoff() {
+    var search = window.location.search || '';
+    if (!/(?:^|[?&])handoff=1(?:&|$)/.test(search)) return false;
+    var raw = null;
+    try {
+      raw = localStorage.getItem(HANDOFF_KEY);
+      localStorage.removeItem(HANDOFF_KEY);
+    } catch (e) { raw = null; }
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.delete('handoff');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch (e) { /* ignore URL cleanup */ }
+    if (!raw) {
+      notify('No handoff payload was waiting. Send an export or project from Sound Studio first.', 'error');
+      return true;
+    }
+    var payload;
+    try { payload = JSON.parse(raw); } catch (e) {
+      notify('Handoff data was not valid JSON: ' + e.message, 'error');
+      return true;
+    }
+    var result = core.applyMainEditorHandoff(payload);
+    if (!result.ok) {
+      notify('Could not open handoff: ' + result.error, 'error');
+      return true;
+    }
+    if (result.action === 'replace') {
+      var ok = loadProject(result.project, {
+        kind: 'handoff',
+        path: result.filename || result.name,
+        record: true,
+        message: false,
+      });
+      if (ok) notify('Loaded ' + result.name + ' from Sound Studio' + (result.project.rom ? ' with ROM data.' : '.'), 'ok');
+      return true;
+    }
+    if (result.action === 'attach') {
+      var current = captureProject({ syncRom: false });
+      current.assets.push(result.asset);
+      state.project = core.normalizeProject(current);
+      openModal('project');
+      updateModalHeader();
+      notify('Attached ' + result.asset.name + ' to the current project. Save the project bundle to keep it.', 'ok');
+      return true;
+    }
+    return true;
+  }
+
   function checkShareLink() {
     var hash = window.location.hash || '';
     var search = window.location.search || '';
@@ -1070,8 +1121,12 @@
     addProjectButton();
     ensureModal();
     hookEditorEvents();
-    // Let index.js finish its initial compile before reading a share link.
-    setTimeout(checkShareLink, 0);
+    // Let index.js finish its initial compile before reading a handoff or share link.
+    setTimeout(function () {
+      var handled = false;
+      try { handled = checkHandoff(); } catch (e) { handled = false; }
+      if (!handled) checkShareLink();
+    }, 0);
   }
 
   window.BssProjectWorkflow = {

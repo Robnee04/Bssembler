@@ -41,7 +41,7 @@ Implemented as **Sound Studio**, a standalone tracker and SFX bank for the exist
 - [x] Export of readable snippets, packed standalone songs, reusable ROM player blocks and data-only tables with manifests
 - [x] Shared SFX bank for gunshots, pickups, UI sounds, with channel-role collision warnings
 - [x] Load/save `.bssound.json` projects plus browser autosave and undo/redo
-- [ ] Future: non-blocking exported SFX scheduler/priority mixer and direct "send to main editor" handoff (currently exports are pasted/downloaded)
+- [x] Non-blocking exported SFX scheduler/priority mixer (`sfx-scheduler`, TIME16-driven, 4 slots, per-SFX priority and channel guard) and direct "send export/attach project to main editor" handoff via one-shot localStorage payload
 
 ### Stage 3 — Sprite, tileset, and level tools (status: done — `spriteEditor/`)
 
@@ -88,7 +88,7 @@ Implemented as **Test & Capture Lab**, a standalone deterministic harness around
 
 ### Stage 7 — Project and example workflow (status: done — `project-workflow*.js/.css`, `examples/gallery.json`, `templates/`)
 
-Implemented as the main page's **Projects** panel (293 headless checks):
+Implemented as the main page's **Projects** panel (334 headless checks):
 
 - [x] Examples gallery with thumbnails and one-click load
 - [x] Templates for games, effects, sound, and ROM assets
@@ -99,7 +99,7 @@ Implemented as the main page's **Projects** panel (293 headless checks):
 ## Stage order
 
 1. **Stage 1 — Source-level debugger and source mapping** — done (`debugger.js` + code-health register/code-size meter)
-2. **Stage 2 — Sound and music editor** — done (`soundEditor/`; optional future non-blocking SFX scheduler export)
+2. **Stage 2 — Sound and music editor** — done (`soundEditor/`; includes non-blocking SFX scheduler/priority mixer and main-editor handoff)
 3. **Stage 3 — Sprite / tileset / tilemap tooling** — done (`spriteEditor/`; `examples/sprite_demo.bssprites.json`)
 4. **Stage 4 — Data packer and address manifest** — done (`dataPacker/`; `examples/data_demo.bspack.json`)
 5. **Stage 5 — Editor intelligence and error mapping** — done (`editor-intelligence*.js/.css`)

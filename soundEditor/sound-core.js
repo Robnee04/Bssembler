@@ -20,6 +20,9 @@
   var DEFAULT_ROWS = 16;
   var DEFAULT_STEP_TICKS = 12;
   var DEFAULT_BASE = 3200;
+  var DEFAULT_PRIORITY = 128;
+  var SCHEDULER_VOICES = 4;
+  var SCHEDULER_STATE_BYTES = 10; // 5 channel timers + 5 channel owners
 
   var CHANNEL_COLORS = ['#ffb86b', '#5da5ff', '#c792ea', '#ff6b9d', '#4fd6be'];
 
@@ -216,13 +219,14 @@
     var id = uniqueId(baseId, usedIds);
     var name = cleanText(raw && raw.name, 'SFX ' + (index + 1), 40);
     var desc = cleanText(raw && raw.description, '', 160);
+    var priority = asInt(raw && raw.priority, DEFAULT_PRIORITY, 0, 255);
     var srcEvents = raw && Array.isArray(raw.events) ? raw.events : [];
     var events = [];
     for (var i = 0; i < srcEvents.length && i < 512; i++) {
       var ev = normalizeSfxEvent(srcEvents[i], channelWaves);
       if (ev) events.push(ev);
     }
-    return { id: id, name: name, description: desc, events: events };
+    return { id: id, name: name, description: desc, priority: priority, events: events };
   }
 
   function normalizeProject(raw) {
@@ -396,7 +400,7 @@
       order: ['p1', 'p2', 'p1', 'p2'],
       sfx: [
         {
-          id: 'pickup', name: 'Pickup', description: 'Quick rising square arpeggio.',
+          id: 'pickup', name: 'Pickup', description: 'Quick rising square arpeggio.', priority: 40,
           events: [
             { delay: 0, channel: 1, note: 0, octave: 5, duration: 4, wave: 0 },
             { delay: 2, channel: 1, note: 4, octave: 5, duration: 4, wave: 0 },
@@ -404,21 +408,21 @@
           ],
         },
         {
-          id: 'laser', name: 'Laser', description: 'Short saw falling zap.',
+          id: 'laser', name: 'Laser', description: 'Short saw falling zap.', priority: 90,
           events: [
             { delay: 0, channel: 4, note: 9, octave: 5, duration: 12, wave: 1 },
             { delay: 2, channel: 4, note: 4, octave: 5, duration: 10, wave: 1 },
           ],
         },
         {
-          id: 'impact', name: 'Impact', description: 'Noise burst layered with a low triangle thud.',
+          id: 'impact', name: 'Impact', description: 'Noise burst layered with a low triangle thud.', priority: 160,
           events: [
             { delay: 0, channel: 3, note: 0, octave: 6, duration: 8, wave: 3 },
             { delay: 0, channel: 0, note: 9, octave: 2, duration: 6, wave: 2 },
           ],
         },
         {
-          id: 'blip', name: 'Blip', description: 'Short sine UI blip.',
+          id: 'blip', name: 'Blip', description: 'Short sine UI blip.', priority: 20,
           events: [
             { delay: 0, channel: 2, note: 0, octave: 5, duration: 4, wave: 4 },
           ],
@@ -467,6 +471,7 @@
       id: nextId('s', usedSfxIds(project)),
       name: name || ('SFX ' + (project.sfx.length + 1)),
       description: '',
+      priority: DEFAULT_PRIORITY,
       events: [],
     };
   }
@@ -1682,6 +1687,478 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Non-blocking SFX scheduler / priority mixer
+  // ---------------------------------------------------------------------------
+
+  /* Scheduler data block layout (self-contained, copied from ROM by ipt16):
+   *   +0                 sfx count (u8)
+   *   per SFX:          priority (u8), eventCount (u8), then eventCount records
+   *   each event:       delay, channel, (octave<<4)|note, duration, wave (5 bytes)
+   * Events are sorted by delay (stable). Wave is resolved to 0..4.
+   * Runtime channel state (10 bytes in RAM after this block): 5 remaining-tick
+   * counters followed by 5 owner priorities.
+   */
+  function packSfxScheduler(project) {
+    var bytes = [project.sfx.length];
+    var entries = [];
+    var totalEvents = 0;
+    project.sfx.forEach(function (sfx, index) {
+      var events = [];
+      var ordered = sfx.events.map(function (ev, idx) { return { ev: ev, idx: idx }; });
+      ordered.sort(function (a, b) {
+        if (a.ev.delay !== b.ev.delay) return a.ev.delay - b.ev.delay;
+        return a.idx - b.idx;
+      });
+      ordered.forEach(function (item) { events.push(item.ev); });
+      if (events.length > 255) {
+        throw new Error('SFX "' + sfx.name + '" has ' + events.length + ' events; the non-blocking scheduler supports at most 255 events per effect.');
+      }
+      var priority = asInt(sfx.priority, DEFAULT_PRIORITY, 0, 255);
+      var offset = bytes.length;
+      bytes.push(priority, events.length);
+      events.forEach(function (ev) {
+        var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
+        bytes.push(ev.delay, ev.channel, (ev.octave << 4) | ev.note, ev.duration, wave);
+      });
+      entries.push({
+        index: index,
+        id: sfx.id,
+        name: sfx.name,
+        priority: priority,
+        offset: offset,
+        length: bytes.length - offset,
+        eventCount: events.length,
+      });
+      totalEvents += events.length;
+    });
+    if (bytes.length > 65535) throw new Error('Scheduler SFX data is too large (maximum 65535 bytes).');
+    return {
+      bytes: Uint8Array.from(bytes),
+      count: project.sfx.length,
+      entries: entries,
+      totalEvents: totalEvents,
+    };
+  }
+
+  var SCHEDULER_VARS = [
+    { name: '_snd_sfx_id', width: 'u8', init: '0', purpose: 'public: SFX index passed to _snd_sfx_play (0..count-1)' },
+    { name: '_snd_sfx_flag', width: 'u8', purpose: 'comparison/timing scratch flag' },
+    { name: '_snd_sfx_step', width: 'u8', purpose: '10 ms ticks elapsed since the last scheduler tick (capped at 32)' },
+    { name: '_snd_sfx_idx', width: 'u8', purpose: 'record-scan index' },
+    { name: '_snd_sfx_left', width: 'u8', purpose: 'record-scan event count scratch' },
+    { name: '_snd_sfx_newprio', width: 'u8', purpose: 'priority of the requested effect' },
+    { name: '_snd_sfx_newleft', width: 'u8', purpose: 'event count of the requested effect' },
+    { name: '_snd_sfx_lowprio', width: 'u8', purpose: 'lowest active slot priority' },
+    { name: '_snd_sfx_lowslot', width: 'u8', purpose: 'lowest active slot index' },
+    { name: '_snd_sfx_ci', width: 'u8', purpose: 'channel scratch loop counter' },
+    { name: '_snd_sfx_chrem', width: 'u8', purpose: 'channel countdown/ownership scratch' },
+    { name: '_snd_sfx_chprio', width: 'u8', purpose: 'priority of the channel owner scratch' },
+    { name: '_snd_sfx_ev_delay', width: 'u8', purpose: 'current event delay byte' },
+    { name: '_snd_sfx_ev_ch', width: 'u8', purpose: 'current event channel byte' },
+    { name: '_snd_sfx_ev_pitch', width: 'u8', purpose: 'current event packed pitch byte' },
+    { name: '_snd_sfx_ev_dur', width: 'u8', purpose: 'current event duration byte' },
+    { name: '_snd_sfx_ev_wave', width: 'u8', purpose: 'current event wave byte' },
+    { name: '_snd_sfx_note', width: 'u8', purpose: 'decoded note for sndc' },
+    { name: '_snd_sfx_oct', width: 'u8', purpose: 'decoded octave for sndc' },
+    { name: '_snd_sfx_room', width: 'u8', purpose: 'elapsed-tick saturation scratch' },
+    { name: '_snd_sfx_255', width: 'u8', init: '255', purpose: 'constant 255' },
+  ];
+  for (var svi = 0; svi < SCHEDULER_VOICES; svi++) {
+    SCHEDULER_VARS.push(
+      { name: '_snd_sfx_s' + svi + '_left', width: 'u8', purpose: 'slot ' + svi + ' remaining events (0 = free)' },
+      { name: '_snd_sfx_s' + svi + '_prio', width: 'u8', purpose: 'slot ' + svi + ' effect priority' },
+      { name: '_snd_sfx_s' + svi + '_elapsed', width: 'u8', purpose: 'slot ' + svi + ' elapsed 10 ms ticks' }
+    );
+  }
+  [
+    { name: '_snd_sfx_now', width: 'u16', purpose: 'TIME16 reading (ms)' },
+    { name: '_snd_sfx_last', width: 'u16', purpose: 'previous TIME16 reading (ms)' },
+    { name: '_snd_sfx_acc', width: 'u16', purpose: 'accumulated milliseconds before 10 ms tick conversion' },
+    { name: '_snd_sfx_delta', width: 'u16', purpose: 'elapsed milliseconds since previous tick call' },
+    { name: '_snd_sfx_scan', width: 'u16', purpose: 'record/event scan pointer' },
+    { name: '_snd_sfx_chbase', width: 'u16', purpose: 'RAM base of the 10-byte channel ownership state' },
+    { name: '_snd_sfx_chptr', width: 'u16', purpose: 'channel state pointer scratch' },
+    { name: '_snd_sfx_chprioptr', width: 'u16', purpose: 'channel owner-priority pointer scratch' },
+    { name: '_snd_sfx_max16', width: 'u16', init: '65535u16', purpose: 'constant 65535' },
+    { name: '_snd_sfx_one16', width: 'u16', init: '1u16', purpose: 'constant 1' },
+    { name: '_snd_sfx_ten16', width: 'u16', init: '10u16', purpose: 'constant 10' },
+    { name: '_snd_sfx_five16', width: 'u16', init: '5u16', purpose: 'constant 5' },
+  ].forEach(function (v) { SCHEDULER_VARS.push(v); });
+  for (var svj = 0; svj < SCHEDULER_VOICES; svj++) {
+    SCHEDULER_VARS.push({ name: '_snd_sfx_s' + svj + '_ptr', width: 'u16', purpose: 'slot ' + svj + ' next event pointer' });
+  }
+
+  function schedulerVariableLines(lines) {
+    SCHEDULER_VARS.forEach(function (v) {
+      var is16 = v.width === 'u16';
+      var init = v.init != null ? v.init : (is16 ? '0u16' : '0');
+      lines.push('var ' + v.name + (is16 ? ':u16' : '') + ' = ' + init);
+    });
+  }
+
+  function buildSfxSchedulerProgram(project, packed, base, bank, romOffset, stateBase, ramRows) {
+    var lines = [];
+    commentHeader(lines, 'Non-blocking SFX scheduler + priority mixer - ' + cleanComment(project.title), [
+      'Play an effect: set _snd_sfx_id to its index (0..' + (packed.count - 1) + ') then psh(3) / jmp(to:_snd_sfx_play).',
+      'Call once per frame: psh(3) / jmp(to:_snd_sfx_tick). No DLY; timing comes from TIME16 in 10 ms ticks.',
+      'Priority 0..255: higher wins. Up to ' + SCHEDULER_VOICES + ' active slots; when full, the lowest-priority slot is replaced if the new priority is >= it.',
+      'Channel guard: a due event is dropped while its channel is still sounding for a higher-priority effect.',
+      'Data: ' + packed.bytes.length + ' bytes at RAM ' + base + ' (ROM bank ' + bank + ', offset ' + romOffset + ') | state: ' + SCHEDULER_STATE_BYTES + ' bytes at RAM ' + stateBase + '.',
+      'Paste this block before your program; its init runs once and jumps to _snd_sfx_start.',
+    ]);
+    if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
+    lines.push('');
+    schedulerVariableLines(lines);
+    lines.push('');
+    lines.push('; --- one-time init: copy data from ROM and clear channel state ---');
+    lines.push('romb(' + bank + ')');
+    lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + packed.bytes.length + 'u16)');
+    lines.push('_snd_sfx_chbase = ' + stateBase + 'u16');
+    lines.push('_snd_sfx_chptr = ' + stateBase + 'u16');
+    lines.push('_snd_sfx_ci = 0');
+    lines.push('loc:_snd_sfx_init_loop');
+    lines.push('put16(0, _snd_sfx_chptr)');
+    lines.push('inc16(_snd_sfx_chptr)');
+    lines.push('inc(_snd_sfx_ci)');
+    lines.push('lth(_snd_sfx_ci, ' + SCHEDULER_STATE_BYTES + ', to:_snd_sfx_init_loop)');
+    lines.push('time16(_snd_sfx_last)');
+    lines.push('jmp(to:_snd_sfx_start)');
+    lines.push('');
+
+    // --- play routine ---
+    lines.push('; --- request an SFX by index; respects priority and slot availability ---');
+    lines.push('loc:_snd_sfx_play');
+    lines.push('ret16(' + base + 'u16, _snd_sfx_idx)');
+    lines.push('lth(_snd_sfx_id, _snd_sfx_idx, to:_snd_sfx_id_ok)');
+    lines.push('jmp(to:_snd_sfx_return)');
+    lines.push('loc:_snd_sfx_id_ok');
+    lines.push('_snd_sfx_scan = ' + (base + 1) + 'u16');
+    lines.push('_snd_sfx_idx = 0');
+    lines.push('loc:_snd_sfx_scan_loop');
+    lines.push('eql(_snd_sfx_idx, _snd_sfx_id, to:_snd_sfx_found)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('ret16(_snd_sfx_scan, _snd_sfx_left)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('loc:_snd_sfx_skip_events');
+    lines.push('eql(_snd_sfx_left, 0, to:_snd_sfx_skip_done)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('dec(_snd_sfx_left)');
+    lines.push('jmp(to:_snd_sfx_skip_events)');
+    lines.push('loc:_snd_sfx_skip_done');
+    lines.push('inc(_snd_sfx_idx)');
+    lines.push('jmp(to:_snd_sfx_scan_loop)');
+    lines.push('loc:_snd_sfx_found');
+    lines.push('ret16(_snd_sfx_scan, _snd_sfx_newprio)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('ret16(_snd_sfx_scan, _snd_sfx_newleft)');
+    lines.push('inc16(_snd_sfx_scan)');
+    lines.push('eql(_snd_sfx_newleft, 0, to:_snd_sfx_return)');
+    lines.push('eql(_snd_sfx_s0_left, 0, to:_snd_sfx_use0)');
+    lines.push('eql(_snd_sfx_s1_left, 0, to:_snd_sfx_use1)');
+    lines.push('eql(_snd_sfx_s2_left, 0, to:_snd_sfx_use2)');
+    lines.push('eql(_snd_sfx_s3_left, 0, to:_snd_sfx_use3)');
+    lines.push('_snd_sfx_lowprio = _snd_sfx_s0_prio');
+    lines.push('_snd_sfx_lowslot = 0');
+    lines.push('lth(_snd_sfx_s1_prio, _snd_sfx_lowprio, to:_snd_sfx_low1)');
+    lines.push('jmp(to:_snd_sfx_chk2)');
+    lines.push('loc:_snd_sfx_low1');
+    lines.push('_snd_sfx_lowprio = _snd_sfx_s1_prio');
+    lines.push('_snd_sfx_lowslot = 1');
+    lines.push('loc:_snd_sfx_chk2');
+    lines.push('lth(_snd_sfx_s2_prio, _snd_sfx_lowprio, to:_snd_sfx_low2)');
+    lines.push('jmp(to:_snd_sfx_chk3)');
+    lines.push('loc:_snd_sfx_low2');
+    lines.push('_snd_sfx_lowprio = _snd_sfx_s2_prio');
+    lines.push('_snd_sfx_lowslot = 2');
+    lines.push('loc:_snd_sfx_chk3');
+    lines.push('lth(_snd_sfx_s3_prio, _snd_sfx_lowprio, to:_snd_sfx_low3)');
+    lines.push('jmp(to:_snd_sfx_low_done)');
+    lines.push('loc:_snd_sfx_low3');
+    lines.push('_snd_sfx_lowprio = _snd_sfx_s3_prio');
+    lines.push('_snd_sfx_lowslot = 3');
+    lines.push('loc:_snd_sfx_low_done');
+    lines.push('lth(_snd_sfx_newprio, _snd_sfx_lowprio, to:_snd_sfx_return)');
+    lines.push('eql(_snd_sfx_lowslot, 0, to:_snd_sfx_use0)');
+    lines.push('eql(_snd_sfx_lowslot, 1, to:_snd_sfx_use1)');
+    lines.push('eql(_snd_sfx_lowslot, 2, to:_snd_sfx_use2)');
+    lines.push('jmp(to:_snd_sfx_use3)');
+    for (var ui = 0; ui < SCHEDULER_VOICES; ui++) {
+      lines.push('loc:_snd_sfx_use' + ui);
+      lines.push('_snd_sfx_s' + ui + '_prio = _snd_sfx_newprio');
+      lines.push('_snd_sfx_s' + ui + '_left = _snd_sfx_newleft');
+      lines.push('_snd_sfx_s' + ui + '_elapsed = 0');
+      lines.push('_snd_sfx_s' + ui + '_ptr = _snd_sfx_scan');
+      lines.push('jmp(to:_snd_sfx_return)');
+    }
+    lines.push('');
+
+    // --- tick routine ---
+    lines.push('; --- advance by elapsed TIME16 milliseconds; call once per frame ---');
+    lines.push('loc:_snd_sfx_tick');
+    lines.push('time16(_snd_sfx_now)');
+    lines.push('gth16(_snd_sfx_now, _snd_sfx_last, _snd_sfx_flag)');
+    lines.push('eql(_snd_sfx_flag, 1, to:_snd_sfx_tick_nowrap)');
+    lines.push('eql16(_snd_sfx_now, _snd_sfx_last, _snd_sfx_flag)');
+    lines.push('eql(_snd_sfx_flag, 1, to:_snd_sfx_tick_same)');
+    lines.push('sub16(_snd_sfx_max16, _snd_sfx_last, _snd_sfx_delta)');
+    lines.push('add16(_snd_sfx_delta, _snd_sfx_now, _snd_sfx_delta)');
+    lines.push('add16(_snd_sfx_delta, _snd_sfx_one16, _snd_sfx_delta)');
+    lines.push('jmp(to:_snd_sfx_tick_got)');
+    lines.push('loc:_snd_sfx_tick_nowrap');
+    lines.push('sub16(_snd_sfx_now, _snd_sfx_last, _snd_sfx_delta)');
+    lines.push('jmp(to:_snd_sfx_tick_got)');
+    lines.push('loc:_snd_sfx_tick_same');
+    lines.push('_snd_sfx_delta = 0u16');
+    lines.push('loc:_snd_sfx_tick_got');
+    lines.push('_snd_sfx_last = _snd_sfx_now');
+    lines.push('add16(_snd_sfx_acc, _snd_sfx_delta, _snd_sfx_acc)');
+    lines.push('_snd_sfx_step = 0');
+    lines.push('loc:_snd_sfx_tick_count');
+    lines.push('lth16(_snd_sfx_acc, _snd_sfx_ten16, _snd_sfx_flag)');
+    lines.push('eql(_snd_sfx_flag, 1, to:_snd_sfx_tick_counted)');
+    lines.push('sub16(_snd_sfx_acc, _snd_sfx_ten16, _snd_sfx_acc)');
+    lines.push('inc(_snd_sfx_step)');
+    lines.push('lth(_snd_sfx_step, 32, to:_snd_sfx_tick_count)');
+    lines.push('_snd_sfx_acc = 0u16');
+    lines.push('loc:_snd_sfx_tick_counted');
+    lines.push('eql(_snd_sfx_step, 0, to:_snd_sfx_return)');
+    lines.push('; decrement channel ownership timers');
+    lines.push('_snd_sfx_chptr = _snd_sfx_chbase');
+    lines.push('_snd_sfx_ci = 0');
+    lines.push('loc:_snd_sfx_chdec_loop');
+    lines.push('ret16(_snd_sfx_chptr, _snd_sfx_chrem)');
+    lines.push('sub(_snd_sfx_chrem, _snd_sfx_step, _snd_sfx_chrem)');
+    lines.push('put16(_snd_sfx_chrem, _snd_sfx_chptr)');
+    lines.push('inc16(_snd_sfx_chptr)');
+    lines.push('inc(_snd_sfx_ci)');
+    lines.push('lth(_snd_sfx_ci, 5, to:_snd_sfx_chdec_loop)');
+    for (var si = 0; si < SCHEDULER_VOICES; si++) {
+      var pre = '_snd_sfx_s' + si;
+      var left = pre + '_left';
+      var prio = pre + '_prio';
+      var elapsed = pre + '_elapsed';
+      var ptr = pre + '_ptr';
+      lines.push('');
+      lines.push('; --- slot ' + si + ' ---');
+      lines.push('eql(' + left + ', 0, to:' + pre + '_end)');
+      lines.push('sub(_snd_sfx_255, ' + elapsed + ', _snd_sfx_room)');
+      lines.push('gth(_snd_sfx_step, _snd_sfx_room, to:' + pre + '_saturate)');
+      lines.push('add(_snd_sfx_step, ' + elapsed + ', ' + elapsed + ')');
+      lines.push('jmp(to:' + pre + '_events)');
+      lines.push('loc:' + pre + '_saturate');
+      lines.push(elapsed + ' = 255');
+      lines.push('loc:' + pre + '_events');
+      lines.push('eql(' + left + ', 0, to:' + pre + '_end)');
+      lines.push('ret16(' + ptr + ', _snd_sfx_ev_delay)');
+      lines.push('lth(' + elapsed + ', _snd_sfx_ev_delay, to:' + pre + '_end)');
+      lines.push('inc16(' + ptr + ')');
+      lines.push('ret16(' + ptr + ', _snd_sfx_ev_ch)');
+      lines.push('inc16(' + ptr + ')');
+      lines.push('ret16(' + ptr + ', _snd_sfx_ev_pitch)');
+      lines.push('inc16(' + ptr + ')');
+      lines.push('ret16(' + ptr + ', _snd_sfx_ev_dur)');
+      lines.push('inc16(' + ptr + ')');
+      lines.push('ret16(' + ptr + ', _snd_sfx_ev_wave)');
+      lines.push('inc16(' + ptr + ')');
+      lines.push('dec(' + left + ')');
+      lines.push('_snd_sfx_chptr = _snd_sfx_chbase');
+      lines.push('_snd_sfx_ci = 0');
+      lines.push('loc:' + pre + '_chwalk');
+      lines.push('eql(_snd_sfx_ci, _snd_sfx_ev_ch, to:' + pre + '_chfound)');
+      lines.push('inc16(_snd_sfx_chptr)');
+      lines.push('inc(_snd_sfx_ci)');
+      lines.push('jmp(to:' + pre + '_chwalk)');
+      lines.push('loc:' + pre + '_chfound');
+      lines.push('add16(_snd_sfx_chptr, _snd_sfx_five16, _snd_sfx_chprioptr)');
+      lines.push('ret16(_snd_sfx_chptr, _snd_sfx_chrem)');
+      lines.push('eql(_snd_sfx_chrem, 0, to:' + pre + '_play)');
+      lines.push('ret16(_snd_sfx_chprioptr, _snd_sfx_chprio)');
+      lines.push('gth(_snd_sfx_chprio, ' + prio + ', to:' + pre + '_events)');
+      lines.push('loc:' + pre + '_play');
+      lines.push('wave(_snd_sfx_ev_ch, _snd_sfx_ev_wave)');
+      lines.push('and(_snd_sfx_ev_pitch, 15, _snd_sfx_note)');
+      lines.push('div(_snd_sfx_ev_pitch, 16, _snd_sfx_oct)');
+      lines.push('sndc(_snd_sfx_ev_ch, _snd_sfx_note, _snd_sfx_oct, _snd_sfx_ev_dur)');
+      lines.push('put16(_snd_sfx_ev_dur, _snd_sfx_chptr)');
+      lines.push('put16(' + prio + ', _snd_sfx_chprioptr)');
+      lines.push('jmp(to:' + pre + '_events)');
+      lines.push('loc:' + pre + '_end');
+    }
+    lines.push('');
+    lines.push('loc:_snd_sfx_return');
+    lines.push('pop()');
+    lines.push('');
+    lines.push('loc:_snd_sfx_start');
+    lines.push('; --- continue with your program here ---');
+    lines.push('; Example:');
+    lines.push(';   _snd_sfx_id = 0');
+    lines.push(';   psh(3)');
+    lines.push(';   jmp(to:_snd_sfx_play)');
+    lines.push('; Call once per frame:');
+    lines.push(';   psh(3)');
+    lines.push(';   jmp(to:_snd_sfx_tick)');
+    return lines.join('\n') + '\n';
+  }
+
+  function buildSfxScheduler(project, options) {
+    options = options || {};
+    if (!project.sfx.length) return { ok: false, error: 'The SFX bank is empty. Add an SFX entry first.' };
+    var packed;
+    try { packed = packSfxScheduler(project); } catch (e) { return { ok: false, error: e.message }; }
+    var exp = project.export;
+    var base = asInt(options.base != null ? options.base : exp.sfxBase, exp.sfxBase, 0, 65535);
+    var bank = asInt(options.bank != null ? options.bank : exp.sfxBank, exp.sfxBank, 0, 255);
+    var romOffset = asInt(options.romOffset != null ? options.romOffset : exp.sfxRomOffset, exp.sfxRomOffset, 0, 65535);
+    var bytes = packed.bytes;
+    var end = base + bytes.length;
+    var stateBase = end;
+    var stateEnd = stateBase + SCHEDULER_STATE_BYTES;
+    if (end > 65536) return { ok: false, error: 'RAM base ' + base + ' + ' + bytes.length + ' data bytes exceeds 64 KB. Lower the base address.' };
+    if (stateEnd > 65536) return { ok: false, error: 'RAM base ' + base + ' + data ' + bytes.length + ' bytes + ' + SCHEDULER_STATE_BYTES + ' state bytes exceeds 64 KB. Lower the base address.' };
+    if (romOffset + bytes.length > 65536) return { ok: false, error: 'ROM bank ' + bank + ' offset ' + romOffset + ' + ' + bytes.length + ' data bytes exceeds the 64 KB bank. Lower the ROM offset.' };
+    var ramRows = requiredRamRows(stateEnd);
+    var romText;
+    try {
+      romText = encodeBsrom(bytes, { bank: bank, offset: romOffset, comment: 'Sound Studio SFX scheduler data - ' + project.title });
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+    var text = buildSfxSchedulerProgram(project, packed, base, bank, romOffset, stateBase, ramRows);
+    var warnings = romPlacementWarnings('SFX scheduler', base, bytes.length, bank, romOffset);
+    if (end <= 4096 && stateEnd > 4096) {
+      warnings.push('SFX scheduler channel state ends at RAM byte ' + (stateEnd - 1) + ', beyond the default 4 KB; the snippet includes ramh16(' + ramRows + 'u16).');
+    }
+    var musicHits = 0;
+    project.sfx.forEach(function (sfx) {
+      sfx.events.forEach(function (ev) {
+        if (project.channelRoles[ev.channel] === 'music') musicHits++;
+      });
+    });
+    if (musicHits) {
+      warnings.push(musicHits + ' SFX event' + (musicHits === 1 ? '' : 's') + ' use channel' + (musicHits === 1 ? ' marked' : 's marked') + ' Music; mark dedicated SFX channels in the channel map or only play them while those voices are free.');
+    }
+    var dataList = [{ section: 'SFX scheduler records (priority, event count, 5-byte events)', offset: 0, length: bytes.length }];
+    packed.entries.forEach(function (e) {
+      dataList.push({
+        section: 'SFX "' + e.name + '" (priority ' + e.priority + ', ' + e.eventCount + ' events)',
+        offset: e.offset,
+        length: e.length,
+      });
+    });
+    var notes = [
+      'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Download the .bsrom and import it in the emulator or ROM Editor.',
+      'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + ', then clears ' + SCHEDULER_STATE_BYTES + ' bytes of channel state at RAM ' + stateBase + '..' + (stateEnd - 1) + '.',
+      'Data layout: count at +0, then per SFX: priority (u8), eventCount (u8), then eventCount records of [delay, channel, (octave<<4)|note, duration, wave]. Events sorted by delay.',
+      'Pure non-blocking scheduler: no DLY in the generated routines. _snd_sfx_tick uses TIME16 to convert real elapsed milliseconds to 10 ms ticks and caps a single call at 32 ticks.',
+      'Priority 0..255 (higher wins). Up to ' + SCHEDULER_VOICES + ' concurrent effect slots. When all slots are busy, the lowest-priority slot is replaced if the requested priority >= it; lower requests are dropped.',
+      'Channel ownership guard: while a channel is still sounding for a higher-priority effect, a lower-priority due event on that same channel is skipped. Equal or higher priority events take the channel.',
+      'Call _snd_sfx_play after setting _snd_sfx_id; call _snd_sfx_tick once per frame. Both use the psh(3) / jmp(to:...) + pop() call idiom.',
+    ];
+    return {
+      ok: true,
+      kind: 'sfx-scheduler',
+      title: 'Non-blocking SFX scheduler',
+      text: text,
+      binary: bytes,
+      romText: romText,
+      filename: slugify(project.title, 'sound') + '-sfx-scheduler.bs',
+      binaryFilename: slugify(project.title, 'sound') + '-sfx-scheduler.bin',
+      romFilename: slugify(project.title, 'sound') + '-sfx-scheduler.bsrom',
+      manifest: {
+        data: manifestData(base, dataList),
+        variables: SCHEDULER_VARS.map(function (v) { return { name: v.name, width: v.width, purpose: v.purpose }; }),
+        labels: [
+          { name: '_snd_sfx_play', purpose: 'request SFX _snd_sfx_id using psh(3) / jmp(to:_snd_sfx_play)' },
+          { name: '_snd_sfx_tick', purpose: 'advance active SFX once per frame using psh(3) / jmp(to:_snd_sfx_tick)' },
+          { name: '_snd_sfx_start', purpose: 'after one-time init, continue your program here' },
+        ],
+        notes: notes,
+      },
+      warnings: warnings,
+      summary: {
+        dataBytes: bytes.length,
+        ramBase: base,
+        ramEnd: end - 1,
+        stateBase: stateBase,
+        stateEnd: stateEnd - 1,
+        romBank: bank,
+        romOffset: romOffset,
+        sfxCount: packed.count,
+        events: packed.totalEvents,
+        slotCount: SCHEDULER_VOICES,
+        ramRows: ramRows,
+        entries: packed.entries.map(function (e) {
+          return {
+            id: e.id,
+            name: e.name,
+            priority: e.priority,
+            eventCount: e.eventCount,
+            offset: e.offset,
+            length: e.length,
+            address: base + e.offset,
+          };
+        }),
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main-editor handoff payloads
+  // ---------------------------------------------------------------------------
+
+  function buildMainEditorExportHandoff(project, exportResult, options) {
+    options = options || {};
+    if (!exportResult || !exportResult.ok) return { ok: false, error: 'No successful export is available to send.' };
+    if (typeof exportResult.text !== 'string' || !exportResult.text.trim()) return { ok: false, error: 'The export does not contain Bscript source text.' };
+    var filename = cleanText(options.filename || exportResult.filename || 'sound-export.bs', 'sound-export.bs', 120);
+    var name = cleanText(options.name || (project && project.title) || filename.replace(/\.bs$/i, ''), 'Sound Studio export', 140);
+    return {
+      ok: true,
+      payload: {
+        v: 1,
+        source: 'soundStudio',
+        kind: 'export',
+        name: name,
+        filename: filename,
+        sourceText: exportResult.text,
+        romText: exportResult.romText ? String(exportResult.romText) : null,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  function buildMainEditorSoundProjectHandoff(project, options) {
+    options = options || {};
+    if (!project || typeof project !== 'object') return { ok: false, error: 'No sound project is available to attach.' };
+    var normalized = normalizeProject(project);
+    var filename = cleanText(options.filename || (slugify(normalized.title, 'sound-project') + '.bssound.json'), 'sound-project.bssound.json', 160);
+    if (!/\.bssound\.json$/i.test(filename)) filename += '.bssound.json';
+    var content = JSON.stringify(normalized, null, 2) + '\n';
+    return {
+      ok: true,
+      payload: {
+        v: 1,
+        source: 'soundStudio',
+        kind: 'attach-sound-project',
+        name: normalized.title || 'Sound project',
+        filename: filename,
+        asset: {
+          name: filename,
+          kind: 'sound',
+          format: 'bssound',
+          content: content,
+          description: 'Bssembler Sound Studio project (' + normalized.patterns.length + ' pattern' + (normalized.patterns.length === 1 ? '' : 's') + ', ' + normalized.sfx.length + ' SFX)',
+        },
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // SFX data export
   // ---------------------------------------------------------------------------
 
@@ -1776,6 +2253,8 @@
           return buildSfxBankSnippet(project);
         case 'sfx-data':
           return buildSfxData(project, options);
+        case 'sfx-scheduler':
+          return buildSfxScheduler(project, options);
         case 'direct-pattern':
           return buildDirectPattern(project, options.patternId);
         case 'direct-sfx':
@@ -1804,6 +2283,9 @@
     DEFAULT_ROWS: DEFAULT_ROWS,
     DEFAULT_STEP_TICKS: DEFAULT_STEP_TICKS,
     DEFAULT_BASE: DEFAULT_BASE,
+    DEFAULT_PRIORITY: DEFAULT_PRIORITY,
+    SCHEDULER_VOICES: SCHEDULER_VOICES,
+    SCHEDULER_STATE_BYTES: SCHEDULER_STATE_BYTES,
     ARGS: ARGS,
     clamp: clamp,
     asInt: asInt,
@@ -1844,6 +2326,10 @@
     buildDirectPattern: buildDirectPattern,
     buildDirectSfx: buildDirectSfx,
     buildSfxBankSnippet: buildSfxBankSnippet,
+    packSfxScheduler: packSfxScheduler,
+    buildSfxScheduler: buildSfxScheduler,
+    buildMainEditorExportHandoff: buildMainEditorExportHandoff,
+    buildMainEditorSoundProjectHandoff: buildMainEditorSoundProjectHandoff,
     buildSongData: buildSongData,
     buildSongPlayer: buildSongPlayer,
     buildSongStandalone: buildSongStandalone,

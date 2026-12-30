@@ -28,6 +28,7 @@
       <button type="button" id="btn-new-project" class="btn ghost" title="Start a new empty project">New</button>
       <button type="button" id="btn-save-project" class="btn ghost" title="Download the project JSON">Save .json</button>
       <button type="button" id="btn-load-project" class="btn ghost" title="Open a .bssound.json project">Load</button>
+      <button type="button" id="btn-attach-main" class="btn ghost" title="Attach this .bssound.json project to the current Bssembler project in a new tab">Attach in main</button>
       <a class="btn ghost" href="../index.html">← Bssembler</a>
       <a class="btn ghost" href="../documentation.html#sound-guide" target="_blank" rel="noopener">Docs ↗</a>
     </nav>
@@ -215,6 +216,7 @@
           <div class="pattern-toolbar">
             <label class="inline">Name <input type="text" id="sfx-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
             <label class="inline grow">Description <input type="text" id="sfx-description" maxlength="160" spellcheck="false" autocomplete="off"></label>
+            <label class="inline" title="Priority 0-255 for the non-blocking scheduler; higher wins">Priority <input type="number" id="sfx-priority" min="0" max="255" step="1" inputmode="numeric"></label>
             <div class="button-row">
               <button type="button" id="sfx-play" class="btn primary" title="Play the selected SFX">▶ Audition</button>
             </div>
@@ -259,7 +261,8 @@
               <li><strong>Arpeggios:</strong> stagger the same channel by 2–4 ticks; each note retriggers and cuts the previous one.</li>
               <li><strong>Noise:</strong> channel waveform 3 is band-passed noise; note/octave choose the filter centre frequency, duration shapes the burst.</li>
               <li><strong>Channel budget:</strong> effects share channels with music. Mark spare channels as SFX above, or expect voice stealing.</li>
-              <li><strong>Export:</strong> the SFX Bank snippet uses <code>psh(3)</code>/<code>jmp</code> calls; delayed events use blocking <code>dly</code>. For non-blocking game scheduling, export SFX data tables instead.</li>
+              <li><strong>Priority:</strong> 0–255, higher wins. The non-blocking scheduler uses it to preempt lower-priority slots and to stop lower-priority events from cutting a higher-priority channel voice.</li>
+              <li><strong>Export:</strong> the SFX Bank snippet uses <code>psh(3)</code>/<code>jmp</code> calls with blocking <code>dly</code>. Use the <strong>Non-blocking SFX scheduler</strong> export for a TIME16-driven game-loop mixer, or SFX data + loader for your own scheduler.</li>
             </ul>
           </div>
         </section>
@@ -278,6 +281,7 @@
                 <option value="song-player">Reusable player + ROM data</option>
                 <option value="song-data">Song data + loader</option>
                 <option value="sfx-bank">Callable SFX bank snippet</option>
+                <option value="sfx-scheduler">Non-blocking SFX scheduler</option>
                 <option value="sfx-data">SFX data + loader</option>
                 <option value="direct-pattern">Direct pattern snippet</option>
                 <option value="direct-sfx">Direct SFX snippet</option>
@@ -320,7 +324,7 @@
           <div class="card-head"><h2>Project</h2></div>
           <div class="card-body">
             <p class="hint" id="export-project-info"></p>
-            <p class="hint">Generated Bscript only uses documented <code>WAVE</code>/<code>SNDC</code>, <code>DLY</code>, <code>PUT16</code>/<code>RET16</code>/<code>IPT16</code>, <code>ROMB</code> and control-flow instructions. No new opcodes or VM changes are needed.</p>
+            <p class="hint">Generated Bscript only uses documented <code>WAVE</code>/<code>SNDC</code>, <code>DLY</code>, <code>TIME16</code>, <code>PUT16</code>/<code>RET16</code>/<code>IPT16</code>, <code>ROMB</code> and control-flow instructions. No new opcodes or VM changes are needed.</p>
           </div>
         </section>
       </aside>
@@ -333,6 +337,7 @@
               <p class="hint" id="export-summary"></p>
             </div>
             <div class="button-row wrap">
+              <button type="button" id="export-send-main" class="btn" title="Load this generated export (and any .bsrom) directly in the main Bssembler editor">Send to main editor</button>
               <button type="button" id="export-copy" class="btn">Copy .bs</button>
               <button type="button" id="export-download-bs" class="btn primary">Download .bs</button>
               <button type="button" id="export-download-rom" class="btn" hidden>Download .bsrom</button>

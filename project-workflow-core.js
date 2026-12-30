@@ -480,6 +480,78 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Direct one-shot handoff from standalone editors (Sound Studio)
+  // ---------------------------------------------------------------------------
+  function applyMainEditorHandoff(payload) {
+    if (!isObject(payload)) return { ok: false, error: 'Handoff payload is missing or invalid.' };
+    if (Number(payload.v) !== 1) return { ok: false, error: 'Unsupported handoff payload version.' };
+    if (String(payload.source || '') !== 'soundStudio') return { ok: false, error: 'Unknown handoff source.' };
+    var kind = cleanText(payload.kind);
+    if (kind === 'export') {
+      var source = cleanText(payload.sourceText);
+      if (!source.trim()) return { ok: false, error: 'Handoff export has no Bscript source.' };
+      var rom = null;
+      if (payload.romText != null && String(payload.romText).trim()) {
+        rom = normalizeRom(String(payload.romText));
+        if (!rom || !rom.valid) return { ok: false, error: 'Handoff ROM data is not a valid BSROM 1 image.' };
+      }
+      var filename = cleanName(payload.filename || 'main.bs');
+      var name = cleanText(payload.name || filename.replace(/\.bs$/i, ''), 200).trim() || 'Sound Studio export';
+      var assets = [];
+      if (payload.asset) {
+        var extra = normalizeAsset(payload.asset, 0);
+        if (extra) assets.push(extra);
+      }
+      var project = normalizeProject({
+        name: name,
+        entry: filename,
+        source: source,
+        rom: rom,
+        assets: assets,
+        description: 'Imported from Bssembler Sound Studio',
+      });
+      return {
+        ok: true,
+        action: 'replace',
+        project: project,
+        name: project.name,
+        filename: filename,
+        hasRom: !!project.rom,
+      };
+    }
+    if (kind === 'attach-sound-project') {
+      var raw = payload.asset && isObject(payload.asset) ? payload.asset : null;
+      var content = cleanText(raw ? (raw.content != null ? raw.content : raw.text) : payload.projectJson);
+      if (!content.trim()) return { ok: false, error: 'Handoff sound project is empty.' };
+      try {
+        var parsed = JSON.parse(content.replace(/^\uFEFF/, ''));
+        if (!isObject(parsed) || !Array.isArray(parsed.patterns) || !Array.isArray(parsed.sfx)) {
+          return { ok: false, error: 'Handoff sound project is not a valid .bssound.json file.' };
+        }
+      } catch (e) {
+        return { ok: false, error: 'Handoff sound project is not valid JSON: ' + e.message };
+      }
+      var assetName = cleanName((raw && raw.name) || payload.filename || 'sound-project.bssound.json');
+      if (!/\.bssound\.json$/i.test(assetName)) assetName += '.bssound.json';
+      var asset = normalizeAsset({
+        name: assetName,
+        kind: 'sound',
+        format: 'bssound',
+        content: content,
+        description: (raw && raw.description) || 'Bssembler Sound Studio project',
+      }, 0);
+      return {
+        ok: true,
+        action: 'attach',
+        asset: asset,
+        assetName: asset.name,
+        name: cleanText(payload.name || asset.name, 200),
+      };
+    }
+    return { ok: false, error: 'Unsupported handoff kind "' + kind + '".' };
+  }
+
+  // ---------------------------------------------------------------------------
   // Share tokens / links
   // ---------------------------------------------------------------------------
   function minimalProjectForShare(project) {
@@ -712,6 +784,7 @@
     projectToJson: projectToJson,
     parseProjectJson: parseProjectJson,
     buildProjectFromFiles: buildProjectFromFiles,
+    applyMainEditorHandoff: applyMainEditorHandoff,
     minimalProjectForShare: minimalProjectForShare,
     encodeShareToken: encodeShareToken,
     decodeShareToken: decodeShareToken,

@@ -44,6 +44,9 @@ async function main() {
   eq(demo.patterns.length, 2);
   eq(demo.order, ['p1', 'p2', 'p1', 'p2']);
   eq(demo.sfx.length, 4);
+  eq(demo.sfx.map((s) => s.priority), [40, 90, 160, 20]);
+  eq(core.DEFAULT_PRIORITY, 128);
+  eq(core.newSfx(core.createProject()).priority, 128);
   eq(core.countPatternEvents(demo.patterns[0]), 26);
   eq(core.countProjectEvents(demo), 60);
   ok(Math.abs(core.noteToFrequency(9, 4) - 440) < 1e-9, 'A4 is 440 Hz');
@@ -71,6 +74,15 @@ async function main() {
   eq(normalized.export.songBank, 255);
   eq(normalized.sfx[0].events[0].channel, 4);
   eq(normalized.sfx[0].events[0].duration, 1);
+  eq(normalized.sfx[0].priority, 128);
+  const prioProject = core.normalizeProject({
+    sfx: [
+      { id: 'a', priority: 999, events: [] },
+      { id: 'b', priority: -5, events: [] },
+      { id: 'c', priority: 42, events: [] },
+    ],
+  });
+  eq(prioProject.sfx.map((s) => s.priority), [255, 0, 42]);
   // Cell at row 0 was populated and clamped
   eq(normalized.patterns[0].rows[0][0].note, 11);
   eq(normalized.patterns[0].rows[0][0].wave, 4);
@@ -149,6 +161,41 @@ async function main() {
   eq(sfxPacked.offsets[0], 0);
   eq(sfxPacked.offsets[1], 15);
 
+  // Scheduler data layout: count, per-SFX priority+eventCount, sorted 5-byte events
+  const schedData = core.packSfxScheduler(demo);
+  eq(schedData.count, 4);
+  eq(schedData.totalEvents, 8);
+  eq(schedData.bytes.length, 1 + 4 * 2 + 8 * 5);
+  eq(schedData.bytes[0], 4);
+  eq(schedData.entries.map((e) => e.priority), [40, 90, 160, 20]);
+  eq(schedData.entries.map((e) => e.offset), [1, 18, 30, 42]);
+  eq(schedData.entries.map((e) => e.length), [17, 12, 12, 7]);
+  eq(Array.from(schedData.bytes.slice(1, 3)), [40, 3]);
+  eq(Array.from(schedData.bytes.slice(3, 8)), [0, 1, 80, 4, 0]);
+  eq(Array.from(schedData.bytes.slice(8, 13)), [2, 1, 84, 4, 0]);
+  eq(Array.from(schedData.bytes.slice(13, 18)), [4, 1, 87, 8, 0]);
+  const unsortedSched = core.packSfxScheduler(core.normalizeProject({
+    channelWaves: [2, 0, 3, 4, 1],
+    sfx: [{
+      id: 'z', priority: 77,
+      events: [
+        { delay: 5, channel: 1, note: 2, octave: 4, duration: 3 },
+        { delay: 0, channel: 0, note: 0, octave: 3, duration: 2 },
+      ],
+    }],
+  }));
+  eq(Array.from(unsortedSched.bytes), [1, 77, 2, 0, 0, 48, 2, 2, 5, 1, 66, 3, 0]);
+  let manyEvents = null;
+  try {
+    const evs = [];
+    for (let i = 0; i < 256; i++) evs.push({ delay: i, channel: 0, note: 0, octave: 4, duration: 1 });
+    manyEvents = core.normalizeProject({ sfx: [{ id: 'big', name: 'Big', events: evs }] });
+  } catch (e) { manyEvents = null; }
+  ok(!!manyEvents && manyEvents.sfx[0].events.length === 256, '256-event SFX normalizes');
+  let manyThrew = false;
+  try { core.packSfxScheduler(manyEvents); } catch (e) { manyThrew = /at most 255/.test(e.message); }
+  ok(manyThrew, 'scheduler rejects SFX with more than 255 events');
+
   // SFX with first event delayed keeps leading silence in snippets
   const delayed = core.normalizeProject({
     sfx: [{ id: 'x', name: 'Late', events: [{ delay: 5, channel: 1, note: 0, octave: 4, duration: 3, wave: 0 }] }],
@@ -170,6 +217,7 @@ async function main() {
     ['direct-pattern', { patternId: 'p1' }],
     ['direct-sfx', { sfxId: 'pickup' }],
     ['sfx-bank', {}],
+    ['sfx-scheduler', {}],
     ['sfx-data', {}],
     ['song-data', {}],
     ['song-player', {}],
@@ -187,6 +235,18 @@ async function main() {
   }
   eq(built['song-data'].binary.length, packed.bytes.length);
   eq(built['sfx-data'].binary.length, sfxPacked.bytes.length);
+  eq(built['sfx-scheduler'].binary.length, schedData.bytes.length);
+  ok(built['sfx-scheduler'].romText.startsWith('BSROM 1'), 'scheduler includes BSROM');
+  ok(/time16\(_snd_sfx_now\)/.test(built['sfx-scheduler'].text), 'scheduler uses TIME16 timing');
+  ok(/loc:_snd_sfx_play/.test(built['sfx-scheduler'].text) && /loc:_snd_sfx_tick/.test(built['sfx-scheduler'].text), 'scheduler exposes play/tick labels');
+  ok(/wave\(_snd_sfx_ev_ch, _snd_sfx_ev_wave\)/.test(built['sfx-scheduler'].text), 'scheduler uses WAVE');
+  ok(/sndc\(_snd_sfx_ev_ch, _snd_sfx_note, _snd_sfx_oct, _snd_sfx_ev_dur\)/.test(built['sfx-scheduler'].text), 'scheduler uses SNDC');
+  ok(!/\bdly\(/.test(built['sfx-scheduler'].text), 'scheduler is non-blocking (no DLY)');
+  ok(/gth\(_snd_sfx_chprio, _snd_sfx_s0_prio/.test(built['sfx-scheduler'].text), 'scheduler has channel priority guard');
+  ok(/ipt16\(0u16, 3200u16, 49u16\)/.test(built['sfx-scheduler'].text), 'scheduler copies data from ROM');
+  eq(built['sfx-scheduler'].summary.entries.map((e) => e.priority), [40, 90, 160, 20]);
+  eq(built['sfx-scheduler'].summary.slotCount, 4);
+  ok(built['sfx-scheduler'].warnings.some((w) => /marked Music/.test(w)), 'scheduler warns about music-role channels');
   ok(built['song-player'].romText.startsWith('BSROM 1'), 'player includes BSROM');
   ok(/ipt16\(0u16, 3200u16, 180u16\)/.test(built['song-player'].text), 'player initializes from ROM');
   ok(built['song-player'].text.includes('psh(3)'), 'player call idiom documented');
@@ -220,6 +280,50 @@ async function main() {
   const emptySfx = core.createProject();
   const noSfx = await core.exportProject(emptySfx, 'sfx-bank');
   ok(!noSfx.ok, 'empty SFX bank export fails cleanly');
+  const noScheduler = await core.exportProject(emptySfx, 'sfx-scheduler');
+  ok(!noScheduler.ok, 'empty SFX scheduler export fails cleanly');
+
+  // Scheduler placement options and overflow validation
+  const customSched = await core.exportProject(demo, 'sfx-scheduler', { base: 4100, bank: 2, romOffset: 128 });
+  ok(customSched.ok, 'custom scheduler placement builds: ' + (customSched.error || ''));
+  ok(/ramh16\(130u16\)/.test(customSched.text), 'scheduler expands RAM when state crosses 4 KB');
+  ok(/romb\(2\)/.test(customSched.text), 'scheduler selects requested bank');
+  ok(/ipt16\(128u16, 4100u16, 49u16\)/.test(customSched.text), 'scheduler copies from requested ROM location');
+  ok(customSched.warnings.some((w) => /beyond the default 4 KB/.test(w)), 'scheduler warns about RAM expansion');
+  const schedOverflow = await core.exportProject(demo, 'sfx-scheduler', { base: 65500 });
+  ok(!schedOverflow.ok && /exceeds 64 KB/.test(schedOverflow.error), 'scheduler RAM overflow is rejected');
+  const schedRomOverflow = await core.exportProject(demo, 'sfx-scheduler', { romOffset: 65500 });
+  ok(!schedRomOverflow.ok && /exceeds the 64 KB bank/.test(schedRomOverflow.error), 'scheduler ROM overflow is rejected');
+
+  // Direct main-editor handoff payloads
+  const exportHandoff = core.buildMainEditorExportHandoff(demo, built['sfx-scheduler']);
+  ok(exportHandoff.ok, 'export handoff builds');
+  eq(exportHandoff.payload.v, 1);
+  eq(exportHandoff.payload.source, 'soundStudio');
+  eq(exportHandoff.payload.kind, 'export');
+  eq(exportHandoff.payload.sourceText, built['sfx-scheduler'].text);
+  eq(exportHandoff.payload.romText, built['sfx-scheduler'].romText);
+  eq(exportHandoff.payload.filename, built['sfx-scheduler'].filename);
+  ok(exportHandoff.payload.name.includes('Neon Drive'), 'export handoff keeps project title');
+  const noRomHandoff = core.buildMainEditorExportHandoff(demo, built['direct-sfx']);
+  ok(noRomHandoff.ok && noRomHandoff.payload.romText === null, 'source-only export handoff omits ROM');
+  ok(!core.buildMainEditorExportHandoff(demo, { ok: false, error: 'nope' }).ok, 'failed export handoff rejected');
+  ok(!core.buildMainEditorExportHandoff(demo, { ok: true, text: '   ' }).ok, 'empty export handoff rejected');
+  const projectHandoff = core.buildMainEditorSoundProjectHandoff(demo);
+  ok(projectHandoff.ok, 'sound project handoff builds');
+  eq(projectHandoff.payload.v, 1);
+  eq(projectHandoff.payload.source, 'soundStudio');
+  eq(projectHandoff.payload.kind, 'attach-sound-project');
+  ok(/\.bssound\.json$/.test(projectHandoff.payload.asset.name), 'project asset has sound filename');
+  eq(projectHandoff.payload.asset.kind, 'sound');
+  eq(projectHandoff.payload.asset.format, 'bssound');
+  const parsedHandoffProject = JSON.parse(projectHandoff.payload.asset.content);
+  eq(parsedHandoffProject.format, 'bssound');
+  eq(parsedHandoffProject.sfx.length, 4);
+  eq(parsedHandoffProject.sfx[2].priority, 160);
+  eq(parsedHandoffProject.sfx[0].events.length, 3);
+  const namedHandoff = core.buildMainEditorSoundProjectHandoff(demo, { filename: 'custom' });
+  eq(namedHandoff.payload.asset.name, 'custom.bssound.json');
 
   // Non-looping standalone still builds; large song expands RAM and relocates data.
   const noLoop = core.clone(demo);

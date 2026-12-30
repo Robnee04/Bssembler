@@ -371,6 +371,66 @@ async function main() {
   eq(core.normalizeGalleryIndex(['bad']).length, 0);
 
   // -------------------------------------------------------------------------
+  // Direct Sound Studio -> main editor handoff payloads
+  // -------------------------------------------------------------------------
+  const handoffRom = 'BSROM 1\n; test\nBANK 0 4\nAQIDBA==\n';
+  const sourceText = '; line 1\nvar x = 0\nout(x)\n';
+  const exportApplied = core.applyMainEditorHandoff({
+    v: 1, source: 'soundStudio', kind: 'export', name: 'Scheduler Demo',
+    filename: 'scheduler-demo.bs', sourceText: sourceText, romText: handoffRom,
+  });
+  ok(exportApplied.ok, 'export handoff applies');
+  eq(exportApplied.action, 'replace');
+  eq(exportApplied.project.name, 'Scheduler Demo');
+  eq(exportApplied.project.entry, 'scheduler-demo.bs');
+  eq(exportApplied.project.source, sourceText, 'source newlines preserved');
+  ok(exportApplied.project.rom && exportApplied.project.rom.valid, 'handoff ROM is valid');
+  eq(exportApplied.project.rom.text, handoffRom);
+  eq(exportApplied.hasRom, true);
+  const sourceOnlyApplied = core.applyMainEditorHandoff({
+    v: 1, source: 'soundStudio', kind: 'export', name: 'No ROM', filename: 'n.bs', sourceText: 'ext()\n', romText: null,
+  });
+  ok(sourceOnlyApplied.ok && !sourceOnlyApplied.project.rom && !sourceOnlyApplied.hasRom, 'source-only handoff has no ROM');
+  const withAssetApplied = core.applyMainEditorHandoff({
+    v: 1, source: 'soundStudio', kind: 'export', name: 'With Asset', filename: 'a.bs', sourceText: 'ext()\n',
+    asset: { name: 'demo.bssound.json', kind: 'sound', format: 'bssound', content: '{"format":"bssound","patterns":[],"sfx":[]}' },
+  });
+  ok(withAssetApplied.ok, 'export handoff can carry an asset');
+  eq(withAssetApplied.project.assets.length, 1);
+  eq(withAssetApplied.project.assets[0].kind, 'sound');
+
+  const soundJson = JSON.stringify({ format: 'bssound', version: 1, title: 'Demo', patterns: [], sfx: [{ id: 's', priority: 64, events: [] }] }, null, 2);
+  const attachApplied = core.applyMainEditorHandoff({
+    v: 1, source: 'soundStudio', kind: 'attach-sound-project', name: 'Demo', filename: 'demo.bssound.json',
+    asset: { name: 'demo.bssound.json', kind: 'sound', format: 'bssound', content: soundJson, description: 'desc' },
+  });
+  ok(attachApplied.ok, 'attach handoff applies');
+  eq(attachApplied.action, 'attach');
+  eq(attachApplied.asset.name, 'demo.bssound.json');
+  eq(attachApplied.asset.kind, 'sound');
+  eq(attachApplied.asset.format, 'bssound');
+  eq(attachApplied.asset.content, soundJson, 'asset content preserved verbatim');
+  eq(attachApplied.asset.description, 'desc');
+  const attachNoExt = core.applyMainEditorHandoff({
+    v: 1, source: 'soundStudio', kind: 'attach-sound-project', name: 'Mix', filename: 'mix', asset: { name: 'mix', content: soundJson },
+  });
+  ok(attachNoExt.ok, 'attach handoff normalizes filename');
+  eq(attachNoExt.asset.name, 'mix.bssound.json');
+  eq(attachNoExt.asset.kind, 'sound');
+  eq(attachNoExt.asset.format, 'bssound');
+
+  ok(!core.applyMainEditorHandoff(null).ok, 'missing handoff payload rejected');
+  ok(!core.applyMainEditorHandoff({}).ok, 'empty handoff payload rejected');
+  ok(!core.applyMainEditorHandoff({ v: 2, source: 'soundStudio', kind: 'export', sourceText: 'x' }).ok, 'future handoff version rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'other', kind: 'export', sourceText: 'x' }).ok, 'unknown source rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'nope', sourceText: 'x' }).ok, 'unknown handoff kind rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'export', sourceText: '   ' }).ok, 'empty source rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'export', sourceText: 'x', romText: 'not a rom' }).ok, 'invalid ROM rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'attach-sound-project', asset: { name: 'bad.bssound.json', content: '{bad json' } }).ok, 'malformed sound JSON rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'attach-sound-project', asset: { name: 'bad.bssound.json', content: '{"patterns":"nope","sfx":[]}' } }).ok, 'non-sound JSON rejected');
+  ok(!core.applyMainEditorHandoff({ v: 1, source: 'soundStudio', kind: 'attach-sound-project', asset: { name: 'bad.bssound.json', content: '' } }).ok, 'empty sound asset rejected');
+
+  // -------------------------------------------------------------------------
   // Repository data checks (gallery metadata and templates)
   // -------------------------------------------------------------------------
   const root = __dirname;
@@ -423,6 +483,9 @@ async function main() {
   ok(browserScript.includes('project-open'), 'browser script adds Projects button');
   ok(browserScript.includes('#proj='), 'browser script handles share hash');
   ok(browserScript.includes('bsproj.json'), 'browser script mentions project bundle');
+  ok(browserScript.includes('bsMainEditorHandoff'), 'browser script consumes main-editor handoff key');
+  ok(browserScript.includes('checkHandoff'), 'browser script handles handoff on load');
+  ok(browserScript.includes('handoff=1'), 'browser script checks handoff query flag');
   const missingIds = [];
   const mainHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const usedIds = [...browserScript.matchAll(/\$\('([a-z0-9-]+)'\)/gi)].map(m => m[1]);

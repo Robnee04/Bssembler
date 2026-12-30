@@ -9,6 +9,7 @@
 
   var STORAGE_KEY = 'bsSoundStudio.project.v1';
   var UI_KEY = 'bsSoundStudio.ui.v1';
+  var MAIN_HANDOFF_KEY = 'bsMainEditorHandoff';
 
   var NOTE_KEYS = {
     z: 0, s: 1, x: 2, d: 3, c: 4, v: 5,
@@ -32,9 +33,13 @@
       label: 'Callable SFX bank snippet',
       desc: 'All SFX as callable Bscript routines (_snd_sfx_play plus _snd_sfx_0..). Delayed events use blocking DLY.',
     },
+    'sfx-scheduler': {
+      label: 'Non-blocking SFX scheduler',
+      desc: 'Reusable priority mixer for game loops: up to 4 active SFX slots, priority preemption, per-channel voice guard, TIME16-driven ticks (no DLY), plus .bsrom/.bin data with per-SFX priorities and an ipt16 loader.',
+    },
     'sfx-data': {
       label: 'SFX bank data + loader',
-      desc: 'Packed SFX tables in .bsrom/.bin plus a loader snippet, for a non-blocking game SFX scheduler.',
+      desc: 'Packed SFX tables in .bsrom/.bin plus a loader snippet, for your own SFX scheduler.',
     },
     'direct-pattern': {
       label: 'Direct pattern snippet',
@@ -70,6 +75,9 @@
     pattern: 'Pattern',
     sfx: 'SFX',
     streamOffset: 'Event stream offset',
+    stateBase: 'Channel state base',
+    stateEnd: 'Channel state end',
+    slotCount: 'Mixer slots',
   };
 
   var ui = {
@@ -1295,7 +1303,7 @@
       sfx.events.forEach(function (ev) { maxEnd = Math.max(maxEnd, ev.delay + ev.duration); });
       html += '<button type="button" class="sfx-item' + (active ? ' active' : '') + '" data-sfx-id="' + esc(sfx.id) + '" role="option" aria-selected="' + (active ? 'true' : 'false') + '">' +
         '<span><span class="sfx-item-name">' + esc(sfx.name) + '</span><br><span class="sfx-item-id">#' + i + ' · ' + esc(sfx.id) + '</span></span>' +
-        '<span class="sfx-item-meta">' + sfx.events.length + ' ev · ' + (maxEnd * 10) + ' ms</span></button>';
+        '<span class="sfx-item-meta">P' + sfx.priority + ' · ' + sfx.events.length + ' ev · ' + (maxEnd * 10) + ' ms</span></button>';
     });
     list.innerHTML = html;
     $('sfx-dup').disabled = !currentSfxId;
@@ -1425,6 +1433,7 @@
     }
     $('sfx-name').value = sfx.name;
     $('sfx-description').value = sfx.description || '';
+    if ($('sfx-priority')) $('sfx-priority').value = String(sfx.priority);
     renderSfxTimeline(sfx);
     renderSfxEventsTable(sfx);
     updateSfxInfo(sfx);
@@ -1476,6 +1485,7 @@
     checkpoint();
     var copy = Core.newSfx(project, base.name + ' copy');
     copy.description = base.description;
+    copy.priority = base.priority;
     copy.events = Core.clone(base.events);
     project.sfx.push(copy);
     currentSfxId = copy.id;
@@ -1593,16 +1603,18 @@
       $('export-sfx').innerHTML = '<option value="">(no SFX)</option>';
     }
 
-    var usesRoman = ['song-player', 'song-data', 'sfx-data'].indexOf(ui.exportKind) !== -1;
+    var usesRoman = ['song-player', 'song-data', 'sfx-data', 'sfx-scheduler'].indexOf(ui.exportKind) !== -1;
     $('export-settings').hidden = !usesRoman;
     if (usesRoman) {
-      var sfxKind = ui.exportKind === 'sfx-data';
+      var sfxKind = ui.exportKind === 'sfx-data' || ui.exportKind === 'sfx-scheduler';
       $('export-base').value = String(sfxKind ? project.export.sfxBase : project.export.songBase);
       $('export-bank').value = String(sfxKind ? project.export.sfxBank : project.export.songBank);
       $('export-rom-offset').value = String(sfxKind ? project.export.sfxRomOffset : project.export.songRomOffset);
-      $('export-settings-note').textContent = sfxKind
-        ? 'SFX data loader target: copies from ROM bank/offset into RAM base (max 64 KB RAM).'
-        : 'Song loader target: copies from ROM bank/offset into RAM base (max 64 KB RAM).';
+      $('export-settings-note').textContent = ui.exportKind === 'sfx-scheduler'
+        ? 'SFX scheduler loader target: copies scheduler records and priorities from ROM into RAM base, followed by 10 bytes of channel state (max 64 KB RAM).'
+        : sfxKind
+          ? 'SFX data loader target: copies from ROM bank/offset into RAM base (max 64 KB RAM).'
+          : 'Song loader target: copies from ROM bank/offset into RAM base (max 64 KB RAM).';
     }
 
     var info = $('export-project-info');
@@ -1617,7 +1629,7 @@
   }
 
   function updateExportInputsFromProject(kind) {
-    var sfxKind = kind === 'sfx-data';
+    var sfxKind = kind === 'sfx-data' || kind === 'sfx-scheduler';
     $('export-base').value = String(sfxKind ? project.export.sfxBase : project.export.songBase);
     $('export-bank').value = String(sfxKind ? project.export.sfxBank : project.export.songBank);
     $('export-rom-offset').value = String(sfxKind ? project.export.sfxRomOffset : project.export.songRomOffset);
@@ -1669,7 +1681,8 @@
       html += '<div class="stat-row"><span class="stat-label">SFX entries</span><span class="stat-value">' + summary.entries.length + '</span></div>';
       html += '<ul class="stat-list">';
       summary.entries.forEach(function (e) {
-        html += '<li>' + esc(e.name) + ': ' + e.eventCount + ' ev at ' + e.address + ' (0x' + hex(e.address) + ') · ' + e.length + ' B</li>';
+        var prio = e.priority != null ? ' · P' + e.priority : '';
+        html += '<li>' + esc(e.name) + prio + ': ' + e.eventCount + ' ev at ' + e.address + ' (0x' + hex(e.address) + ') · ' + e.length + ' B</li>';
       });
       html += '</ul>';
     }
@@ -1727,6 +1740,7 @@
     var dlBs = $('export-download-bs');
     var dlRom = $('export-download-rom');
     var dlBin = $('export-download-bin');
+    var sendMain = $('export-send-main');
     var warnings = result && result.ok && Array.isArray(result.warnings) ? result.warnings.slice() : [];
     if (!result || !result.ok) {
       var err = result && result.error ? result.error : 'Export failed.';
@@ -1737,6 +1751,7 @@
       dlBs.disabled = true;
       dlRom.hidden = true;
       dlBin.hidden = true;
+      if (sendMain) sendMain.disabled = true;
       warningsEl.innerHTML = '<div class="warn-item err">' + esc(err) + '</div>';
       stateEl.textContent = 'Error';
       renderExportStats(null);
@@ -1760,6 +1775,7 @@
     textEl.value = result.text || '';
     copyBtn.disabled = !result.text;
     dlBs.disabled = !result.text;
+    if (sendMain) sendMain.disabled = !result.text;
     dlRom.hidden = !result.romText;
     dlBin.hidden = !result.binary;
     dlRom.disabled = !result.romText;
@@ -1824,6 +1840,44 @@
       downloadBytes(currentExport.binaryFilename || 'sound.bin', currentExport.binary, 'application/octet-stream');
     }
     showToast('Download started');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main editor handoff
+  // ---------------------------------------------------------------------------
+
+  function openMainHandoff(payload, message) {
+    if (!payload) return;
+    try {
+      saveNow();
+      localStorage.setItem(MAIN_HANDOFF_KEY, JSON.stringify(payload));
+      var win = window.open('../index.html?handoff=1', '_blank');
+      showToast(win ? message : 'Handoff saved — open the main Bssembler page with ?handoff=1 to load it');
+    } catch (e) {
+      showToast('Could not prepare main editor handoff: ' + e.message, true);
+    }
+  }
+
+  function sendExportToMain() {
+    if (!currentExport || !currentExport.ok) {
+      showToast('Generate a successful export first', true);
+      return;
+    }
+    var handoff = Core.buildMainEditorExportHandoff(project, currentExport);
+    if (!handoff.ok) {
+      showToast(handoff.error, true);
+      return;
+    }
+    openMainHandoff(handoff.payload, 'Opened export in main editor');
+  }
+
+  function attachProjectInMain() {
+    var handoff = Core.buildMainEditorSoundProjectHandoff(project);
+    if (!handoff.ok) {
+      showToast(handoff.error, true);
+      return;
+    }
+    openMainHandoff(handoff.payload, 'Attached sound project in main editor');
   }
 
   // ---------------------------------------------------------------------------
@@ -2176,6 +2230,19 @@
       scheduleSave();
       scheduleExport();
     });
+    if ($('sfx-priority')) {
+      $('sfx-priority').addEventListener('change', function () {
+        var sfx = currentSfx();
+        if (!sfx) return;
+        var n = clampNumber(this.value, 0, 255, Core.DEFAULT_PRIORITY);
+        checkpoint('sfx-priority-' + sfx.id);
+        sfx.priority = n;
+        this.value = String(n);
+        renderSfxList();
+        scheduleSave();
+        scheduleExport();
+      });
+    }
     $('sfx-events-body').addEventListener('change', function (e) {
       var fieldEl = e.target.closest ? e.target.closest('[data-field][data-index]') : null;
       if (!fieldEl) return;
@@ -2216,7 +2283,7 @@
     ['export-base', 'export-bank', 'export-rom-offset'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         var kind = ui.exportKind;
-        var sfxKind = kind === 'sfx-data';
+        var sfxKind = kind === 'sfx-data' || kind === 'sfx-scheduler';
         if (!sfxKind && kind !== 'song-player' && kind !== 'song-data') return;
         var baseId = 'export-base';
         checkpoint('export-' + id);
@@ -2242,6 +2309,8 @@
     $('export-download-bs').addEventListener('click', function () { downloadCurrentExport('bs'); });
     $('export-download-rom').addEventListener('click', function () { downloadCurrentExport('rom'); });
     $('export-download-bin').addEventListener('click', function () { downloadCurrentExport('bin'); });
+    if ($('export-send-main')) $('export-send-main').addEventListener('click', sendExportToMain);
+    if ($('btn-attach-main')) $('btn-attach-main').addEventListener('click', attachProjectInMain);
 
     // global keyboard
     document.addEventListener('keydown', handleGlobalKeydown);
