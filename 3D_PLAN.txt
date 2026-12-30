@@ -82,12 +82,17 @@ IMPLEMENTATION PRIORITIES
      game; use un-SYNced loops only for raw benchmarks.
 
 MILESTONES
-1. Prototype a perspective-projected room/cube/player using current POLY to
-   validate gameplay, collision, camera, and HUD design.
-2. Implement MESH/SCENE + perspective + near clipping + backface culling +
-   software z-buffer + flat shading in emulator.js.
-3. Port examples/3d_bench.bs or add a 3D bench workload to the new path and
-   compare throughput; keep exact 2D pixel-hash tests passing.
+1. [done] Prototype a perspective-projected room/cube/player using current
+   POLY to validate gameplay, collision, camera, and HUD design.
+2. [done] Implement MESH/SCENE + perspective + near clipping + backface
+   culling + software z-buffer + flat shading in emulator.js.
+   - Opcodes 95-98: MESHDEF, SCENE, MESH, MSHOW.
+   - 16 mesh slots, 9-byte triangles (u16 indices + RGB), 6-byte Q8.8
+     vertices, inverse-depth z-buffer, fixed directional light.
+   - Visual example: examples/3d_mesh_demo.bs. Existing 2D pixel-hash
+     benchmarks and probes remain unchanged.
+3. [next] Port examples/3d_bench.bs or add a 3D bench workload to the new path
+   and compare throughput; keep exact 2D pixel-hash tests passing.
 4. Build a minimal 30 fps 3D arena demo: floor/walls, player capsule, a few
    moving/collidable objects, HUD.
 5. Expand toward a simplified Bomb-Omb-Battlefield-style level:
@@ -108,6 +113,7 @@ RELATED FILES
 - 3D_PLAN.txt: this file.
 
 NEXT STEP
-- Implement the MESH/SCENE 3D opcode with perspective projection, near-plane
-  clipping, backface culling, and a Uint32Array z-buffered rasterizer; keep
-  the existing 2D renderer and pixel-parity benchmarks intact.
+- Milestone 3: add a MESH/SCENE benchmark workload (e.g. a large static
+  triangle grid plus animated transforms) to bench/scripts/ and compare
+  renderer throughput against examples/3d_bench.bs, then move on to the
+  minimal 30 fps arena demo (Milestone 4).

@@ -1,0 +1,320 @@
+; texture_demo.bs
+;
+; TXCOL texture demo: vertical textured strips morph into several shapes.
+;   * 16x16 4bpp textures with a 16-color RGB palette (176 bytes each)
+;   * TXCOL(x, y0, y1, w, u, texAddr, shade) draws one textured column
+;   * 1-4 select a shape, 0 resumes auto-cycling
+;
+; The static swatches at the top show both textures: a prism tile and a
+; keyhole door. The bottom row shows eight TXCOL shade levels. The main shape
+; breathes, tapers like a receding wall, ripples like a banner, and pinches
+; into an hourglass ribbon.
+;
+; How it works:
+;   * Each vertical strip samples one texture column u, stretched across
+;     y0..y1. Geometry changes only the strip span and the number of strips.
+;   * TXCOL is a native emulator instruction appended after RECT; it decodes
+;     and caches each texture/shade pair as a 16x16 canvas and draws one
+;     nearest-neighbor slice with Canvas2D.
+
+; ---------------------------------------------------------------
+; boot
+; ---------------------------------------------------------------
+oclk(1)
+fps16(60)
+ramh16(128)
+
+; ---------------------------------------------------------------
+; embedded data addresses (patched to match the data payload)
+; ---------------------------------------------------------------
+var TEXA:u16 = 859u16            ; prism tile texture
+var TEXB:u16 = 1035u16            ; keyhole door texture
+var STR1:u16 = 1211u16            ; "TXCOL TEXTURE LAB"
+var STR2:u16 = 1228u16            ; "1-4 SHAPES  0 AUTO"
+var LEN1:u16 = 17u16
+var LEN2:u16 = 18u16
+
+; ---------------------------------------------------------------
+; 16-bit scratch
+; ---------------------------------------------------------------
+var K16:u16 = 16u16
+var i16:u16 = 0u16
+var n16:u16 = 0u16
+var q16:u16 = 0u16
+
+; ---------------------------------------------------------------
+; animation / mode state
+; ---------------------------------------------------------------
+var phase = 0
+var autoMode = 0
+var autoStep = 0
+var manualFlag = 0
+var manualMode = 0
+var mode = 0
+
+; ---------------------------------------------------------------
+; drawing scratch
+; ---------------------------------------------------------------
+var x = 0
+var y0 = 0
+var y1 = 0
+var w = 4
+var n = 0
+var i = 0
+var u = 0
+var shade = 0
+var k1 = 0
+var osc = 0
+var osc2 = 0
+var tmp = 0
+var tmp2 = 0
+var leftHalf = 0
+var ang = 0
+var s = 0
+var tx = 0
+
+; ===============================================================
+; main loop
+; ===============================================================
+loc:frame
+
+; --- shape selection keys ---
+btn(48, k1)
+eql(k1, 0, to:nok0)
+manualFlag = 0
+loc:nok0
+btn(49, k1)
+eql(k1, 0, to:nok1)
+manualFlag = 1
+manualMode = 0
+loc:nok1
+btn(50, k1)
+eql(k1, 0, to:nok2)
+manualFlag = 1
+manualMode = 1
+loc:nok2
+btn(51, k1)
+eql(k1, 0, to:nok3)
+manualFlag = 1
+manualMode = 2
+loc:nok3
+btn(52, k1)
+eql(k1, 0, to:nok4)
+manualFlag = 1
+manualMode = 3
+loc:nok4
+
+; --- pick manual mode or advance auto mode every 96 frames ---
+eql(manualFlag, 0, to:notmanual)
+cpy(manualMode, mode)
+jmp(to:modeready)
+loc:notmanual
+cpy(autoMode, mode)
+loc:modeready
+inc(autoStep)
+lth(autoStep, 96, to:autodone)
+autoStep = 0
+inc(autoMode)
+and(autoMode, 3, autoMode)
+loc:autodone
+
+; --- backdrop ---
+rgb(6, 8, 18)
+rect(0, 0, 255, 255)
+rgb(14, 18, 38)
+rect(8, 22, 247, 193)
+rgb(48, 68, 130)
+rect(8, 22, 247, 23)
+rect(8, 192, 247, 193)
+
+; --- title ---
+font(0)
+rgb(150, 240, 255)
+txt16(60, 3, STR1, LEN1)
+
+; --- static texture swatches (16 strips x 2 px) ---
+rgb(60, 82, 154)
+rect(11, 29, 48, 66)
+rect(207, 29, 244, 66)
+rgb(0, 0, 0)
+rect(13, 31, 46, 64)
+rect(209, 31, 242, 64)
+
+; left swatch: prism tile, shade 0
+x = 14
+i = 0
+loc:leftswatch
+cpy(i, u)
+txcol(x, 32, 63, 2, u, TEXA, 0)
+add(x, 2, x)
+inc(i)
+lth(i, 16, to:leftswatch)
+
+; right swatch: keyhole door, shade 0
+x = 210
+i = 0
+loc:rightswatch
+cpy(i, u)
+txcol(x, 32, 63, 2, u, TEXB, 0)
+add(x, 2, x)
+inc(i)
+lth(i, 16, to:rightswatch)
+
+; --- bottom shade ramp: 8 levels of the prism tile ---
+rgb(24, 30, 60)
+rect(30, 198, 225, 225)
+s = 0
+tx = 36
+loc:shadetile
+cpy(s, shade)
+x = tx
+i = 0
+loc:shadestrip
+add(i, i, u)
+txcol(x, 202, 221, 2, u, TEXA, shade)
+add(x, 2, x)
+inc(i)
+lth(i, 8, to:shadestrip)
+add(tx, 24, tx)
+inc(s)
+lth(s, 8, to:shadetile)
+
+; --- main textured shape ---
+w = 4
+shade = 0
+eql(mode, 0, to:mode0)
+eql(mode, 1, to:mode1)
+eql(mode, 2, to:mode2)
+jmp(to:mode3)
+
+; ---------------------------------------------------------------
+; mode 0: breathing square (width = height, 96..156 px)
+; ---------------------------------------------------------------
+loc:mode0
+cos(phase, osc)
+div(osc, 16, n)
+add(n, 24, n)            ; 24..39 strips of 4 px
+add(n, n, tmp)           ; half-size in px (48..78)
+sub(128, tmp, x)
+sub(112, tmp, y0)
+add(111, tmp, y1)
+i = 0
+loc:loop0
+clr16(i16)
+cpy(i, i16)
+mlt16(i16, K16, i16)
+clr16(n16)
+cpy(n, n16)
+div16(i16, n16, q16)
+cpy(q16, u)
+txcol(x, y0, y1, 4, u, TEXA, shade)
+add(x, 4, x)
+inc(i)
+lth(i, n, to:loop0)
+jmp(to:herodone)
+
+; ---------------------------------------------------------------
+; mode 1: tapering wall card (left side taller than right)
+; ---------------------------------------------------------------
+loc:mode1
+sin(phase, osc)
+div(osc, 16, tmp)        ; 0..15
+add(tmp, 58, leftHalf)   ; left half-height 58..73
+n = 40
+x = 48
+sub(112, leftHalf, y0)
+add(111, leftHalf, y1)
+i = 0
+loc:loop1
+clr16(i16)
+cpy(i, i16)
+mlt16(i16, K16, i16)
+clr16(n16)
+cpy(n, n16)
+div16(i16, n16, q16)
+cpy(q16, u)
+txcol(x, y0, y1, 4, u, TEXA, shade)
+add(x, 4, x)
+inc(y0)
+dec(y1)
+inc(i)
+lth(i, 40, to:loop1)
+jmp(to:herodone)
+
+; ---------------------------------------------------------------
+; mode 2: rippling banner (wavy top/bottom, varying thickness)
+; ---------------------------------------------------------------
+loc:mode2
+n = 40
+x = 48
+cpy(phase, ang)
+i = 0
+loc:loop2
+sin(ang, osc)
+div(osc, 8, tmp)         ; 0..31
+add(tmp, 58, y0)
+cos(ang, osc2)
+div(osc2, 8, tmp2)       ; thickness 44..75
+add(tmp2, 44, tmp2)
+add(y0, tmp2, y1)
+sub(y1, 1, y1)
+clr16(i16)
+cpy(i, i16)
+mlt16(i16, K16, i16)
+clr16(n16)
+cpy(n, n16)
+div16(i16, n16, q16)
+cpy(q16, u)
+txcol(x, y0, y1, 4, u, TEXA, shade)
+add(x, 4, x)
+add(ang, 8, ang)
+inc(i)
+lth(i, 40, to:loop2)
+jmp(to:herodone)
+
+; ---------------------------------------------------------------
+; mode 3: hourglass ribbon (top/bottom pinch alternately)
+; ---------------------------------------------------------------
+loc:mode3
+n = 40
+x = 48
+cpy(phase, ang)
+i = 0
+loc:loop3
+sin(ang, osc)
+div(osc, 8, tmp)         ; 0..31
+add(tmp, 64, y0)
+sub(160, tmp, y1)
+clr16(i16)
+cpy(i, i16)
+mlt16(i16, K16, i16)
+clr16(n16)
+cpy(n, n16)
+div16(i16, n16, q16)
+cpy(q16, u)
+txcol(x, y0, y1, 4, u, TEXA, shade)
+add(x, 4, x)
+add(ang, 8, ang)
+inc(i)
+lth(i, 40, to:loop3)
+
+loc:herodone
+; --- controls hint ---
+font(2)
+rgb(120, 155, 225)
+txt16(83, 236, STR2, LEN2)
+
+add(phase, 2, phase)
+syn()
+jmp(to:frame)
+
+ext()
+bmp(1, 8, 10, 12, 32, 22, 28, 68, 40, 62, 140, 70, 120, 220, 90, 210, 255, 200, 248, 255, 255, 255, 255, 255, 235, 90, 255, 160, 40, 230, 70, 60, 210, 50, 140, 120, 40, 170, 180, 90, 240, 255, 150, 220, 30, 170,
+  140, 230, 190, 60, 0, 0, 0, 0, 0, 0, 0, 0, 7, 84, 69, 68, 23, 220, 205, 192, 5, 68, 84, 69, 29, 204, 220, 192, 4, 69, 68, 84, 28, 205, 204, 208, 4, 84, 69, 68, 28, 220, 205, 192, 5, 68, 84, 79, 253,
+  204, 220, 192, 4, 69, 68, 246, 111, 205, 204, 208, 4, 84, 79, 102, 102, 252, 205, 192, 1, 17, 31, 102, 102, 241, 17, 16, 7, 120, 135, 246, 111, 94, 229, 224, 7, 136, 120, 143, 245, 238, 94, 224, 8,
+  135, 136, 120, 30, 229, 238, 80, 8, 120, 135, 136, 30, 94, 229, 224, 7, 136, 120, 135, 21, 238, 94, 224, 8, 135, 136, 120, 30, 229, 238, 80, 0, 0, 0, 0, 0, 0, 0, 0, 18, 12, 16, 62, 34, 24, 110, 60, 30,
+  164, 96, 44, 132, 88, 20, 204, 148, 34, 255, 214, 88, 255, 246, 190, 14, 64, 80, 22, 120, 140, 64, 204, 220, 196, 250, 255, 120, 28, 36, 226, 68, 56, 28, 42, 92, 118, 146, 176, 0, 0, 0, 0, 0, 0, 0, 0,
+  6, 85, 85, 85, 85, 85, 85, 96, 5, 50, 33, 34, 50, 19, 34, 80, 5, 17, 17, 17, 17, 17, 17, 80, 5, 246, 255, 246, 255, 246, 255, 80, 5, 50, 33, 153, 153, 19, 34, 80, 5, 17, 25, 154, 169, 145, 17, 80, 5,
+  50, 41, 170, 170, 147, 34, 80, 5, 50, 41, 170, 170, 147, 34, 80, 5, 17, 25, 154, 169, 145, 17, 80, 5, 50, 33, 151, 121, 19, 34, 80, 5, 246, 255, 246, 255, 246, 255, 80, 5, 17, 17, 17, 17, 17, 17, 80,
+  5, 50, 33, 34, 50, 19, 34, 80, 6, 85, 85, 85, 85, 85, 85, 96, 0, 0, 0, 0, 0, 0, 0, 0, 84, 88, 67, 79, 76, 32, 84, 69, 88, 84, 85, 82, 69, 32, 76, 65, 66, 49, 45, 52, 32, 83, 72, 65, 80, 69, 83, 32, 32,
+  48, 32, 65, 85, 84, 79)

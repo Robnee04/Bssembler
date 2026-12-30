@@ -29,3 +29,9 @@ Focused drawing benchmarks added for polygon/line optimization:
 - `poly_stroke_clip.bs` - 128 outlined triangles shifted partially off-screen
   with `POLYAT`, checking clipped edge output.
 - `lft_diagonal.bs` - 512 diagonal lines across all slopes and directions.
+
+`bench/benchmarks.json` also includes `ray_frame`, which runs
+`../examples/raycaster.bs` (textured walls via `TXCOL`) with the `frames`
+benchmark kind (around 0.8-1.0 ms/frame as a CPU/reference measurement), while
+`dda_short`, `dda_long`, `wall_columns` and `background_poly` remain component
+workloads.

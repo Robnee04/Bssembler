@@ -944,6 +944,12 @@ const ARGs = {
   'RAMH16': 1,
   'FONT': 1,
   'ROMB': 1,
+  'MESHDEF': 5,
+  'SCENE': 6,
+  'MESH': 8,
+  'MSHOW': 0,
+  'RECT': 4,
+  'TXCOL': 7,
 }
 
 const CMDs = Object.keys(ARGs);

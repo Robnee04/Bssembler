@@ -93,6 +93,9 @@ export class Codegen {
 const U16_ARG_INSTRUCTIONS = {
   'FPS16': [0],
   'RAMH16': [0],
+  'MESHDEF': [1, 2, 3, 4],
+  'SCENE': [0, 1, 2],
+  'MESH': [1, 2, 3, 7],
 };
 
 export class Bssemblygen {

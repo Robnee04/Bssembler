@@ -46,6 +46,7 @@
           <h2>Guides</h2>
           <ul>
             <li><a href="#drawing-guide">Drawing and color</a></li>
+            <li><a href="#meshes">3D meshes</a></li>
             <li><a href="#text-guide">Text and fonts</a></li>
             <li><a href="#sound-guide">Sound</a></li>
             <li><a href="#timers-guide">Timers and machine control</a></li>
@@ -132,7 +133,7 @@
         <h1>Documentation</h1>
         <p class="lede">Everything you need to write, read and debug Bscript programs for the Bssembler virtual machine: the programming model, focused guides for graphics, sound, text, timing and ROM, and a complete reference entry for every instruction.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><strong>88</strong><span>active opcodes</span></div>
+          <div class="hero-stat"><strong>94</strong><span>active opcodes</span></div>
           <div class="hero-stat"><strong>256</strong><span>8-bit registers</span></div>
           <div class="hero-stat"><strong>16 MB</strong><span>banked ROM</span></div>
           <div class="hero-stat"><strong>256&times;256</strong><span>24-bit pixel screen</span></div>
@@ -201,7 +202,7 @@
         </div>
         <div class="note">
           <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
-          <p>The framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it.</p>
+          <p>The visible canvas framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. The 3D mesh slots and the software 3D framebuffer/depth buffer and camera state <strong>are</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it.</p>
         </div>
       </section>
 
@@ -353,10 +354,15 @@ EXT</code></pre>
         <p>
           The screen is a 256 &times; 256 framebuffer with 24-bit color. One drawing color is active at a time. Set it with <code>RGB</code> for an arbitrary color or <code>COL</code> for one of the 16 fixed palette entries below. Drawing commands only paint; they never clear the rest of the screen.
         </p>
+        <p>
+          Alongside the pixel, line and polygon primitives (<code>PNT</code>, <code>LFT</code>, <code>POLY</code>/<code>POLYAT</code>), <code>rect(x0, y0, x1, y1)</code> fills an inclusive axis-aligned rectangle in the current color, with corners in any order. <code>txcol(x, y0, y1, w, u, texAddr, shade)</code> draws a vertical strip sampled from column <code>u</code> of a 16&times;16 4bpp texture in RAM, stretched over <code>y0..y1</code> at width <code>w</code> with shade 0-7; see the reference entry for the 176-byte texture format.
+        </p>
         <pre><code>clb()                    ; clear the framebuffer
 rgb(80, 200, 120)        ; choose a color
 pnt(128, 128)            ; one pixel
 lft(0, 100, 255, 180)    ; a line in the same color
+rect(10, 20, 60, 50)     ; a filled rectangle in the same color
+txcol(70, 20, 80, 4, 0, 1024u16, 0) ; first column of a texture at RAM 1024</code></pre>
 put16(0, 512u16)         ; vertex 0 x
 put16(0, 513u16)         ; vertex 0 y
 put16(255, 514u16)       ; vertex 1 x
@@ -429,6 +435,42 @@ polyat(0, 3, 512u16, ox, oy)</code></pre>
         </p>
         <div class="note">
           <strong>Bitmap drawer:</strong> use the <a href="./bitmapDrawer/">Bitmap drawer</a> to design a bitmap and copy its <code>bmp(...)</code> Bscript line (or only its pixel-byte list). Its preview shows 0 bits as transparent gray, while <code>BMP</code> paints them opaque black. Its Bssembly output is not directly runnable as written (width/height operands are register references, and non-byte-aligned leftovers are mishandled).
+        </div>
+
+        <h3 id="meshes">3D meshes</h3>
+        <p>
+          <code>MESHDEF</code>, <code>SCENE</code>, <code>MESH</code> and <code>MSHOW</code> drive a software z-buffered triangle renderer with flat shading. It draws into its own 256&times;256 software color framebuffer and depth buffer, separate from the visible canvas: <code>SCENE</code> starts a frame, <code>MESH</code> renders meshes into the software buffers, and <code>MSHOW</code> copies the result to the screen. The existing 2D drawing instructions are unchanged and do not touch the software buffers.
+        </p>
+        <p>
+          Mesh geometry is uploaded from RAM with <code>meshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)</code> into one of 16 slots (0-15). A vertex record is 6 bytes: three signed 16-bit little-endian Q8.8 values X, Y, Z (low byte first). A triangle record is 9 bytes: three little-endian <code>u16</code> vertex indices <code>v0, v1, v2</code>, followed by R, G and B display color bytes. Counts are 16-bit (0-65535). <code>MESHDEF</code> copies and decodes the tables when called, so later RAM changes do not alter the slot until <code>MESHDEF</code> is called again, and a new definition replaces the slot. A definition that would exceed the current RAM byte size is ignored; out-of-range triangle indices are skipped when drawing.
+        </p>
+        <p>
+          A typical frame sets the sky color with <code>RGB</code>, calls <code>SCENE</code> to set the camera and clear the software color buffer to the current drawing color (black if the color is invalid) and clear the depth buffer, calls <code>MESH</code> once per object, and finally calls <code>MSHOW</code>. <code>MSHOW</code> blits the software framebuffer to the <code>#screen</code> canvas at the current display scale with nearest-neighbor sampling, overwriting the visible canvas. Draw 2D HUD or text after <code>MSHOW</code> (set <code>RGB</code> and use <code>PXL</code>/<code>TXT16</code> etc. on top); <code>PXL</code> reads the visible canvas and works after <code>MSHOW</code>. <code>CLB</code> clears only the Canvas2D canvas, not the software color or depth buffers&mdash;use <code>SCENE</code> to clear those. Multiple <code>MESH</code> calls in one scene accumulate in the software framebuffer, and drawing order does not matter for opaque depth.
+        </p>
+        <ul>
+          <li><strong>Fixed-point coordinates:</strong> world positions, vertex coordinates, camera position and object translation are signed 16-bit Q8.8 values (256 = 1 world unit). Vertex-table entries are stored little-endian in memory. <code>MESH</code> <code>scale</code> is unsigned 16-bit Q8.8 (256 = 1&times;).</li>
+          <li><strong>Angles:</strong> yaw, pitch and roll are byte angles where 0-255 spans one full turn. Camera yaw 0 looks along +Z and increasing yaw turns toward +X (<code>forward = (sin(yaw), 0, cos(yaw))</code>). Camera pitch is a signed byte angle: 0 is level, 64 is straight up, and 192 (-64) is straight down; values clamp to -64..64 after sign interpretation. Camera <code>fov</code> is in degrees and clamps to 20-140. Y is up.</li>
+          <li><strong>Object rotation:</strong> <code>MESH</code> applies roll about Z, then pitch about X, then yaw about Y: <code>R = Ry(yaw) &middot; Rx(pitch) &middot; Rz(roll)</code>.</li>
+          <li><strong>Shading and visibility:</strong> perspective projection with near-plane clipping at 0.0625 world units and backface culling (front faces are counter-clockwise when viewed from outside). Flat color is multiplied by <code>shade = 0.35 + 0.65 * max(0, dot(normal, light))</code> against a fixed normalized world light direction of (-0.35, 0.80, -0.45). Depth uses an inverse-depth z-buffer.</li>
+          <li><strong>Reset/Execute:</strong> clears all 16 mesh slots and resets the software framebuffer, depth buffer and camera state.</li>
+        </ul>
+        <p>
+          In Bscript, the 16-bit operand positions of these instructions (<code>MESHDEF</code> arguments 2-5, <code>SCENE</code> arguments 1-3, and <code>MESH</code> arguments 2-4 and 8) accept plain numeric literals and auto-convert them to <code>u16</code>; <code>u16</code> variables or <code>u16</code>-suffixed literals also work. Yaw, pitch and roll are byte values.
+        </p>
+        <pre><code data-lang="bscript">; vertex table at RAM 512, triangle table at RAM 530 (see MESHDEF)
+meshdef(0, 512u16, 3u16, 530u16, 1u16) ; slot 0 = one triangle
+fps16(30)
+loc:frame
+rgb(90, 150, 230)                 ; sky color
+scene(0, 384, 65152, 0, 0, 60)    ; camera (0, 1.5, -1.5), fov 60
+mesh(0, 0, 0, 512, 0, 0, 0, 256)  ; slot 0 at z = 2, yaw 0, scale 1x
+mshow()
+rgb(255, 255, 255)                ; HUD on top of the 3D frame
+txt16(8, 8, 600u16, 4u16)
+syn()
+jmp(to:frame)</code></pre>
+        <div class="note">
+          <strong>Working example:</strong> <code>examples/3d_mesh_demo.bs</code> builds a checker floor and spinning flat-shaded cubes, with HUD text drawn after <code>MSHOW</code>. Remember that mesh tables live in RAM: either place them after the program&rsquo;s code (after <code>EXT</code>) or write them with <code>put16</code>, and keep counts within the current RAM size.
         </div>
       </section>
 
@@ -587,7 +629,7 @@ BANK 2 128
       <section id="instruction-index" class="doc-section">
         <h2>Instruction index</h2>
         <p>
-          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (88 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
+          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (94 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
         </p>
         <div class="op-index-grid">
       <section class="op-index-group">
@@ -603,8 +645,8 @@ BANK 2 128
         <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Display & graphics <span>14 entries</span></h3>
-        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li></ul>
+        <h3>Display & graphics <span>20 entries</span></h3>
+        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Input <span>7 entries</span></h3>
@@ -1464,14 +1506,14 @@ out(flag) ; -&gt; 1</code></pre>
     <section class="op-group" id="ref-display">
       <div class="op-group-heading">
         <h3>Display and graphics</h3>
-        <span class="op-group-count">14 entries</span>
+        <span class="op-group-count">20 entries</span>
       </div>
       <article class="op-card" id="op-clb">
         <div class="op-card-head">
           <h4><code class="op-name">CLB</code></h4>
           <span class="op-meta">Opcode 9 &middot; 0 operands</span>
         </div>
-        <p>Clears the entire 256x256 screen to black. The framebuffer is persistent between frames and even across Reset/Execute, so call <code>CLB</code> at the start of each frame that should be redrawn from scratch. Changing display scale (or a Fit-mode resize that changes scale) clears the canvas as a side effect.</p>
+        <p>Clears the entire 256x256 screen to black. The framebuffer is persistent between frames and even across Reset/Execute, so call <code>CLB</code> at the start of each frame that should be redrawn from scratch. Changing display scale (or a Fit-mode resize that changes scale) clears the canvas as a side effect. <code>CLB</code> clears only the Canvas2D canvas, not the software 3D framebuffer or depth buffer; use <code>SCENE</code> to clear those.</p>
         <dl class="op-signatures">
           <div><dt>Bscript</dt><dd><code>clb()</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>CLB</code></dd></div>
@@ -1698,6 +1740,114 @@ clb()
 ; draw the frame
 syn()
 jmp(to:frame)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-meshdef">
+        <div class="op-card-head">
+          <h4><code class="op-name">MESHDEF</code></h4>
+          <span class="op-meta">Opcode 95 &middot; 5 operands</span>
+        </div>
+        <p>Defines a triangle mesh in one of 16 slots (0-15) for the software 3D renderer. <code>MESHDEF</code> reads the vertex and triangle tables from RAM at the moment it is called and copies/decodes them into the slot, so later RAM changes do not alter the slot until <code>MESHDEF</code> is called again; calling it again replaces the slot.</p>
+        <p>A vertex record is 6 bytes: three signed 16-bit little-endian Q8.8 values X, Y, Z (low byte first, 256 = 1 world unit). A triangle record is 9 bytes: three <code>u16</code> little-endian vertex indices <code>v0, v1, v2</code>, followed by R, G and B display color bytes. Counts are 16-bit (0-65535). A definition that would exceed the current RAM byte size is ignored, and out-of-range triangle indices are skipped when drawing.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>meshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MESHDEF slot vertexAddress vertexCount triangleAddress triangleCount</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> is a byte operand (0-15). The four table/count operands are 16-bit values; in Bscript, plain numeric literals in arguments 2-5 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. Reset/Execute clears all mesh slots.</p>
+        <pre><code data-lang="bscript">; vertex table: 6 bytes each (X,Y,Z signed Q8.8, little-endian)
+; triangle table: 9 bytes each (v0,v1,v2 u16 LE, then R,G,B)
+var vaddr:u16 = 512u16 ; tables written with put16(...)
+var vcnt:u16 = 3u16
+var taddr:u16 = 530u16
+var tcnt:u16 = 1u16
+meshdef(0, vaddr, vcnt, taddr, tcnt)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-scene">
+        <div class="op-card-head">
+          <h4><code class="op-name">SCENE</code></h4>
+          <span class="op-meta">Opcode 96 &middot; 6 operands</span>
+        </div>
+        <p>Sets the 3D camera and starts a frame in the software 3D renderer. It clears the software 256&times;256 color framebuffer to the current drawing color (from <code>RGB</code>/<code>COL</code> or the color picker; black if the color is invalid) and clears the depth buffer. It does not blit to the visible canvas&mdash;use <code>MSHOW</code> for that.</p>
+        <p><code>camX</code>, <code>camY</code> and <code>camZ</code> are signed 16-bit Q8.8 world positions (256 = 1 unit). <code>yaw</code> is a byte angle where 0 looks along +Z and increasing yaw turns toward +X (<code>forward = (sin(yaw), 0, cos(yaw))</code>). <code>pitch</code> is a signed byte angle: 0 is level, 64 is straight up, 192 (-64) is straight down, clamped to -64..64 after sign interpretation. <code>fov</code> is in degrees, clamped to 20-140. Y is up.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>scene(camX, camY, camZ, yaw, pitch, fov)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SCENE camX camY camZ yaw pitch fov</code></dd></div>
+        </dl>
+        <p class="op-note">The three camera position operands are 16-bit values; in Bscript, plain numeric literals in arguments 1-3 are auto-converted to <code>u16</code>. <code>yaw</code>, <code>pitch</code> and <code>fov</code> are byte operands.</p>
+        <pre><code data-lang="bscript">rgb(90, 150, 230)                ; sky color clears the 3D frame
+var camZ:u16 = 65152u16          ; -384 = -1.5 world units
+scene(0, 384, camZ, 0, 0, 60)    ; camera (0, 1.5, -1.5), fov 60</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mesh">
+        <div class="op-card-head">
+          <h4><code class="op-name">MESH</code></h4>
+          <span class="op-meta">Opcode 97 &middot; 8 operands</span>
+        </div>
+        <p>Draws mesh <code>slot</code> (0-15) into the software 3D framebuffer with flat shading, perspective projection, near-plane clipping (near = 0.0625 world units) and backface culling. Front faces are counter-clockwise when viewed from outside; back faces are culled. Multiple <code>MESH</code> calls accumulate in the framebuffer, and drawing order does not matter for opaque depth.</p>
+        <p><code>x</code>, <code>y</code>, <code>z</code> are signed 16-bit Q8.8 world positions and <code>scale</code> is unsigned 16-bit Q8.8 (256 = 1&times;). <code>yaw</code>, <code>pitch</code> and <code>roll</code> are byte angles (0-255 = one full turn). Rotation applies roll about Z, then pitch about X, then yaw about Y: <code>R = Ry(yaw) &middot; Rx(pitch) &middot; Rz(roll)</code>.</p>
+        <p>Flat color is multiplied by lighting: <code>shade = 0.35 + 0.65 * max(0, dot(normal, light))</code>, with a fixed normalized world light direction of (-0.35, 0.80, -0.45). Depth uses an inverse-depth z-buffer.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mesh(slot, x, y, z, yaw, pitch, roll, scale)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MESH slot x y z yaw pitch roll scale</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code>, <code>yaw</code>, <code>pitch</code> and <code>roll</code> are byte operands. <code>x</code>, <code>y</code>, <code>z</code> and <code>scale</code> are 16-bit values; in Bscript, plain numeric literals in arguments 2-4 and 8 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work.</p>
+        <pre><code data-lang="bscript">var ang = 0
+mesh(0, 0, 0, 512, 0, 0, 0, 256)     ; at z = 2, yaw 0, scale 1x
+mesh(0, 0, 0, 1024, ang, 0, 0, 256)  ; spinning copy at z = 4
+inc(ang)                             ; 0-255 = full turn</code></pre>
+      </article>
+
+      <article class="op-card" id="op-mshow">
+        <div class="op-card-head">
+          <h4><code class="op-name">MSHOW</code></h4>
+          <span class="op-meta">Opcode 98 &middot; 0 operands</span>
+        </div>
+        <p>Blits the software 3D framebuffer to the <code>#screen</code> canvas at the current display scale using nearest-neighbor sampling, overwriting the visible canvas. To combine 3D graphics with 2D HUD or text, call <code>MSHOW</code> first and then draw with <code>RGB</code>/<code>TXT16</code> etc. on top. <code>PXL</code> reads the visible canvas and works after <code>MSHOW</code>.</p>
+        <p><code>CLB</code> clears only the Canvas2D canvas, not the software 3D framebuffer or depth buffer; use <code>SCENE</code> to clear those. Reset/Execute clears all mesh slots and resets the software framebuffer, depth buffer and camera. The existing 2D drawing instructions are unchanged.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>mshow()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>MSHOW</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">mshow()                           ; present the 3D scene
+rgb(255, 255, 255)                ; then draw the HUD on top
+txt16(8, 8, 600u16, 4u16)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-rect">
+        <div class="op-card-head">
+          <h4><code class="op-name">RECT</code></h4>
+          <span class="op-meta">Opcode 99 &middot; 4 operands</span>
+        </div>
+        <p>Fills an inclusive axis-aligned rectangle on the 256x256 <code>#screen</code> Canvas2D with the current drawing color (set by <code>RGB</code>/<code>COL</code> or the color picker). It paints every pixel from <code>min(x0, x1)</code> to <code>max(x0, x1)</code> and from <code>min(y0, y1)</code> to <code>max(y0, y1)</code>, including both corner columns and rows.</p>
+        <p><code>RECT</code> is a 2D screen primitive like <code>LFT</code> and <code>POLY</code>, not the software 3D framebuffer: it draws only to the visible canvas, is overwritten by a later <code>MSHOW</code>, and can overlay HUD content drawn after <code>MSHOW</code>. It does not alter registers or flags.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>rect(x0, y0, x1, y1)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>RECT x0 y0 x1 y1</code></dd></div>
+        </dl>
+        <p class="op-note">All four operands are 8-bit byte values (0-255), so every corner is on the 256x256 screen and reversed corners are normalized. <code>examples/raycaster.bs</code> uses <code>RECT</code> for background bands and sprite columns, and <code>TXCOL</code> for textured walls.</p>
+        <pre><code data-lang="bscript">rgb(40, 100, 200)
+rect(10, 20, 60, 50)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-txcol">
+        <div class="op-card-head">
+          <h4><code class="op-name">TXCOL</code></h4>
+          <span class="op-meta">Opcode 100 &middot; 7 operands</span>
+        </div>
+        <p>Draws a vertical strip on the 256x256 <code>#screen</code> Canvas2D by sampling column <code>u</code> of a 16&times;16 4bpp texture in RAM and stretching it over the inclusive destination span <code>y0..y1</code> at width <code>w</code> pixels. It is intended for raycaster wall/door columns and other vertical-slice effects.</p>
+        <p>The texture block is 176 bytes starting at 16-bit RAM byte <code>texAddr</code>: 48 bytes of palette (16 RGB triples) followed by 128 bytes of packed pixel indices, row-major, with the high nibble holding the left pixel of each pair. Palette entries are 0-15. <code>shade</code> selects 8 brightness levels, where 0 is full brightness and 7 is darkest. <code>u</code> and <code>shade</code> are clamped to 0-15 and 0-7; reversed <code>y0/y1</code> are normalized; <code>w &lt;= 0</code> draws nothing. Strips outside the screen are clipped by the canvas.</p>
+        <p><code>TXCOL</code> draws only to the visible canvas like <code>RECT</code> and <code>LFT</code>, ignores the current drawing color, and does not alter registers or flags. Decoded texture/shade canvases are cached per texture address; writes that overlap a cached texture block invalidate that block, and reset clears the cache.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>txcol(x, y0, y1, w, u, texAddr, shade)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TXCOL x y0 y1 w u texAddr shade</code></dd></div>
+        </dl>
+        <p class="op-note">All operands are 8-bit bytes except <code>texAddr</code>, which is a 16-bit RAM byte address (use a <code>u16</code> variable or literal). <code>examples/texture_demo.bs</code> demonstrates static swatches, a shade ramp, and morphing textured shapes. <code>examples/raycaster.bs</code> uses <code>TXCOL</code> for textured steel, stone, brick, wood, and exit-door wall columns.</p>
+        <pre><code data-lang="bscript">; 176-byte texture block at RAM 1024:
+;   bytes   0..47  : 16 RGB palette entries
+;   bytes  48..175 : 16x16 4bpp pixel indices
+txcol(40, 32, 95, 4, 0, 1024u16, 0)</code></pre>
       </article>
     </section>
 

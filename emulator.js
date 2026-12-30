@@ -20,6 +20,58 @@ const registerBaseCtx = registerBaseCv.getContext("2d");
 let textureVersion = 0;
 let textureCacheVersion = -1;
 const textureCache = new Map();
+// Cache decoded 16x16 4bpp TXCOL textures. Each entry is an array of 8
+// pre-shaded canvases keyed by the texture's RAM address. Writes that overlap
+// a cached texture block invalidate only that block, so per-frame RAM updates
+// (raycaster depth/entity buffers) do not rebuild every texture.
+const TXCOL_TEXTURE_BYTES = 176; // 16 RGB palette entries + 128 packed pixel bytes
+const TXCOL_SHADE_FACTORS = [256, 220, 184, 150, 118, 88, 62, 42];
+const txColCache = new Map();
+
+function invalidateTxColCache(cpos) {
+  if (txColCache.size === 0) return;
+  for (const addr of txColCache.keys()) {
+    if (cpos >= addr && cpos < addr + TXCOL_TEXTURE_BYTES) {
+      txColCache.delete(addr);
+      break;
+    }
+  }
+}
+
+function getTxColCanvas(texAddr, shade) {
+  let variants = txColCache.get(texAddr);
+  if (!variants) {
+    variants = new Array(8).fill(null);
+    txColCache.set(texAddr, variants);
+  }
+  let canvas = variants[shade];
+  if (canvas) return canvas;
+  canvas = new OffscreenCanvas(16, 16);
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(16, 16);
+  const palette = new Array(16);
+  for (let i = 0; i < 16; i++) {
+    const p = texAddr + i * 3;
+    palette[i] = [readByteNum(p), readByteNum(p + 1), readByteNum(p + 2)];
+  }
+  const factor = TXCOL_SHADE_FACTORS[shade];
+  for (let y = 0; y < 16; y++) {
+    const row = texAddr + 48 + y * 8;
+    for (let x = 0; x < 16; x++) {
+      const packed = readByteNum(row + (x >> 1));
+      const idx = (x & 1) ? (packed & 15) : (packed >> 4);
+      const rgb = palette[idx];
+      const o = (y * 16 + x) * 4;
+      img.data[o] = Math.min(255, Math.round(rgb[0] * factor / 256));
+      img.data[o + 1] = Math.min(255, Math.round(rgb[1] * factor / 256));
+      img.data[o + 2] = Math.min(255, Math.round(rgb[2] * factor / 256));
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  variants[shade] = canvas;
+  return canvas;
+}
 const SOUND_WAVES = ["square", "sawtooth", "triangle", "noise", "sine"];
 const SOUND_CHANNELS = SOUND_WAVES.length;
 let soundVoices = new Array(SOUND_CHANNELS).fill(null);
@@ -355,6 +407,7 @@ function initData() {
   mData.length = width * height;
   mData.fill(0);
   textureVersion++;
+  txColCache.clear();
   memoryDirty = true;
 }
 
@@ -382,6 +435,7 @@ function setMemoryHeight(rows, preserve) {
   memoryHeightElt.value = rows;
   updateMemoryInfo();
   textureVersion++;
+  txColCache.clear();
   resize();
   markMemoryDirty();
 }
@@ -937,6 +991,7 @@ function emulate(str) {
   setFontMode(0);
   stopBtnElt.innerText = "Stop";
   resetSoundVoices();
+  r3dReset();
   logElt.innerText = "";
   prevLog = "";
   setRunState("ready");
@@ -997,6 +1052,12 @@ const OP_OCLK = CMDs.indexOf("OCLK");
 const OP_FPS16 = CMDs.indexOf("FPS16");
 const OP_RAMH16 = CMDs.indexOf("RAMH16");
 const OP_FONT = CMDs.indexOf("FONT");
+const OP_MESHDEF = CMDs.indexOf("MESHDEF");
+const OP_SCENE = CMDs.indexOf("SCENE");
+const OP_MESH = CMDs.indexOf("MESH");
+const OP_MSHOW = CMDs.indexOf("MSHOW");
+const OP_RECT = CMDs.indexOf("RECT");
+const OP_TXCOL = CMDs.indexOf("TXCOL");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -1401,6 +1462,7 @@ function execute() {
           }
         }
         textureVersion++;
+        txColCache.clear();
         markMemoryDirty();
       })();
       cursor+=4;
@@ -1639,6 +1701,83 @@ function execute() {
       setFontMode(readPointerNum(cursor+1));
       cursor+=2;
     break;
+    case OP_MESHDEF://MESHDEF
+      r3dMeshDefine(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointer16Num(cursor+4),
+        readPointer16Num(cursor+5)
+      );
+      cursor+=6;
+    break;
+    case OP_SCENE://SCENE
+      r3dBeginScene(
+        readPointer16Num(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointerNum(cursor+4),
+        readPointerNum(cursor+5),
+        readPointerNum(cursor+6)
+      );
+      cursor+=7;
+    break;
+    case OP_MESH://MESH
+      r3dDrawMesh(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointer16Num(cursor+4),
+        readPointerNum(cursor+5),
+        readPointerNum(cursor+6),
+        readPointerNum(cursor+7),
+        readPointer16Num(cursor+8)
+      );
+      cursor+=9;
+    break;
+    case OP_MSHOW://MSHOW
+      r3dPresent();
+      cursor+=1;
+    break;
+    case OP_RECT://RECT
+      {
+        const x0 = readPointerNum(cursor+1);
+        const y0 = readPointerNum(cursor+2);
+        const x1 = readPointerNum(cursor+3);
+        const y1 = readPointerNum(cursor+4);
+        const xMin = x0 <= x1 ? x0 : x1;
+        const xMax = x0 <= x1 ? x1 : x0;
+        const yMin = y0 <= y1 ? y0 : y1;
+        const yMax = y0 <= y1 ? y1 : y0;
+        sCtx.fillStyle = screenColor;
+        sCtx.fillRect(xMin*scale, yMin*scale, (xMax-xMin+1)*scale, (yMax-yMin+1)*scale);
+      }
+      cursor+=5;
+    break;
+    case OP_TXCOL://TXCOL
+      {
+        const x = readPointerNum(cursor+1);
+        let y0 = readPointerNum(cursor+2);
+        let y1 = readPointerNum(cursor+3);
+        const w = readPointerNum(cursor+4);
+        let u = readPointerNum(cursor+5);
+        const texAddr = readPointer16Num(cursor+6);
+        let shade = readPointerNum(cursor+7);
+        if(w > 0) {
+          if(y0 > y1) {
+            const swap = y0;
+            y0 = y1;
+            y1 = swap;
+          }
+          if(u > 15) u = 15;
+          if(shade > 7) shade = 7;
+          const texCanvas = getTxColCanvas(texAddr, shade);
+          sCtx.imageSmoothingEnabled = false;
+          sCtx.drawImage(texCanvas, u, 0, 1, 16, x*scale, y0*scale, w*scale, (y1-y0+1)*scale);
+        }
+      }
+      cursor+=8;
+    break;
   }
   if(!overclocked) break;
   loops++;
@@ -1664,6 +1803,7 @@ function readByte(cpos, inMemory=true) {
 function writeByte(cpos, byte, inMemory=true) {
   if(inMemory) {
     textureVersion++;
+    invalidateTxColCache(cpos);
     markMemoryDirty();
     for(let i=0; i<bits; i++) {
       if(cpos*8+i >= mData.length) break;
@@ -1713,6 +1853,7 @@ function writeByteNum(cpos, value, inMemory=true) {
   if(value >= 0 && value <= 255 && cpos >= 0 && base + 8 <= data.length) {
     if(inMemory) {
       textureVersion++;
+      invalidateTxColCache(cpos);
       markMemoryDirty();
     }
     data[base]   = (value >> 7) & 1;
@@ -2191,6 +2332,312 @@ function drawPolygonEdge(x0, y0, x1, y1) {
     sCtx.fill();
   }
 }
+
+// ============================================================
+// MESH / SCENE 3D software renderer
+// ------------------------------------------------------------
+// A separate 256x256 RGBA framebuffer with an inverse-depth buffer.
+// SCENE sets the camera and clears the buffers; MESH draws an uploaded
+// flat-shaded triangle mesh with near-plane clipping, backface culling
+// and a fixed directional light; MSHOW blits the result to #screen.
+// The existing Canvas2D drawing path is left untouched.
+// ============================================================
+const R3D_SIZE = 256;
+const R3D_SLOTS = 16;
+const R3D_NEAR = 0.0625;       // near clip plane, world units
+const R3D_AMBIENT = 0.35;
+const R3D_DIFFUSE = 0.65;
+const R3D_TAU = Math.PI * 2;
+const R3D_VERT_BYTES = 6;      // 3 signed 16-bit little-endian fixed-point values
+const R3D_TRI_BYTES = 9;       // 3 u16 LE indices + R, G, B
+const R3D_LIGHT_X = -0.35;
+const R3D_LIGHT_Y = 0.80;
+const R3D_LIGHT_Z = -0.45;
+
+const r3dImage = new ImageData(R3D_SIZE, R3D_SIZE);
+const r3dPixels = new Uint32Array(r3dImage.data.buffer);
+const r3dDepth = new Float32Array(R3D_SIZE * R3D_SIZE);
+const r3dPresentCv = new OffscreenCanvas(R3D_SIZE, R3D_SIZE);
+const r3dPresentCtx = r3dPresentCv.getContext("2d");
+const r3dMeshes = new Array(R3D_SLOTS).fill(null);
+// Transformed view-space vertices reused for every MESH draw (up to 65535 verts).
+const r3dView = new Float64Array(65536 * 3);
+const r3dClipX = new Float64Array(8);
+const r3dClipY = new Float64Array(8);
+const r3dClipZ = new Float64Array(8);
+const r3dTriX = new Float64Array(3);
+const r3dTriY = new Float64Array(3);
+const r3dTriZ = new Float64Array(3);
+
+const r3dScene = {
+  cx: 0, cy: 0, cz: 0,
+  yaw: 0, pitch: 0, fov: 60,
+  v00: 1, v01: 0, v02: 0,
+  v10: 0, v11: 1, v12: 0,
+  v20: 0, v21: 0, v22: 1,
+  focal: 128 / Math.tan(30 * Math.PI / 180),
+  lx: 0, ly: 0, lz: 0
+};
+
+function r3dPack(r, g, b) {
+  return ((0xFF000000 | (b << 16) | (g << 8) | r) >>> 0);
+}
+
+function r3dSetCamera(cx, cy, cz, yawByte, pitchUnits, fov) {
+  const sc = r3dScene;
+  sc.cx = cx; sc.cy = cy; sc.cz = cz;
+  sc.yaw = yawByte & 255;
+  sc.pitch = pitchUnits;
+  sc.fov = fov;
+  const yaw = sc.yaw / 256 * R3D_TAU;
+  const pitch = pitchUnits / 256 * R3D_TAU;
+  const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  // Rview = Rx(pitch) * Ry(-yaw), camera looks along +Z in view space.
+  sc.v00 = cyaw;       sc.v01 = 0;    sc.v02 = -syaw;
+  sc.v10 = -sp * syaw; sc.v11 = cp;   sc.v12 = -sp * cyaw;
+  sc.v20 = cp * syaw;  sc.v21 = sp;   sc.v22 = cp * cyaw;
+  sc.focal = 128 / Math.tan((fov * Math.PI / 180) / 2);
+  let ll = Math.hypot(R3D_LIGHT_X, R3D_LIGHT_Y, R3D_LIGHT_Z) || 1;
+  const lwx = R3D_LIGHT_X / ll, lwy = R3D_LIGHT_Y / ll, lwz = R3D_LIGHT_Z / ll;
+  sc.lx = sc.v00 * lwx + sc.v01 * lwy + sc.v02 * lwz;
+  sc.ly = sc.v10 * lwx + sc.v11 * lwy + sc.v12 * lwz;
+  sc.lz = sc.v20 * lwx + sc.v21 * lwy + sc.v22 * lwz;
+}
+
+function r3dReset() {
+  r3dPixels.fill(0xFF000000);
+  r3dDepth.fill(0);
+  for(let i = 0; i < R3D_SLOTS; i++) r3dMeshes[i] = null;
+  r3dSetCamera(0, 0, 0, 0, 0, 60);
+}
+
+function r3dReadFixed16(addr) {
+  const lo = readByteNum(addr);
+  const hi = readByteNum(addr + 1);
+  const v = lo | (hi << 8);
+  return v >= 32768 ? v - 65536 : v;
+}
+
+function r3dMeshDefine(slot, vaddr, vcount, taddr, tcount) {
+  if(slot < 0 || slot >= R3D_SLOTS) return;
+  if(vcount < 0 || tcount < 0 || vcount > 65535 || tcount > 65535) return;
+  const ramBytes = (width * height) >> 3;
+  if(vaddr < 0 || taddr < 0) return;
+  if(vaddr + vcount * R3D_VERT_BYTES > ramBytes) return;
+  if(taddr + tcount * R3D_TRI_BYTES > ramBytes) return;
+  const verts = new Float64Array(vcount * 3);
+  for(let i = 0, a = vaddr; i < vcount; i++, a += R3D_VERT_BYTES) {
+    verts[i * 3]     = r3dReadFixed16(a) / 256;
+    verts[i * 3 + 1] = r3dReadFixed16(a + 2) / 256;
+    verts[i * 3 + 2] = r3dReadFixed16(a + 4) / 256;
+  }
+  const indices = new Uint16Array(tcount * 3);
+  const colors = new Uint8Array(tcount * 3);
+  for(let i = 0, a = taddr; i < tcount; i++, a += R3D_TRI_BYTES) {
+    indices[i * 3]     = readByteNum(a) | (readByteNum(a + 1) << 8);
+    indices[i * 3 + 1] = readByteNum(a + 2) | (readByteNum(a + 3) << 8);
+    indices[i * 3 + 2] = readByteNum(a + 4) | (readByteNum(a + 5) << 8);
+    colors[i * 3]      = readByteNum(a + 6);
+    colors[i * 3 + 1]  = readByteNum(a + 7);
+    colors[i * 3 + 2]  = readByteNum(a + 8);
+  }
+  r3dMeshes[slot] = { vcount, tcount, verts, indices, colors };
+}
+
+function r3dBeginScene(x16, y16, z16, yawByte, pitchByte, fovByte) {
+  const cx = signed16(x16) / 256;
+  const cy = signed16(y16) / 256;
+  const cz = signed16(z16) / 256;
+  let pitch = pitchByte >= 128 ? pitchByte - 256 : pitchByte;
+  if(pitch < -64) pitch = -64;
+  if(pitch > 64) pitch = 64;
+  let fov = fovByte;
+  if(fov < 20) fov = 20;
+  if(fov > 140) fov = 140;
+  r3dSetCamera(cx, cy, cz, yawByte, pitch, fov);
+  const col = hexToRgb(screenColor) || { r: 0, g: 0, b: 0 };
+  r3dPixels.fill(r3dPack(col.r, col.g, col.b));
+  r3dDepth.fill(0);
+}
+
+// Rasterize one screen-space triangle with inverse depth values.
+// Front faces are counter-clockwise when viewed from outside, which on the
+// Y-down screen has a negative signed area.
+function r3dRaster(x0, y0, z0, x1, y1, z1, x2, y2, z2, color) {
+  let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+  if(area >= -1e-9) return;
+  // Swap v1/v2 so the winding has positive area for barycentric stepping.
+  let t = x1; x1 = x2; x2 = t;
+  t = y1; y1 = y2; y2 = t;
+  t = z1; z1 = z2; z2 = t;
+  area = -area;
+  let minX = Math.floor(Math.min(x0, x1, x2));
+  let maxX = Math.ceil(Math.max(x0, x1, x2));
+  let minY = Math.floor(Math.min(y0, y1, y2));
+  let maxY = Math.ceil(Math.max(y0, y1, y2));
+  if(maxX < 0 || maxY < 0 || minX > 255 || minY > 255) return;
+  if(minX < 0) minX = 0;
+  if(minY < 0) minY = 0;
+  if(maxX > 255) maxX = 255;
+  if(maxY > 255) maxY = 255;
+  const d0x = -(y2 - y1), d0y = x2 - x1;
+  const d1x = -(y0 - y2), d1y = x0 - x2;
+  const d2x = -(y1 - y0), d2y = x1 - x0;
+  const iz0 = z0 / area, iz1 = z1 / area, iz2 = z2 / area;
+  const pixels = r3dPixels;
+  const depth = r3dDepth;
+  for(let y = minY; y <= maxY; y++) {
+    const py = y + 0.5;
+    const px = minX + 0.5;
+    let w0 = d0y * (py - y1) + d0x * (px - x1);
+    let w1 = d1y * (py - y2) + d1x * (px - x2);
+    let w2 = d2y * (py - y0) + d2x * (px - x0);
+    let idx = y * R3D_SIZE + minX;
+    for(let x = minX; x <= maxX; x++, idx++) {
+      // Tiny tolerance keeps shared triangle edges watertight despite FP
+      // rounding; depth testing resolves any pixel claimed by both sides.
+      if(w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
+        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+        if(iz > depth[idx]) {
+          depth[idx] = iz;
+          pixels[idx] = color;
+        }
+      }
+      w0 += d0x; w1 += d1x; w2 += d2x;
+    }
+  }
+}
+
+function r3dEmitTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, color) {
+  const focal = r3dScene.focal;
+  const x0 = 128 + focal * ax / az, y0 = 128 - focal * ay / az, z0 = 1 / az;
+  const x1 = 128 + focal * bx / bz, y1 = 128 - focal * by / bz, z1 = 1 / bz;
+  const x2 = 128 + focal * cx / cz, y2 = 128 - focal * cy / cz, z2 = 1 / cz;
+  r3dRaster(x0, y0, z0, x1, y1, z1, x2, y2, z2, color);
+}
+
+function r3dRenderTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, color) {
+  if(az >= R3D_NEAR && bz >= R3D_NEAR && cz >= R3D_NEAR) {
+    r3dEmitTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, color);
+    return;
+  }
+  if(az < R3D_NEAR && bz < R3D_NEAR && cz < R3D_NEAR) return;
+  // Sutherland-Hodgman clip against z >= R3D_NEAR.
+  const px = r3dTriX, py = r3dTriY, pz = r3dTriZ;
+  px[0] = ax; py[0] = ay; pz[0] = az;
+  px[1] = bx; py[1] = by; pz[1] = bz;
+  px[2] = cx; py[2] = cy; pz[2] = cz;
+  const qx = r3dClipX, qy = r3dClipY, qz = r3dClipZ;
+  let count = 0;
+  for(let i = 0; i < 3; i++) {
+    const j = i === 2 ? 0 : i + 1;
+    const azIn = pz[i] >= R3D_NEAR, bzIn = pz[j] >= R3D_NEAR;
+    if(azIn) {
+      qx[count] = px[i]; qy[count] = py[i]; qz[count] = pz[i]; count++;
+    }
+    if(azIn !== bzIn) {
+      const t = (R3D_NEAR - pz[i]) / (pz[j] - pz[i]);
+      qx[count] = px[i] + (px[j] - px[i]) * t;
+      qy[count] = py[i] + (py[j] - py[i]) * t;
+      qz[count] = R3D_NEAR;
+      count++;
+    }
+  }
+  for(let i = 1; i + 1 < count; i++) {
+    r3dEmitTriangle(qx[0], qy[0], qz[0], qx[i], qy[i], qz[i], qx[i + 1], qy[i + 1], qz[i + 1], color);
+  }
+}
+
+function r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz) {
+  const ux = bx - ax, uy = by - ay, uz = bz - az;
+  const vx = cx - ax, vy = cy - ay, vz = cz - az;
+  // Outward normal for a front-facing triangle in our view coordinates.
+  const nx = vy * uz - vz * uy;
+  const ny = vz * ux - vx * uz;
+  const nz = vx * uy - vy * ux;
+  const lenSq = nx * nx + ny * ny + nz * nz;
+  if(lenSq < 1e-24) return 1;
+  const len = Math.sqrt(lenSq);
+  let d = (nx * r3dScene.lx + ny * r3dScene.ly + nz * r3dScene.lz) / len;
+  if(d < 0) d = 0;
+  return R3D_AMBIENT + R3D_DIFFUSE * d;
+}
+
+function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16) {
+  if(slot < 0 || slot >= R3D_SLOTS) return;
+  const mesh = r3dMeshes[slot];
+  if(!mesh) return;
+  const vcount = mesh.vcount, tcount = mesh.tcount;
+  if(vcount === 0 || tcount === 0) return;
+  const sc = r3dScene;
+  const ox = signed16(x16) / 256, oy = signed16(y16) / 256, oz = signed16(z16) / 256;
+  const scale = scale16 / 256;
+  const yaw = (yawByte & 255) / 256 * R3D_TAU;
+  const pitch = (pitchByte & 255) / 256 * R3D_TAU;
+  const roll = (rollByte & 255) / 256 * R3D_TAU;
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  // R_obj = Ry(yaw) * Rx(pitch) * Rz(roll), scaled uniformly.
+  const m00 = (cyw * cr + syw * sp * sr) * scale;
+  const m01 = (-cyw * sr + syw * sp * cr) * scale;
+  const m02 = (syw * cp) * scale;
+  const m10 = (cp * sr) * scale;
+  const m11 = (cp * cr) * scale;
+  const m12 = (-sp) * scale;
+  const m20 = (-syw * cr + cyw * sp * sr) * scale;
+  const m21 = (syw * sr + cyw * sp * cr) * scale;
+  const m22 = (cyw * cp) * scale;
+  // Combined local->view: A = Rview * R_obj_scaled, t = Rview * (origin - camera).
+  const a00 = sc.v00 * m00 + sc.v01 * m10 + sc.v02 * m20;
+  const a01 = sc.v00 * m01 + sc.v01 * m11 + sc.v02 * m21;
+  const a02 = sc.v00 * m02 + sc.v01 * m12 + sc.v02 * m22;
+  const a10 = sc.v10 * m00 + sc.v11 * m10 + sc.v12 * m20;
+  const a11 = sc.v10 * m01 + sc.v11 * m11 + sc.v12 * m21;
+  const a12 = sc.v10 * m02 + sc.v11 * m12 + sc.v12 * m22;
+  const a20 = sc.v20 * m00 + sc.v21 * m10 + sc.v22 * m20;
+  const a21 = sc.v20 * m01 + sc.v21 * m11 + sc.v22 * m21;
+  const a22 = sc.v20 * m02 + sc.v21 * m12 + sc.v22 * m22;
+  const dx = ox - sc.cx, dy = oy - sc.cy, dz = oz - sc.cz;
+  const tx = sc.v00 * dx + sc.v01 * dy + sc.v02 * dz;
+  const ty = sc.v10 * dx + sc.v11 * dy + sc.v12 * dz;
+  const tz = sc.v20 * dx + sc.v21 * dy + sc.v22 * dz;
+  const verts = mesh.verts;
+  const view = r3dView;
+  for(let i = 0; i < vcount; i++) {
+    const vx = verts[i * 3], vy = verts[i * 3 + 1], vz = verts[i * 3 + 2];
+    const o = i * 3;
+    view[o]     = a00 * vx + a01 * vy + a02 * vz + tx;
+    view[o + 1] = a10 * vx + a11 * vy + a12 * vz + ty;
+    view[o + 2] = a20 * vx + a21 * vy + a22 * vz + tz;
+  }
+  const indices = mesh.indices, colors = mesh.colors;
+  for(let t = 0, o = 0; t < tcount; t++, o += 3) {
+    const i0 = indices[o], i1 = indices[o + 1], i2 = indices[o + 2];
+    if(i0 >= vcount || i1 >= vcount || i2 >= vcount) continue;
+    const p0 = i0 * 3, p1 = i1 * 3, p2 = i2 * 3;
+    const ax = view[p0], ay = view[p0 + 1], az = view[p0 + 2];
+    const bx = view[p1], by = view[p1 + 1], bz = view[p1 + 2];
+    const cx = view[p2], cy = view[p2 + 1], cz = view[p2 + 2];
+    const shade = r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz);
+    let cr8 = (colors[o] * shade) | 0;
+    let cg8 = (colors[o + 1] * shade) | 0;
+    let cb8 = (colors[o + 2] * shade) | 0;
+    if(cr8 > 255) cr8 = 255;
+    if(cg8 > 255) cg8 = 255;
+    if(cb8 > 255) cb8 = 255;
+    r3dRenderTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, r3dPack(cr8, cg8, cb8));
+  }
+}
+
+function r3dPresent() {
+  r3dPresentCtx.putImageData(r3dImage, 0, 0);
+  sCtx.imageSmoothingEnabled = false;
+  sCtx.drawImage(r3dPresentCv, 0, 0, R3D_SIZE, R3D_SIZE, 0, 0, sCv.width, sCv.height);
+}
+
+r3dReset();
 
 function gamepadAxis(gamepad, axis) {
   try {

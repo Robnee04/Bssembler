@@ -9,7 +9,8 @@
 ;   Left/Right  turn
 ;   R           restart the level at any time
 ;
-; Explore the rooms and walk into the bright gold exit door to clear the level.
+; Explore the rooms, collect the coins, grab the cyan key, then walk into the
+; bright gold exit door to clear the level.
 ; The program enables overclocking and sets a 60 Hz timer frame target itself
 ; (timer frames keep working even when requestAnimationFrame is throttled).
 ;
@@ -17,13 +18,22 @@
 ;   * Player position is 8.8 fixed point (1 cell = 256 units).
 ;   * Facing direction and camera plane are signed 7.7 values (1.0 = 128).
 ;   * 64 rays are cast across a 67-degree field of view with a grid DDA.
-;     Each ray draws a 4-pixel-wide wall column, and the 8.8 distance gives
-;     the projected wall height with no floating point.
-;   * Wall colors are picked from an embedded RGB table indexed by wall type,
-;     distance band (4 shades) and wall side (X-side brighter than Y-side).
+;     Each ray draws a 4-pixel-wide textured wall column with TXCOL, and the
+;     8.8 distance gives the projected wall height with no floating point.
+;   * Wall texture column u comes from the fractional hit point along the
+;     wall: X-side hits use py + dist*rdy/128, Y-side hits use
+;     px + dist*rdx/128. Only the low byte is needed, so 16-bit MLT16 +
+;     BSR16 give the fractional coordinate without 32-bit math.
+;   * Shading uses distance bands (4 levels) plus an extra 2 shade steps for
+;     darker Y-side walls; TXCOL clamps shade 8 to its darkest level 7.
+;   * Wall depth is saved per ray column; billboard coins/key are projected
+;     from 1/16-cell coordinates using half-scale direction vectors, then
+;     drawn only in columns in front of the wall and earlier sprites.
+;   * Wall tiles 1-4 use steel/stone/brick/wood textures; the tile 9 exit
+;     door uses the fifth texture slot.
 ;   * The ceiling/floor backdrop uses an embedded 8-band RGB gradient.
-;   * The map, color tables and text strings are embedded as raw data after
-;     EXT with the trailing BMP payload and read with RET16 at runtime.
+;   * The map, 5 wall textures, sprites, and text strings are embedded as raw
+;     data after EXT with the trailing BMP payload and read with RET16/TXCOL.
 
 ; ---------------------------------------------------------------
 ; boot
@@ -40,10 +50,13 @@ var K1:u16 = 1u16
 var K2:u16 = 2u16
 var K3:u16 = 3u16
 var K4:u16 = 4u16
+var K5:u16 = 5u16
 var K7:u16 = 7u16
 var K8:u16 = 8u16
 var K16:u16 = 16u16
 var K85:u16 = 85u16
+var K176:u16 = 176u16
+var K194:u16 = 194u16
 var K128:u16 = 128u16
 var K255:u16 = 255u16
 var K512:u16 = 512u16
@@ -52,7 +65,6 @@ var K2048:u16 = 2048u16
 var K32767:u16 = 32767u16
 var K32768:u16 = 32768u16
 var K49152:u16 = 49152u16
-var K59488:u16 = 59488u16
 var K61440:u16 = 61440u16
 var K65024:u16 = 65024u16
 var K65280:u16 = 65280u16
@@ -63,16 +75,19 @@ var K65535:u16 = 65535u16
 ; ---------------------------------------------------------------
 ; embedded data addresses (patched to match the data payload)
 ; ---------------------------------------------------------------
-var WALLBASE:u16 = 1132u16      ; 10 types x 4 bands x 2 sides x RGB
-var BGBASE:u16 = 1372u16        ; 8 background gradient bands x RGB
-var BGVERT:u16 = 1703u16        ; 8 background band rectangles (4 vertices each)
-var MAPBASE:u16 = 1396u16       ; 16 x 16 tile map
-var STR1ADDR:u16 = 1652u16      ; "LEVEL CLEAR"
+var TEXBASE:u16 = 1882u16       ; 5 textures x 176 bytes (steel/stone/brick/wood/door)
+var BGBASE:u16 = 2762u16        ; 8 background gradient bands x RGB
+var MAPBASE:u16 = 2786u16       ; 16 x 16 tile map
+var STR1ADDR:u16 = 3042u16      ; "LEVEL CLEAR"
 var STR1LEN:u16 = 11u16
-var STR2ADDR:u16 = 1663u16      ; "PRESS R TO RESTART"
+var STR2ADDR:u16 = 3053u16      ; "PRESS R TO RESTART"
 var STR2LEN:u16 = 18u16
-var HINTADDR:u16 = 1681u16      ; "WASD MOVE  ARROWS TURN"
+var HINTADDR:u16 = 3071u16      ; "WASD MOVE  ARROWS TURN"
 var HINTLEN:u16 = 22u16
+var DIGITADDR:u16 = 3093u16     ; "0123456789"
+var COINLABEL:u16 = 3103u16     ; "COINS"
+var KEYLABEL:u16 = 3108u16      ; "KEY"
+var ENTITYBASE:u16 = 3111u16    ; 9 entities x (x16, y16, type)
 
 ; ---------------------------------------------------------------
 ; player state (8.8 fixed position, 16-bit turn angle)
@@ -94,6 +109,12 @@ var moveX:u16 = 0u16
 var moveY:u16 = 0u16
 var ngtmp:u16 = 0u16
 var cam:u16 = 0u16
+var rayPx:u16 = 0u16
+var rayPy:u16 = 0u16
+var raySx:u16 = 0u16
+var raySy:u16 = 0u16
+var rayBx:u16 = 0u16
+var rayBy:u16 = 0u16
 var cand:u16 = 0u16
 var rdx:u16 = 0u16
 var rdy:u16 = 0u16
@@ -116,12 +137,15 @@ var bot16:u16 = 0u16
 var band16:u16 = 0u16
 var type16:u16 = 0u16
 var cidx:u16 = 0u16
-var side16:u16 = 0u16
 var addr:u16 = 0u16
 var rowAddr:u16 = 0u16
 var rowStep:u16 = 0u16
 var bgAddr:u16 = 0u16
-var bgvAddr:u16 = 0u16
+var dirX64:u16 = 0u16
+var dirY64:u16 = 0u16
+var rgtX64:u16 = 0u16
+var sprPtr:u16 = 0u16
+var sprState:u16 = 0u16
 
 ; ---------------------------------------------------------------
 ; 8-bit variables
@@ -137,8 +161,38 @@ var cg = 0
 var cb = 0
 var tmpb = 0
 var bgy = 0
+var shade = 0
+var texU = 0
 var colx = 0
 var rayi = 0
+var coinCnt = 0
+var keyGot = 0
+var sprIdx = 0
+var sprType = 0
+var sprAlive = 0
+var sprNeg = 0
+var divBit = 0
+var sprCol = 0
+var sprEndCol = 0
+var sprDepthB = 0
+var sprX8 = 0
+var sprY8 = 0
+
+; ===============================================================
+; level state init (also used by R restart)
+; ===============================================================
+loc:initstate
+coinCnt = 0
+keyGot = 0
+cpy16(K2048, sprState)
+add16(sprState, K2048, sprState)
+add16(sprState, K128, sprState)  ; state bytes at RAM 4224
+sprIdx = 0
+loc:initloop
+put16(1, sprState)
+inc16(sprState)
+inc(sprIdx)
+lth(sprIdx, 9, to:initloop)
 
 ; ===============================================================
 ; main frame
@@ -177,6 +231,16 @@ mlt16(fwdX, K85, planeY)
 xor16(planeY, K32768, planeY)
 bsr16(planeY, K7)
 add16(planeY, K65280, planeY)
+
+; --- half-scale camera basis (6.6 fixed) for sprite projection ---
+; Sprite positions are 1/16 cell units, so dx*dir/64 fits in 16 bits.
+xor16(fwdX, K32768, dirX64)
+bsr16(dirX64, K1)
+add16(dirX64, K49152, dirX64)   ; dirX64 = fwdX / 2 (signed)
+xor16(fwdY, K32768, dirY64)
+bsr16(dirY64, K1)
+add16(dirY64, K49152, dirY64)   ; dirY64 = fwdY / 2 (signed)
+mlt16(dirY64, K65535, rgtX64)   ; right vector x = -dirY64
 
 ; --- movement step = direction >> 3 (16/256 cell per frame) ---
 cpy16(fwdX, dfX)
@@ -240,7 +304,10 @@ add16(MAPBASE, rowAddr, rowAddr)
 add16(rowAddr, cellX, addr)
 ret16(addr, cell)
 eql(cell, 0, to:xfree)
-eql(cell, 9, to:win)
+eql(cell, 9, to:xdoor)
+jmp(to:xdone)
+loc:xdoor
+eql(keyGot, 1, to:win)
 jmp(to:xdone)
 loc:xfree
 cpy16(cand, px)
@@ -258,17 +325,17 @@ add16(MAPBASE, rowAddr, rowAddr)
 add16(rowAddr, cellX, addr)
 ret16(addr, cell)
 eql(cell, 0, to:yfree)
-eql(cell, 9, to:win)
+eql(cell, 9, to:ydoor)
+jmp(to:ydone)
+loc:ydoor
+eql(keyGot, 1, to:win)
 jmp(to:ydone)
 loc:yfree
 cpy16(cand, py)
 loc:ydone
 
 ; --- ceiling / floor backdrop: 8 filled RGB band rectangles ---
-; Each band fills columns 0..254 via POLY; a vertical LFT patches column
-; 255 and a final horizontal LFT patches row 255.
 cpy16(BGBASE, bgAddr)
-cpy16(BGVERT, bgvAddr)
 bgy = 0
 loc:bgband
 ret16(bgAddr, cr)
@@ -278,32 +345,40 @@ inc16(bgAddr)
 ret16(bgAddr, cb)
 inc16(bgAddr)
 rgb(cr, cg, cb)
-poly(0, 4, bgvAddr)
 add(bgy, 31, tmpb)
-lft(255, bgy, 255, tmpb)
-add16(bgvAddr, K8, bgvAddr)
+rect(0, bgy, 255, tmpb)
 add(bgy, 32, bgy)
 neq(bgy, 0, to:bgband)
-lft(0, 255, 255, 255)
 
 ; --- raycast setup ---
+; Ray direction = dir + plane * cam. Since cam steps by 4 each ray, keep
+; the full-precision plane*cam product in rayPx/rayPy and add raySx/raySy
+; per ray; the shifted result is then just (rayP >> 7) + (fwd - 256).
 colx = 0
 rayi = 0
 cam = 65410u16              ; camera x = -126/128 = -0.984
+mlt16(planeX, cam, rayPx)
+add16(rayPx, K32768, rayPx)
+mlt16(planeX, K4, raySx)
+mlt16(planeY, cam, rayPy)
+add16(rayPy, K32768, rayPy)
+mlt16(planeY, K4, raySy)
+add16(fwdX, K65280, rayBx)
+add16(fwdY, K65280, rayBy)
+cpy16(K2048, bgAddr)        ; wall depth buffer pointer (64 bytes)
+add16(bgAddr, K2048, bgAddr) ; RAM 4096..4159
 
 loc:rayloop
 
 ; rayDir = dir + plane * cam (signed 7.7, >> 7 arithmetic)
-mlt16(planeX, cam, rdx)
-xor16(rdx, K32768, rdx)
+cpy16(rayPx, rdx)
 bsr16(rdx, K7)
-add16(rdx, K65280, rdx)
-add16(fwdX, rdx, rdx)
-mlt16(planeY, cam, rdy)
-xor16(rdy, K32768, rdy)
+add16(rayBx, rdx, rdx)
+add16(rayPx, raySx, rayPx)
+cpy16(rayPy, rdy)
 bsr16(rdy, K7)
-add16(rdy, K65280, rdy)
-add16(fwdY, rdy, rdy)
+add16(rayBy, rdy, rdy)
+add16(rayPy, raySy, rayPy)
 
 ; ---- X axis DDA setup ----
 cpy16(px, cellX)
@@ -401,51 +476,312 @@ bsr16(half, K1)
 sub16(K128, half, top16)
 add16(K128, half, bot16)
 
-; ---- distance shade band (0 far .. 3 near) ----
-clr16(band16)
+; ---- texture shade from distance (far dark -> near bright) and side ----
+shade = 6
 lth16(dist, K2048, flag)
-eql(flag, 0, to:banddone)
-cpy16(K1, band16)
+eql(flag, 0, to:shadedone)
+shade = 4
 lth16(dist, K1024, flag)
-eql(flag, 0, to:banddone)
-cpy16(K2, band16)
+eql(flag, 0, to:shadedone)
+shade = 2
 lth16(dist, K512, flag)
-eql(flag, 0, to:banddone)
-cpy16(K3, band16)
-loc:banddone
+eql(flag, 0, to:shadedone)
+shade = 0
+loc:shadedone
+eql(side, 0, to:shadeok)
+add(shade, 2, shade)         ; Y-side walls are darker
+loc:shadeok
 
-; ---- wall color = table[type][band][side] ----
+; ---- texture slot: tiles 1..4 -> 1..4, exit door 9 -> slot 5 ----
+eql(cell, 9, to:doortile)
+jmp(to:slotready)
+loc:doortile
+cell = 5
+loc:slotready
+sub(cell, 1, tmpb)
 clr16(type16)
-cpy(cell, type16)
-bsl16(type16, K3)
-bsl16(band16, K1)
-add16(type16, band16, cidx)
-clr16(side16)
-cpy(side, side16)
-add16(cidx, side16, cidx)
-mlt16(cidx, K3, cidx)
-add16(WALLBASE, cidx, addr)
-ret16(addr, cr)
-inc16(addr)
-ret16(addr, cg)
-inc16(addr)
-ret16(addr, cb)
-rgb(cr, cg, cb)
+cpy(tmpb, type16)
+mlt16(type16, K176, cidx)
+add16(TEXBASE, cidx, addr)    ; addr = texture block (176 bytes)
 
-; ---- draw this ray's 4-pixel-wide wall column ----
-lft(colx, top16, colx, bot16)
-inc(colx)
-lft(colx, top16, colx, bot16)
-inc(colx)
-lft(colx, top16, colx, bot16)
-inc(colx)
-lft(colx, top16, colx, bot16)
-inc(colx)
+; ---- texture u = fractional hit point across the wall ----
+eql(side, 0, to:usex)
+; side 1 (Y-side wall): hitX = px + dist*rdx/128
+mlt16(dist, rdx, ntmp)
+bsr16(ntmp, K7)
+cpy(px, tmpb)                 ; low byte of px
+cpy(ntmp, cg)                 ; low byte of distance offset
+add(tmpb, cg, texU)
+jmp(to:udone)
+loc:usex
+; side 0 (X-side wall): hitY = py + dist*rdy/128
+mlt16(dist, rdy, ntmp)
+bsr16(ntmp, K7)
+cpy(py, tmpb)
+cpy(ntmp, cg)
+add(tmpb, cg, texU)
+loc:udone
+bsr(texU, texU)
+bsr(texU, texU)
+bsr(texU, texU)
+bsr(texU, texU)               ; 16 texels across -> u = 0..15
+
+; ---- save depth byte (1/8 cell units) for sprite clipping ----
+cpy16(dist, rowAddr)
+bsr16(rowAddr, K5)
+put16(rowAddr, bgAddr)
+inc16(bgAddr)
+
+; ---- draw this ray's 4-pixel-wide textured wall column ----
+txcol(colx, top16, bot16, 4, texU, addr, shade)
+add(colx, 4, colx)
 
 loc:raynext
-add16(cam, K4, cam)
 inc(rayi)
 neq(rayi, 64, to:rayloop)
+
+; ===============================================================
+; sprites (coins / key) with per-column depth test
+; ===============================================================
+; Sprite depth buffer lives at RAM 2112..2175 (right after wall depth).
+cpy16(bgAddr, rowStep)        ; rowStep = sprite depth buffer base
+rayi = 0
+loc:sprbufclr
+put16(K255, bgAddr)
+inc16(bgAddr)
+inc(rayi)
+lth(rayi, 64, to:sprbufclr)
+
+; player position in 1/16-cell units (0..255) and its negatives
+cpy16(px, cam)
+bsr16(cam, K4)                ; cam = px >> 4
+cpy16(py, ngtmp)
+bsr16(ngtmp, K4)              ; ngtmp = py >> 4
+mlt16(cam, K65535, frac)      ; frac = -px16
+mlt16(ngtmp, K65535, dist)    ; dist = -py16
+
+cpy16(ENTITYBASE, sprPtr)
+cpy16(K2048, sprState)
+add16(sprState, K2048, sprState)
+add16(sprState, K128, sprState)  ; entity state bytes at RAM 4224
+sprIdx = 0
+
+loc:sprloop
+ret16(sprState, sprAlive)
+eql(sprAlive, 0, to:sprdead)
+
+; read entity record: x16, y16, type (each byte)
+ret16(sprPtr, sprX8)
+inc16(sprPtr)
+ret16(sprPtr, sprY8)
+inc16(sprPtr)
+ret16(sprPtr, sprType)
+inc16(sprPtr)
+
+; relative position dx/dy in 1/16-cell units, signed 16-bit
+clr16(rdx)
+cpy(sprX8, rdx)
+add16(rdx, frac, rdx)
+clr16(rdy)
+cpy(sprY8, rdy)
+add16(rdy, dist, rdy)
+
+; ---- pickup check (|dx| < 0.5 cell and |dy| < 0.5 cell) ----
+cpy16(rdx, cand)
+gth16(cand, K32767, flag)
+eql(flag, 0, to:sprdxpos)
+mlt16(cand, K65535, cand)
+loc:sprdxpos
+lth16(cand, K8, flag)
+eql(flag, 0, to:sprnotpick)
+cpy16(rdy, absd)
+gth16(absd, K32767, flag)
+eql(flag, 0, to:sprdypos)
+mlt16(absd, K65535, absd)
+loc:sprdypos
+lth16(absd, K8, flag)
+eql(flag, 0, to:sprnotpick)
+; collected
+put16(0, sprState)
+eql(sprType, 2, to:sprkeypick)
+inc(coinCnt)
+jmp(to:sprcollected)
+loc:sprkeypick
+keyGot = 1
+loc:sprcollected
+jmp(to:sprnext)
+loc:sprnotpick
+
+; ---- camera-space transform ----
+; tv = dx*dirX64 + dy*dirY64
+mlt16(rdx, dirX64, sideX)
+mlt16(rdy, dirY64, sideY)
+add16(sideX, sideY, ntmp)
+gth16(ntmp, K32767, flag)
+eql(flag, 1, to:sprnext)     ; behind camera
+lth16(ntmp, K128, flag)
+eql(flag, 1, to:sprnext)     ; too close
+; tu = dx*(-dirY64) + dy*dirX64
+mlt16(rdx, rgtX64, sideX)
+mlt16(rdy, dirX64, sideY)
+add16(sideX, sideY, sideX)
+
+; sprite depth byte = tv >> 7 (same 1/8-cell units as wall depth)
+cpy16(ntmp, addr)
+bsr16(addr, K7)
+cpy(addr, sprDepthB)
+
+; |tu| and sign; cull if |tu| >= tv (beyond screen edge)
+sprNeg = 0
+gth16(sideX, K32767, flag)
+eql(flag, 0, to:sprtu_pos)
+sprNeg = 1
+mlt16(sideX, K65535, deltaX)
+jmp(to:sprtu_abs)
+loc:sprtu_pos
+cpy16(sideX, deltaX)
+loc:sprtu_abs
+lth16(deltaX, ntmp, flag)
+eql(flag, 0, to:sprnext)
+
+; ---- ratio q = floor(|tu| * 256 / tv) via 8-step long division ----
+clr16(deltaY)
+divBit = 8
+loc:sprdivloop
+bsl16(deltaX, K1)
+bsl16(deltaY, K1)
+lth16(deltaX, ntmp, flag)
+eql(flag, 1, to:sprdivskip)
+sub16(deltaX, ntmp, deltaX)
+inc16(deltaY)
+loc:sprdivskip
+dec(divBit)
+neq(divBit, 0, to:sprdivloop)
+
+; screen x offset = (q * 194) >> 8; center = 128 +/- offset
+mlt16(deltaY, K194, deltaX)
+bsr16(deltaX, K8)
+eql(sprNeg, 0, to:sprxpos)
+mlt16(deltaX, K65535, sideY)
+add16(K128, sideY, stepX)
+jmp(to:sprxdone)
+loc:sprxpos
+add16(K128, deltaX, stepX)
+loc:sprxdone
+
+; ---- size and vertical span ----
+cpy16(ntmp, half)
+bsr16(half, K2)               ; depth in 8.8 units
+div16(K49152, half, lineH)    ; wall-height scale at this depth
+cpy16(lineH, half)
+bsr16(half, K2)               ; sprite size = lineH / 4
+lth16(half, K1, flag)
+eql(flag, 1, to:sprnext)
+; center y = 128 + lineH/16
+cpy16(lineH, stepY)
+bsr16(stepY, K4)
+add16(K128, stepY, stepY)
+cpy16(half, band16)
+bsr16(band16, K1)             ; half width/height = size/2
+sub16(stepY, band16, top16)
+add16(stepY, band16, bot16)
+gth16(bot16, K255, flag)
+eql(flag, 0, to:sprbotok)
+cpy16(K255, bot16)
+loc:sprbotok
+
+; ---- horizontal span in 4-pixel ray columns ----
+mlt16(band16, K65535, cellX)
+add16(stepX, cellX, cellX)    ; left = centerX - halfW
+add16(stepX, band16, cellY)   ; right = centerX + halfW
+gth16(cellY, K32767, flag)
+eql(flag, 1, to:sprnext)      ; entirely left of screen
+gth16(cellX, K32767, flag)
+eql(flag, 1, to:sprleftzero)
+gth16(cellX, K255, flag)
+eql(flag, 1, to:sprnext)      ; entirely right of screen
+cpy(cellX, sprCol)
+bsr(sprCol, tmpb)
+bsr(tmpb, sprCol)             ; startCol = left >> 2
+jmp(to:sprstartok)
+loc:sprleftzero
+sprCol = 0
+loc:sprstartok
+gth16(cellY, K255, flag)
+eql(flag, 1, to:sprrightmax)
+cpy(cellY, sprEndCol)
+bsr(sprEndCol, tmpb)
+bsr(tmpb, sprEndCol)          ; endCol = right >> 2
+jmp(to:sprrightok)
+loc:sprrightmax
+cpy(K255, sprEndCol)
+bsr(sprEndCol, tmpb)
+bsr(tmpb, sprEndCol)          ; endCol = 63
+loc:sprrightok
+
+; ---- draw columns with wall + sprite depth tests ----
+eql(sprType, 2, to:sprkeycol)
+col(9)
+jmp(to:sprcolset)
+loc:sprkeycol
+col(12)
+loc:sprcolset
+
+loc:sprcolloop
+; wall depth byte at DEPTHBUF + sprCol
+clr16(addr)
+cpy(sprCol, addr)
+add16(addr, K2048, addr)
+add16(addr, K2048, addr)
+ret16(addr, side)
+lth(sprDepthB, side, to:sprpass1)
+jmp(to:sprcolnext)
+loc:sprpass1
+; previous sprite depth byte at SPRBUF + sprCol
+clr16(rowAddr)
+cpy(sprCol, rowAddr)
+add16(rowStep, rowAddr, rowAddr)
+ret16(rowAddr, cell)
+lth(sprDepthB, cell, to:sprpass2)
+jmp(to:sprcolnext)
+loc:sprpass2
+put16(sprDepthB, rowAddr)
+; rect x = sprCol*4 .. +3
+cpy(sprCol, cr)
+bsl(cr, cg)
+bsl(cg, cr)
+add(cr, 3, cg)
+rect(cr, top16, cg, bot16)
+
+loc:sprcolnext
+inc(sprCol)
+gth(sprCol, sprEndCol, to:sprcoldone)
+jmp(to:sprcolloop)
+loc:sprcoldone
+
+loc:sprnext
+inc16(sprState)
+inc(sprIdx)
+lth(sprIdx, 9, to:sprloop)
+jmp(to:sprdone)
+loc:sprdead
+add16(sprPtr, K3, sprPtr)
+jmp(to:sprnext)
+loc:sprdone
+
+; --- HUD: coins and key ---
+font(2)
+col(9)
+txt16(6, 6, COINLABEL, K5)
+clr16(addr)
+cpy(coinCnt, addr)
+add16(DIGITADDR, addr, addr)
+col(4)
+txt16(40, 6, addr, K1)
+eql(keyGot, 0, to:nokeyhud)
+col(12)
+txt16(64, 6, KEYLABEL, K3)
+loc:nokeyhud
 
 ; --- crosshair ---
 col(4)
@@ -466,6 +802,7 @@ jmp(to:frame)
 loc:win
 font(0)
 col(0)
+rect(0, 0, 255, 255)
 bgy = 88
 loc:winbox
 lft(40, bgy, 215, bgy)
@@ -486,22 +823,31 @@ loc:restart
 px = 640u16
 py = 1920u16
 pang = 0u16
-jmp(to:frame)
+jmp(to:initstate)
 
 ext()
-bmp(1, 8, 14, 14, 15, 10, 10, 11, 22, 22, 24, 16, 16, 17, 31, 31, 34, 22, 22, 25, 40, 40, 44, 29, 29, 32, 28, 48, 70, 20, 34, 50, 44, 75, 110, 32, 54, 79, 62, 106, 156, 45,
-  76, 112, 80, 136, 200, 58, 98, 144, 63, 59, 51, 45, 42, 37, 99, 92, 80, 71, 67, 58, 140, 131, 114, 101, 94, 82, 180, 168, 146, 130, 121, 105, 62, 22, 18, 45, 16, 13, 98, 35,
-  29, 70, 25, 21, 139, 50, 41, 100, 36, 29, 178, 64, 52, 128, 46, 37, 52, 34, 19, 37, 25, 14, 81, 54, 30, 59, 39, 21, 115, 76, 42, 83, 55, 30, 148, 98, 54, 107, 71, 39,
-  24, 49, 47, 17, 35, 34, 37, 77, 74, 27, 55, 53, 53, 109, 105, 38, 79, 75, 68, 140, 134, 49, 101, 96, 39, 30, 51, 28, 22, 37, 62, 47, 80, 44, 34, 58, 87, 67, 114, 63,
-  48, 82, 112, 86, 146, 81, 62, 105, 41, 44, 22, 29, 32, 16, 64, 69, 35, 46, 50, 25, 90, 98, 50, 65, 71, 36, 116, 126, 64, 84, 91, 46, 59, 36, 42, 42, 26, 30, 92, 57,
-  66, 67, 41, 48, 131, 81, 94, 94, 58, 67, 168, 104, 120, 121, 75, 86, 148, 128, 32, 106, 92, 23, 189, 163, 41, 136, 117, 30, 224, 194, 49, 162, 139, 35, 255, 220, 56, 184, 158, 40,
-  11, 7, 24, 17, 11, 38, 24, 16, 52, 34, 23, 66, 56, 42, 52, 78, 58, 72, 102, 78, 96, 128, 100, 120, 1, 1, 1, 1, 1, 1, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2,
-  1, 1, 1, 1, 1, 4, 0, 0, 0, 0, 0, 4, 2, 2, 2, 2, 1, 1, 1, 1, 1, 4, 0, 0, 4, 0, 0, 4, 2, 2, 2, 2, 1, 1, 0, 0, 1, 4, 0, 0,
-  0, 0, 0, 4, 2, 2, 2, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 2, 0, 2, 2, 1, 0, 0, 0, 0, 1, 4, 0, 0, 4, 4, 2, 0, 0, 0, 2,
-  1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 3, 0, 0, 3, 3, 3, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3, 2, 0, 2, 2,
-  1, 1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 1, 1, 2, 3, 0, 0, 3, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0, 0,
-  0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2,
-  76, 69, 86, 69, 76, 32, 67, 76, 69, 65, 82, 80, 82, 69, 83, 83, 32, 82, 32, 84, 79, 32, 82, 69, 83, 84, 65, 82, 84, 87, 65, 83, 68, 32, 77, 79, 86, 69, 32, 32,
-  65, 82, 82, 79, 87, 83, 32, 84, 85, 82, 78, 0, 0, 255, 0, 255, 32, 0, 32, 0, 32, 255, 32, 255, 64, 0, 64, 0, 64, 255, 64, 255, 96, 0, 96, 0, 96, 255, 96, 255,
-  128, 0, 128, 0, 128, 255, 128, 255, 160, 0, 160, 0, 160, 255, 160, 255, 192, 0, 192, 0, 192, 255, 192, 255, 224, 0, 224, 0, 224, 255, 224, 255, 255, 0, 255)
+bmp(1, 8, 12, 20, 38, 24, 42, 72, 36, 68, 110, 56, 104, 160, 82, 148, 212, 140, 204, 255, 224, 248, 255, 28, 54, 92, 170, 220, 255, 40, 88, 190, 100, 128, 160, 80, 224, 240, 20, 84, 110, 76, 76, 168, 18, 28, 56,
+  140, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 5, 85, 85, 85, 85, 85, 85, 80, 5, 35, 147, 67, 3, 41, 51, 16, 5, 56, 116, 51, 2, 57, 135, 16, 5, 55, 147, 51, 3, 57, 115, 16, 5, 52, 147, 50, 3, 57, 51, 16, 5,
+  67, 147, 42, 3, 73, 51, 16, 5, 51, 146, 51, 4, 57, 50, 16, 5, 0, 0, 0, 0, 0, 0, 16, 5, 162, 147, 52, 3, 57, 51, 16, 5, 35, 147, 67, 3, 41, 51, 16, 5, 51, 148, 51, 2, 169, 52, 16, 5, 56, 115, 51, 3, 57,
+  135, 16, 5, 55, 147, 50, 3, 57, 115, 16, 5, 17, 17, 17, 17, 17, 17, 16, 0, 0, 0, 0, 0, 0, 0, 0, 46, 40, 38, 74, 66, 60, 112, 102, 92, 150, 138, 124, 184, 170, 150, 216, 204, 184, 244, 236, 220, 92, 72,
+  56, 168, 146, 116, 128, 124, 128, 92, 100, 72, 198, 186, 168, 64, 48, 40, 134, 124, 116, 170, 162, 150, 84, 76, 70, 0, 0, 0, 0, 0, 0, 0, 0, 5, 69, 68, 68, 4, 84, 84, 84, 3, 51, 115, 19, 11, 213, 221,
+  221, 8, 34, 130, 34, 8, 34, 130, 40, 0, 0, 0, 0, 0, 0, 0, 0, 69, 69, 5, 69, 68, 68, 4, 84, 238, 232, 14, 238, 116, 20, 11, 69, 34, 130, 8, 34, 130, 34, 8, 34, 0, 0, 0, 0, 0, 0, 0, 0, 5, 69, 69, 69, 5,
+  69, 68, 68, 3, 83, 51, 56, 13, 221, 125, 29, 2, 40, 34, 130, 8, 34, 130, 34, 0, 0, 0, 0, 0, 0, 0, 0, 68, 68, 5, 69, 69, 69, 5, 69, 225, 238, 14, 94, 68, 72, 4, 68, 34, 34, 2, 40, 34, 130, 8, 34, 30,
+  18, 18, 72, 24, 24, 112, 34, 30, 156, 48, 40, 190, 66, 50, 224, 96, 72, 244, 140, 96, 72, 54, 48, 92, 44, 34, 132, 58, 42, 206, 90, 48, 86, 28, 42, 232, 120, 90, 44, 28, 26, 110, 84, 70, 255, 190, 140,
+  0, 0, 0, 0, 0, 0, 0, 0, 118, 68, 101, 70, 116, 101, 70, 84, 121, 153, 201, 152, 121, 153, 153, 154, 113, 17, 18, 34, 114, 34, 34, 34, 0, 0, 0, 0, 0, 0, 0, 0, 84, 70, 116, 101, 70, 84, 117, 70, 51, 19,
+  115, 195, 56, 51, 121, 51, 34, 33, 113, 18, 34, 34, 114, 34, 0, 0, 0, 0, 0, 0, 0, 0, 116, 84, 70, 68, 117, 70, 84, 101, 121, 153, 25, 153, 121, 152, 153, 153, 114, 34, 33, 17, 114, 34, 34, 34, 0, 0, 0,
+  0, 0, 0, 0, 0, 101, 68, 116, 70, 68, 101, 118, 84, 51, 163, 115, 19, 51, 195, 120, 51, 34, 34, 114, 33, 17, 18, 114, 34, 34, 20, 14, 64, 36, 22, 92, 54, 30, 124, 74, 38, 158, 98, 48, 192, 128, 64, 222,
+  168, 96, 52, 26, 16, 144, 86, 40, 178, 112, 64, 208, 150, 84, 42, 24, 16, 108, 62, 32, 112, 52, 30, 184, 132, 80, 24, 14, 10, 187, 187, 187, 187, 187, 187, 187, 187, 200, 128, 50, 128, 136, 128, 49,
+  95, 129, 80, 94, 48, 136, 64, 76, 63, 85, 80, 51, 32, 40, 128, 85, 95, 17, 16, 21, 224, 232, 128, 17, 31, 23, 16, 195, 48, 130, 128, 23, 31, 17, 16, 49, 80, 94, 128, 17, 31, 85, 80, 76, 48, 136, 32,
+  85, 95, 33, 128, 81, 80, 17, 224, 225, 63, 232, 128, 17, 16, 200, 128, 50, 143, 130, 128, 23, 16, 129, 80, 94, 63, 94, 128, 17, 16, 76, 128, 51, 47, 136, 32, 85, 80, 136, 16, 21, 239, 21, 224, 227, 48,
+  132, 192, 195, 63, 200, 128, 50, 128, 136, 128, 49, 95, 187, 187, 187, 187, 187, 187, 187, 187, 24, 16, 18, 74, 48, 16, 122, 82, 22, 176, 124, 32, 220, 166, 48, 255, 208, 82, 255, 240, 176, 255, 255,
+  255, 18, 52, 96, 28, 92, 156, 64, 184, 224, 190, 246, 255, 96, 32, 28, 196, 48, 44, 52, 62, 84, 116, 142, 180, 0, 0, 0, 0, 0, 0, 0, 0, 6, 85, 85, 85, 85, 85, 85, 96, 5, 52, 52, 52, 84, 68, 36, 32, 5,
+  66, 67, 67, 67, 67, 83, 32, 5, 34, 98, 38, 34, 98, 34, 32, 5, 67, 72, 154, 169, 130, 67, 32, 5, 36, 57, 171, 186, 149, 52, 32, 5, 83, 138, 171, 186, 168, 67, 32, 5, 52, 138, 187, 187, 168, 52, 32, 5,
+  67, 73, 187, 187, 147, 67, 32, 5, 52, 56, 155, 185, 132, 52, 32, 5, 34, 98, 38, 34, 98, 34, 32, 5, 54, 52, 52, 53, 52, 98, 32, 5, 67, 35, 67, 67, 67, 69, 32, 6, 34, 34, 34, 34, 34, 34, 96, 0, 0, 0, 0,
+  0, 0, 0, 0, 11, 7, 24, 17, 11, 38, 24, 16, 52, 34, 23, 66, 56, 42, 52, 78, 58, 72, 102, 78, 96, 128, 100, 120, 1, 1, 1, 1, 1, 1, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 1, 1, 1, 1, 1, 4, 0, 0, 0, 0, 0, 4, 2, 2,
+  2, 2, 1, 1, 1, 1, 1, 4, 0, 0, 4, 0, 0, 4, 2, 2, 2, 2, 1, 1, 0, 0, 1, 4, 0, 0, 0, 0, 0, 4, 2, 2, 2, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 2, 0, 2, 2, 1, 0, 0, 0, 0, 1, 4, 0, 0, 4, 4, 2, 0, 0, 0, 2, 1,
+  0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 3, 0, 0, 3, 3, 3, 0, 0, 0, 2, 1, 0, 0, 0,
+  0, 1, 0, 0, 0, 0, 0, 3, 2, 0, 2, 2, 1, 1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 1, 1, 2, 3, 0, 0, 3, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0,
+  0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 76, 69, 86, 69, 76, 32, 67, 76, 69, 65, 82, 80, 82, 69, 83, 83, 32, 82, 32, 84, 79, 32, 82, 69, 83, 84, 65, 82, 84, 87, 65,
+  83, 68, 32, 77, 79, 86, 69, 32, 32, 65, 82, 82, 79, 87, 83, 32, 84, 85, 82, 78, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 67, 79, 73, 78, 83, 75, 69, 89, 120, 24, 1, 56, 72, 1, 136, 88, 1, 104, 120, 1,
+  200, 104, 1, 120, 216, 1, 56, 152, 1, 216, 168, 1, 152, 40, 2)

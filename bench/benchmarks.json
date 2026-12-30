@@ -20,6 +20,13 @@
     { "id": "slice_20k", "file": "scripts/slice_20k.bs", "kind": "frames", "frames": 8, "warmup": 2 },
     { "id": "slice_30k", "file": "scripts/slice_30k.bs", "kind": "frames", "frames": 8, "warmup": 2 },
     {
+      "id": "ray_frame",
+      "file": "../examples/raycaster.bs",
+      "kind": "frames",
+      "frames": 12,
+      "warmup": 2
+    },
+    {
       "id": "probes",
       "file": "scripts/probes.bs",
       "kind": "probes",
