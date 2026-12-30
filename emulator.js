@@ -72,6 +72,234 @@ function getTxColCanvas(texAddr, shade) {
   variants[shade] = canvas;
   return canvas;
 }
+
+// TEXPOLY: textured triangles sampled directly from the active ROM bank.
+// Texture header (8 bytes): mode/bpp, log2(w), log2(h), reserved,
+// paletteOffset u16 LE, dataOffset u16 LE. Pixels are packed MSB-first and
+// UVs wrap via bitmask, so one texture can tile arbitrarily.
+const TEXPOLY_HEADER_BYTES = 8;
+const TEXPOLY_MAX_TRIS = 255;
+const texPolyCache = new Map();
+let texPolyCanvas = null;
+let texPolyCtx = null;
+let texPolyImage = null;
+let texPolyPixels = null;
+const texPolyVX = new Float64Array(TEXPOLY_MAX_TRIS * 3);
+const texPolyVY = new Float64Array(TEXPOLY_MAX_TRIS * 3);
+const texPolyVU = new Float64Array(TEXPOLY_MAX_TRIS * 3);
+const texPolyVV = new Float64Array(TEXPOLY_MAX_TRIS * 3);
+const texPolyAreas = new Float64Array(TEXPOLY_MAX_TRIS);
+const texPolyBoxes = new Int16Array(TEXPOLY_MAX_TRIS * 4);
+
+function clearTexPolyCache() {
+  texPolyCache.clear();
+}
+
+function ensureTexPolyBuffers() {
+  if (texPolyCanvas) return;
+  texPolyCanvas = new OffscreenCanvas(256, 256);
+  texPolyCtx = texPolyCanvas.getContext("2d");
+  texPolyImage = texPolyCtx.createImageData(256, 256);
+  texPolyPixels = new Uint32Array(texPolyImage.data.buffer);
+}
+
+function getTexPolyTexture(texAddr) {
+  const bankBase = romBank * ROM_BANK_SIZE;
+  const key = bankBase + texAddr;
+  if (texPolyCache.has(key)) return texPolyCache.get(key);
+  let tex = null;
+  if (texAddr >= 0 && texAddr + TEXPOLY_HEADER_BYTES <= ROM_BANK_SIZE) {
+    const h = bankBase + texAddr;
+    const mode = romImage[h] & 3;
+    const logW = romImage[h + 1];
+    const logH = romImage[h + 2];
+    if (mode <= 2 && logW >= 1 && logW <= 8 && logH >= 1 && logH <= 8) {
+      const width = 1 << logW;
+      const height = 1 << logH;
+      const bpp = mode === 0 ? 1 : mode === 1 ? 2 : 4;
+      const colors = 1 << bpp;
+      const paletteOffset = romImage[h + 4] | (romImage[h + 5] << 8);
+      const dataOffset = romImage[h + 6] | (romImage[h + 7] << 8);
+      const rowBytes = ((width * bpp) + 7) >> 3;
+      const paletteBytes = colors * 3;
+      if (texAddr + paletteOffset + paletteBytes <= ROM_BANK_SIZE &&
+          texAddr + dataOffset + rowBytes * height <= ROM_BANK_SIZE) {
+        tex = {
+          mode,
+          widthMask: width - 1,
+          heightMask: height - 1,
+          rowBytes,
+          colors,
+          paletteBase: bankBase + texAddr + paletteOffset,
+          dataBase: bankBase + texAddr + dataOffset,
+          palettes: new Array(8).fill(null)
+        };
+      }
+    }
+  }
+  texPolyCache.set(key, tex);
+  return tex;
+}
+
+function getTexPolyPalette(tex, shade) {
+  let palette = tex.palettes[shade];
+  if (palette) return palette;
+  const factor = TXCOL_SHADE_FACTORS[shade];
+  palette = new Uint32Array(tex.colors);
+  for (let i = 0; i < tex.colors; i++) {
+    const p = tex.paletteBase + i * 3;
+    const r = Math.min(255, Math.round(romImage[p] * factor / 256));
+    const g = Math.min(255, Math.round(romImage[p + 1] * factor / 256));
+    const b = Math.min(255, Math.round(romImage[p + 2] * factor / 256));
+    palette[i] = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0;
+  }
+  tex.palettes[shade] = palette;
+  return palette;
+}
+
+function drawTexPoly(triCount, vertexAddr, texAddr, shade) {
+  if (triCount <= 0) return;
+  const tex = getTexPolyTexture(texAddr);
+  if (!tex) return;
+  if (shade > 7) shade = 7;
+  const palette = getTexPolyPalette(tex, shade);
+  const mode = tex.mode;
+  const widthMask = tex.widthMask;
+  const heightMask = tex.heightMask;
+  const rowBytes = tex.rowBytes;
+  const dataBase = tex.dataBase;
+  const rom = romImage;
+
+  let unionX0 = 256;
+  let unionY0 = 256;
+  let unionX1 = -1;
+  let unionY1 = -1;
+
+  for (let t = 0; t < triCount; t++) {
+    const baseV = t * 3;
+    let vaddr = vertexAddr + t * 24;
+    for (let v = 0; v < 3; v++) {
+      const x = signed16(readByteNum(vaddr) | (readByteNum(vaddr + 1) << 8)) / 128;
+      const y = signed16(readByteNum(vaddr + 2) | (readByteNum(vaddr + 3) << 8)) / 128;
+      const u = (readByteNum(vaddr + 4) | (readByteNum(vaddr + 5) << 8)) / 16;
+      const vv = (readByteNum(vaddr + 6) | (readByteNum(vaddr + 7) << 8)) / 16;
+      const i = baseV + v;
+      texPolyVX[i] = x;
+      texPolyVY[i] = y;
+      texPolyVU[i] = u;
+      texPolyVV[i] = vv;
+      vaddr += 8;
+    }
+    const i0 = baseV;
+    const i1 = baseV + 1;
+    const i2 = baseV + 2;
+    const x0 = texPolyVX[i0], y0 = texPolyVY[i0];
+    const x1 = texPolyVX[i1], y1 = texPolyVY[i1];
+    const x2 = texPolyVX[i2], y2 = texPolyVY[i2];
+    let area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    if (area < 0) {
+      const tx = texPolyVX[i1]; texPolyVX[i1] = texPolyVX[i2]; texPolyVX[i2] = tx;
+      const ty = texPolyVY[i1]; texPolyVY[i1] = texPolyVY[i2]; texPolyVY[i2] = ty;
+      const tu = texPolyVU[i1]; texPolyVU[i1] = texPolyVU[i2]; texPolyVU[i2] = tu;
+      const tv = texPolyVV[i1]; texPolyVV[i1] = texPolyVV[i2]; texPolyVV[i2] = tv;
+      area = -area;
+    }
+    texPolyAreas[t] = area;
+    const box = t * 4;
+    if (area <= 1e-9) {
+      texPolyBoxes[box] = 1;
+      texPolyBoxes[box + 1] = 0;
+      texPolyBoxes[box + 2] = 1;
+      texPolyBoxes[box + 3] = 0;
+      continue;
+    }
+    const minX = Math.min(texPolyVX[i0], texPolyVX[i1], texPolyVX[i2]);
+    const maxX = Math.max(texPolyVX[i0], texPolyVX[i1], texPolyVX[i2]);
+    const minY = Math.min(texPolyVY[i0], texPolyVY[i1], texPolyVY[i2]);
+    const maxY = Math.max(texPolyVY[i0], texPolyVY[i1], texPolyVY[i2]);
+    const bx0 = Math.max(0, Math.floor(minX));
+    const bx1 = Math.min(255, Math.ceil(maxX) - 1);
+    const by0 = Math.max(0, Math.floor(minY));
+    const by1 = Math.min(255, Math.ceil(maxY) - 1);
+    texPolyBoxes[box] = bx0;
+    texPolyBoxes[box + 1] = bx1;
+    texPolyBoxes[box + 2] = by0;
+    texPolyBoxes[box + 3] = by1;
+    if (bx0 <= bx1 && by0 <= by1) {
+      if (bx0 < unionX0) unionX0 = bx0;
+      if (bx1 > unionX1) unionX1 = bx1;
+      if (by0 < unionY0) unionY0 = by0;
+      if (by1 > unionY1) unionY1 = by1;
+    }
+  }
+  if (unionX0 > unionX1 || unionY0 > unionY1) return;
+
+  ensureTexPolyBuffers();
+  const pixels = texPolyPixels;
+  for (let y = unionY0; y <= unionY1; y++) {
+    pixels.fill(0, y * 256 + unionX0, y * 256 + unionX1 + 1);
+  }
+
+  for (let t = 0; t < triCount; t++) {
+    const area = texPolyAreas[t];
+    if (area <= 1e-9) continue;
+    const box = t * 4;
+    const bx0 = texPolyBoxes[box];
+    const bx1 = texPolyBoxes[box + 1];
+    const by0 = texPolyBoxes[box + 2];
+    const by1 = texPolyBoxes[box + 3];
+    if (bx0 > bx1 || by0 > by1) continue;
+    const i0 = t * 3, i1 = i0 + 1, i2 = i0 + 2;
+    const x0 = texPolyVX[i0], y0 = texPolyVY[i0];
+    const x1 = texPolyVX[i1], y1 = texPolyVY[i1];
+    const x2 = texPolyVX[i2], y2 = texPolyVY[i2];
+    const u0 = texPolyVU[i0], v0 = texPolyVV[i0];
+    const u1 = texPolyVU[i1], v1 = texPolyVV[i1];
+    const u2 = texPolyVU[i2], v2 = texPolyVV[i2];
+    const invArea = 1 / area;
+    const dw0 = y1 - y2;
+    const dw1 = y2 - y0;
+    const dw2 = y0 - y1;
+    const pxStart = bx0 + 0.5;
+    for (let py = by0; py <= by1; py++) {
+      const cy = py + 0.5;
+      let w0 = (x1 - pxStart) * (y2 - cy) - (x2 - pxStart) * (y1 - cy);
+      let w1 = (x2 - pxStart) * (y0 - cy) - (x0 - pxStart) * (y2 - cy);
+      let w2 = (x0 - pxStart) * (y1 - cy) - (x1 - pxStart) * (y0 - cy);
+      const rowBase = py * 256;
+      for (let px = bx0; px <= bx1; px++) {
+        if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+          const u = (w0 * u0 + w1 * u1 + w2 * u2) * invArea;
+          const v = (w0 * v0 + w1 * v1 + w2 * v2) * invArea;
+          const tx = Math.floor(u) & widthMask;
+          const ty = Math.floor(v) & heightMask;
+          let idx;
+          if (mode === 0) {
+            const packed = rom[dataBase + ty * rowBytes + (tx >> 3)];
+            idx = (packed >> (7 - (tx & 7))) & 1;
+          } else if (mode === 1) {
+            const packed = rom[dataBase + ty * rowBytes + (tx >> 2)];
+            idx = (packed >> (6 - ((tx & 3) << 1))) & 3;
+          } else {
+            const packed = rom[dataBase + ty * rowBytes + (tx >> 1)];
+            idx = (tx & 1) ? (packed & 15) : (packed >> 4);
+          }
+          pixels[rowBase + px] = palette[idx];
+        }
+        w0 += dw0;
+        w1 += dw1;
+        w2 += dw2;
+      }
+    }
+  }
+
+  const w = unionX1 - unionX0 + 1;
+  const h = unionY1 - unionY0 + 1;
+  texPolyCtx.putImageData(texPolyImage, 0, 0, unionX0, unionY0, w, h);
+  sCtx.imageSmoothingEnabled = false;
+  sCtx.drawImage(texPolyCanvas, unionX0, unionY0, w, h,
+    unionX0 * scale, unionY0 * scale, w * scale, h * scale);
+}
 const SOUND_WAVES = ["square", "sawtooth", "triangle", "noise", "sine"];
 const SOUND_CHANNELS = SOUND_WAVES.length;
 let soundVoices = new Array(SOUND_CHANNELS).fill(null);
@@ -154,6 +382,7 @@ function importRomText(text) {
   if (!/^BSROM\s+1$/i.test(firstLine.trim())) {
     if (/^[\s01]+$/.test(cleaned) && cleaned.replace(/\s+/g, "").length > 0) {
       romImage = legacyBitsToRom(cleaned.replace(/\s+/g, ""));
+      clearTexPolyCache();
       setRomBank(0);
       return { banks: 1, legacy: true };
     }
@@ -207,6 +436,7 @@ function importRomText(text) {
   }
   flushBank();
   romImage = next;
+  clearTexPolyCache();
   setRomBank(0);
   return { banks: bankCount, legacy: false };
 }
@@ -1058,6 +1288,8 @@ const OP_MESH = CMDs.indexOf("MESH");
 const OP_MSHOW = CMDs.indexOf("MSHOW");
 const OP_RECT = CMDs.indexOf("RECT");
 const OP_TXCOL = CMDs.indexOf("TXCOL");
+const OP_HALT = CMDs.indexOf("HALT");
+const OP_TEXPOLY = CMDs.indexOf("TEXPOLY");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -1544,6 +1776,7 @@ function execute() {
           }
           romImage[bankBase + ((offset + i) & 0xFFFF)] = byte;
         }
+        clearTexPolyCache();
       })();
       cursor+=4;
     break;
@@ -1778,6 +2011,26 @@ function execute() {
       }
       cursor+=8;
     break;
+    case OP_TEXPOLY://TEXPOLY
+      drawTexPoly(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointerNum(cursor+4)
+      );
+      cursor+=5;
+    break;
+    case OP_HALT://HALT
+      // Debug breakpoint: leave the cursor on the next instruction so Step or
+      // Resume continues from here. Unlike EXT, execution stays resumable.
+      cursor+=1;
+      toSync = false;
+      clearTimeout(exeTimeout);
+      stopBtnElt.innerText = "Resume";
+      if(cursorElt) cursorElt.textContent = cursor;
+      if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+      setRunState("paused");
+      return;
   }
   if(!overclocked) break;
   loops++;
@@ -2867,7 +3120,11 @@ document.getElementById("emulate-step").addEventListener("click", () => {
   clearTimeout(exeTimeout);
   toSync = false;
   stopBtnElt.innerText = "Resume";
-  if(!executionHalted) setRunState("paused");
+  if(!executionHalted) {
+    if(cursorElt) cursorElt.textContent = cursor;
+    if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+    setRunState("paused");
+  }
 });
 
 overclockBtn.addEventListener("click", () => {
@@ -2954,7 +3211,10 @@ const keyCode = {
     if (legacy !== null) {
       if (/^[\s01]+$/.test(legacy)) {
         const bits = legacy.replace(/\s+/g, "");
-        if (bits.length) romImage = legacyBitsToRom(bits);
+        if (bits.length) {
+          romImage = legacyBitsToRom(bits);
+          clearTexPolyCache();
+        }
       }
       localStorage.removeItem("hdd");
     }

@@ -950,6 +950,8 @@ const ARGs = {
   'MSHOW': 0,
   'RECT': 4,
   'TXCOL': 7,
+  'HALT': 0,
+  'TEXPOLY': 4,
 }
 
 const CMDs = Object.keys(ARGs);

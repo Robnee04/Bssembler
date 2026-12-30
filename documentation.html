@@ -133,7 +133,7 @@
         <h1>Documentation</h1>
         <p class="lede">Everything you need to write, read and debug Bscript programs for the Bssembler virtual machine: the programming model, focused guides for graphics, sound, text, timing and ROM, and a complete reference entry for every instruction.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><strong>94</strong><span>active opcodes</span></div>
+          <div class="hero-stat"><strong>96</strong><span>active opcodes</span></div>
           <div class="hero-stat"><strong>256</strong><span>8-bit registers</span></div>
           <div class="hero-stat"><strong>16 MB</strong><span>banked ROM</span></div>
           <div class="hero-stat"><strong>256&times;256</strong><span>24-bit pixel screen</span></div>
@@ -308,6 +308,9 @@ out(index) ; -&gt; 10</code></pre>
           <code>EQL</code>, <code>NEQ</code>, <code>LTH</code> and <code>GTH</code> branch directly on byte values. Their 16-bit counterparts <code>EQL16</code>, <code>NEQ16</code>, <code>LTH16</code> and <code>GTH16</code> instead write a <code>1</code>/<code>0</code> flag into a byte variable, which can then be tested with a byte branch instruction.
         </p>
         <p>
+          <strong>Debug breakpoints:</strong> <code>halt()</code> automatically pauses a running program and advances the cursor to the next instruction. Use <strong>Step</strong> to execute from there one batch at a time, or <strong>Resume</strong> to continue until the next <code>halt()</code> or <code>ext()</code>. Unlike <code>ext()</code>, <code>halt()</code> leaves execution resumable.
+        </p>
+        <p>
           <strong>Position stack:</strong> <code>psh(n)</code> pushes <code>cursor + 2 + n</code>, a return point <code>n</code> bytes after the 2-byte <code>PSH</code>, and <code>pop()</code> jumps back to the most recently pushed address. The common call idiom is <code>psh(3)</code> immediately before <code>jmp(to:label)</code> (3 skips the 3-byte <code>JMP</code>), with <code>pop()</code> at the end of the callee. The stack is not cleared by Reset/Execute, so avoid leaving stale entries.
         </p>
 
@@ -425,6 +428,26 @@ poly(mode, count, 512u16)</code></pre>
         <pre><code>var ox:u16 = 65512u16 ; origin x = -24
 var oy:u16 = 20u16    ; origin y = 20
 polyat(0, 3, 512u16, ox, oy)</code></pre>
+
+        <h3 id="textured-polygons">Textured polygons from ROM</h3>
+        <p>
+          <code>texpoly(triCount, vertexAddr, texAddr, shade)</code> draws textured triangles with arbitrary rotation, shear, scaling, and tiling. Textures are read directly from the selected ROM bank (<code>ROMB</code>), so they take no RAM space and can be much larger than the 16&times;16 <code>TXCOL</code> textures. The geometry is affine (no perspective divide): each triangle interpolates its vertex UVs linearly, and the sampled texel wraps with a bitmask so UVs can span many repeats.
+        </p>
+        <p>
+          Vertices live in RAM as 8-byte records: <code>x</code> and <code>y</code> are signed 16-bit little-endian values with 128 = 1 pixel (range -256 to 255.992), and <code>u</code> and <code>v</code> are unsigned 16-bit little-endian texel coordinates with 16 = 1 texel (range 0 to 4095.9375). Each triangle is three consecutive vertices (24 bytes); <code>triangleCount</code> can be 1-255, and either winding order is accepted. A quad is two triangles sharing a diagonal, usually in one <code>texpoly</code> call.
+        </p>
+        <p>
+          A ROM texture block starts with an 8-byte header at <code>texAddr</code> in the active bank: mode/bpp (<code>0</code> = 1bpp with 2 colors, <code>1</code> = 2bpp with 4 colors, <code>2</code> = 4bpp with 16 colors), <code>log2(width)</code> and <code>log2(height)</code> (1-8, so 2&times;2 through 256&times;256), one reserved byte, then 16-bit little-endian palette and pixel-data offsets relative to the block start. The palette is 2/4/16 RGB triples; packed pixel rows are byte-aligned and MSB-first, as in the <code>TEXPOLY</code> reference entry. A complete 256&times;256 4bpp block with palette is 32,816 bytes, while 2bpp and 1bpp modes use 16,396 and 8,198 bytes for a 256&times;256 image.
+        </p>
+        <pre><code data-lang="bscript">; Example: a textured quad from a ROM block at bank 0 offset 0.
+; Vertex x/y are Q9.7 (128 = 1 px); u/v are Q12.4 (16 = 1 texel).
+; Write one vertex with helper put16 byte stores, or keep a vertex table
+; in RAM and update it each frame. Two triangles cover a quad.
+romb(0)
+texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code></pre>
+        <p>
+          <code>examples/texpoly_demo.bs</code> shows rotating 256&times;256 textures in all three bit depths plus UV-tiled scrolling terrain; import <code>examples/texpoly_demo.bsrom</code> first so the texture blocks are present in ROM.
+        </p>
 
         <h3 id="bitmaps-textures">Bitmaps and textures</h3>
         <p>
@@ -592,7 +615,7 @@ ramh16(128u16)   ; back to 4096 bytes</code></pre>
           ROM is a 16 MB image split into 256 banks of 64 KB each. <code>romb(bank)</code> selects the active bank (0-255); reset/execute always returns the machine to bank 0. The ROM panel&rsquo;s <strong>Bank</strong> badge (and the footer&rsquo;s <strong>ROM bank</strong> value) shows the active bank.
         </p>
         <p>
-          <code>ipt16(romOffset, ramAddress, length)</code> reads bytes from the active bank at a 16-bit byte offset, and <code>xpt16(ramAddress, romOffset, length)</code> writes bytes back to the active bank. Offsets wrap inside the current 64 KB bank. All three arguments are 16-bit values. Keep <code>ramAddress + length</code> within the configured RAM size: RAM access is not bounds-checked (IPT16 writes past configured RAM are not shown in the memory view; XPT16 reads past configured RAM yield zero bytes).
+          <code>ipt16(romOffset, ramAddress, length)</code> reads bytes from the active bank at a 16-bit byte offset, and <code>xpt16(ramAddress, romOffset, length)</code> writes bytes back to the active bank. Offsets wrap inside the current 64 KB bank. All three arguments are 16-bit values. Keep <code>ramAddress + length</code> within the configured RAM size: RAM access is not bounds-checked (IPT16 writes past configured RAM are not shown in the memory view; XPT16 reads past configured RAM yield zero bytes). <code>TEXPOLY</code> also reads texture blocks directly from the active ROM bank (see <a href="#textured-polygons">Textured polygons from ROM</a>), so graphics can live entirely in banked ROM without using RAM.
         </p>
         <pre><code>romb(2) ; select ROM bank 2
 ipt16(0u16, 1024u16, 256u16) ; bank 2 bytes 0..255 -&gt; RAM 1024..1279
@@ -629,7 +652,7 @@ BANK 2 128
       <section id="instruction-index" class="doc-section">
         <h2>Instruction index</h2>
         <p>
-          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (94 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
+          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (96 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
         </p>
         <div class="op-index-grid">
       <section class="op-index-group">
@@ -641,12 +664,12 @@ BANK 2 128
         <ul><li><a href="#op-add">ADD</a></li><li><a href="#op-add16">ADD16</a></li><li><a href="#op-sub">SUB</a></li><li><a href="#op-sub16">SUB16</a></li><li><a href="#op-mlt">MLT</a></li><li><a href="#op-mlt16">MLT16</a></li><li><a href="#op-div">DIV</a></li><li><a href="#op-div16">DIV16</a></li><li><a href="#op-mod">MOD</a></li><li><a href="#op-mod16">MOD16</a></li><li><a href="#op-inc">INC</a></li><li><a href="#op-inc16">INC16</a></li><li><a href="#op-dec">DEC</a></li><li><a href="#op-dec16">DEC16</a></li><li><a href="#op-and">AND</a></li><li><a href="#op-and16">AND16</a></li><li><a href="#op-or">OR</a></li><li><a href="#op-or16">OR16</a></li><li><a href="#op-xor">XOR</a></li><li><a href="#op-xor16">XOR16</a></li><li><a href="#op-not">NOT</a></li><li><a href="#op-not16">NOT16</a></li><li><a href="#op-bsl">BSL</a></li><li><a href="#op-bsl16">BSL16</a></li><li><a href="#op-bsr">BSR</a></li><li><a href="#op-bsr16">BSR16</a></li><li><a href="#op-rnd">RND</a></li><li><a href="#op-rnd16">RND16</a></li><li><a href="#op-sin">SIN</a></li><li><a href="#op-sin16">SIN16</a></li><li><a href="#op-cos">COS</a></li><li><a href="#op-cos16">COS16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Control flow <span>11 entries</span></h3>
-        <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
+        <h3>Control flow <span>12 entries</span></h3>
+        <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-halt">HALT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Display & graphics <span>20 entries</span></h3>
-        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li></ul>
+        <h3>Display & graphics <span>21 entries</span></h3>
+        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li><li><a href="#op-texpoly">TEXPOLY</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Input <span>7 entries</span></h3>
@@ -683,7 +706,7 @@ BANK 2 128
         <div class="shortcut-list" aria-label="Reference conventions">
           <div class="shortcut-row"><span>Byte value / target operand</span><span><code>0-255</code> in one register</span></div>
           <div class="shortcut-row"><span>16-bit value / address operand</span><span><code>0-65535</code> in a register pair</span></div>
-          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code></span></div>
+          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code>, <code>texpoly</code></span></div>
           <div class="shortcut-row"><span>Numbers written in Bscript examples</span><span><code>5u16</code> is a 16-bit literal; plain numbers are bytes</span></div>
         </div>
       </section>
@@ -1383,6 +1406,22 @@ ext()
 ; bytes here are data and are not executed</code></pre>
       </article>
 
+      <article class="op-card" id="op-halt">
+        <div class="op-card-head">
+          <h4><code class="op-name">HALT</code></h4>
+          <span class="op-meta">Opcode 101 &middot; 0 operands</span>
+        </div>
+        <p>Debug breakpoint. Stops execution in the Paused state and advances the cursor past <code>HALT</code> to the next instruction, so <strong>Step</strong> or <strong>Resume</strong> continues from there. Unlike <code>EXT</code>, the program is not permanently halted and the bytes after <code>HALT</code> are executed when resumed. The Stop button changes to Resume and the run state is shown as Paused, just as if Stop had been clicked at that point.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>halt()</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>HALT</code></dd></div>
+        </dl>
+        <pre><code data-lang="bscript">out(1)
+halt()
+out(2) ; runs after Step or Resume
+ext()</code></pre>
+      </article>
+
       <article class="op-card" id="op-eql">
         <div class="op-card-head">
           <h4><code class="op-name">EQL</code></h4>
@@ -1506,7 +1545,7 @@ out(flag) ; -&gt; 1</code></pre>
     <section class="op-group" id="ref-display">
       <div class="op-group-heading">
         <h3>Display and graphics</h3>
-        <span class="op-group-count">20 entries</span>
+        <span class="op-group-count">21 entries</span>
       </div>
       <article class="op-card" id="op-clb">
         <div class="op-card-head">
@@ -1826,7 +1865,7 @@ txt16(8, 8, 600u16, 4u16)</code></pre>
           <div><dt>Bscript</dt><dd><code>rect(x0, y0, x1, y1)</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>RECT x0 y0 x1 y1</code></dd></div>
         </dl>
-        <p class="op-note">All four operands are 8-bit byte values (0-255), so every corner is on the 256x256 screen and reversed corners are normalized. <code>examples/raycaster.bs</code> uses <code>RECT</code> for background bands and sprite columns, and <code>TXCOL</code> for textured walls.</p>
+        <p class="op-note">All four operands are 8-bit byte values (0-255), so every corner is on the 256x256 screen and reversed corners are normalized. <code>examples/raycaster.bs</code> uses <code>RECT</code> for background bands, sprite columns, and the bottom HUD, and <code>TXCOL</code> for textured walls.</p>
         <pre><code data-lang="bscript">rgb(40, 100, 200)
 rect(10, 20, 60, 50)</code></pre>
       </article>
@@ -1848,6 +1887,39 @@ rect(10, 20, 60, 50)</code></pre>
 ;   bytes   0..47  : 16 RGB palette entries
 ;   bytes  48..175 : 16x16 4bpp pixel indices
 txcol(40, 32, 95, 4, 0, 1024u16, 0)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-texpoly">
+        <div class="op-card-head">
+          <h4><code class="op-name">TEXPOLY</code></h4>
+          <span class="op-meta">Opcode 102 &middot; 4 operands</span>
+        </div>
+        <p>Draws one or more texture-mapped triangles on the visible 256x256 Canvas2D using a texture block read directly from the <strong>active ROM bank</strong> selected by <code>ROMB</code>. UVs are interpolated affinely across each triangle and wrap with a bitmask, so textures can be rotated, sheared, scaled, and tiled without copying the texture into RAM. Either triangle winding order is accepted, triangles are clipped to the screen, pixels are opaque, and draw order controls overlap.</p>
+        <p>Each triangle is three 8-byte vertex records stored consecutively in RAM at <code>vertexAddr</code>. Per vertex: <code>x</code> and <code>y</code> are signed 16-bit little-endian screen coordinates with 128 = 1 pixel (range -256 to 255.992); <code>u</code> and <code>v</code> are unsigned 16-bit little-endian texel coordinates with 16 = 1 texel (range 0 to 4095.9375). <code>triangleCount</code> is 0-255; a quad is two triangles (48 bytes) with matching UVs on the shared diagonal.</p>
+        <p>The texture header at <code>texAddr</code> (relative to the active ROM bank) is 8 bytes:</p>
+        <pre><code>byte 0     mode/bpp: 0 = 1bpp (2 colors), 1 = 2bpp (4 colors), 2 = 4bpp (16 colors)
+byte 1     log2(width), 1-8  (2..256 pixels)
+byte 2     log2(height), 1-8 (2..256 pixels)
+byte 3     reserved (write 0)
+bytes 4-5  paletteOffset, u16 LE, relative to the block start
+bytes 6-7  dataOffset, u16 LE, relative to the block start
+
+palette   2 / 4 / 16 RGB triples (3 bytes each), at block + paletteOffset
+pixels    row-major, each row byte-aligned, MSB-first, at block + dataOffset:
+          1bpp: bit 7 is the leftmost texel;  rowBytes = ceil(width / 8)
+          2bpp: 4 texels per byte, pixel 0 in bits 7-6; rowBytes = ceil(width / 4)
+          4bpp: 2 texels per byte, high nibble is the left texel; rowBytes = ceil(width / 2)</code></pre>
+        <p>Texel coordinates wrap by masking with <code>width - 1</code> and <code>height - 1</code>, so fractional and negative UVs tile seamlessly. <code>shade</code> selects 8 brightness levels (0 brightest through 7 darkest; values above 7 clamp to 7), applied uniformly to the sampled palette. A malformed header, out-of-bank block, or zero triangle count draws nothing. The instruction does not change registers, flags, or the current drawing color.</p>
+        <p>Decoded headers, palettes, and shade tables are cached per active bank and <code>texAddr</code>; bytes are sampled directly from ROM rather than copied into RAM. Runtime <code>XPT16</code> writes and <code>.bsrom</code> imports clear the cache, so edited textures take effect on the next draw.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>texpoly(triangleCount, vertexAddr, texAddr, shade)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TEXPOLY triangleCount vertexAddr texAddr shade</code></dd></div>
+        </dl>
+        <p class="op-note"><code>triangleCount</code> and <code>shade</code> are byte operands; <code>vertexAddr</code> is a 16-bit RAM byte address and <code>texAddr</code> is a 16-bit offset in the active ROM bank (use <code>u16</code> variables or literals). <code>examples/texpoly_demo.bs</code> with <code>examples/texpoly_demo.bsrom</code> demonstrates 1/2/4bpp 256&times;256 textures, rotation, bank switching, and UV tiling.</p>
+        <pre><code data-lang="bscript">; A 256x256 4bpp block in bank 0 at offset 0; quad from two triangles
+; vertex x/y: 128 = 1 px, u/v: 16 = 1 texel. (Vertex bytes omitted.)
+romb(0)
+texpoly(2, 2048u16, 0u16, 0)</code></pre>
       </article>
     </section>
 

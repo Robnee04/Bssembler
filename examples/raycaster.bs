@@ -7,10 +7,12 @@
 ;   S / Down    walk backward
 ;   A / D       strafe left / right
 ;   Left/Right  turn
+;   Space/LMB   fire the pistol once it has been picked up
 ;   R           restart the level at any time
 ;
 ; Explore the rooms, collect the coins, grab the cyan key, then walk into the
-; bright gold exit door to clear the level.
+; bright gold exit door to clear the level. The pistol starts on the floor of
+; the first room; walking over it arms the player for 24 rounds.
 ; The program enables overclocking and sets a 60 Hz timer frame target itself
 ; (timer frames keep working even when requestAnimationFrame is throttled).
 ;
@@ -26,14 +28,24 @@
 ;     BSR16 give the fractional coordinate without 32-bit math.
 ;   * Shading uses distance bands (4 levels) plus an extra 2 shade steps for
 ;     darker Y-side walls; TXCOL clamps shade 8 to its darkest level 7.
-;   * Wall depth is saved per ray column; billboard coins/key are projected
+;   * Wall depth is saved per ray column; billboard coins/key/gun are projected
 ;     from 1/16-cell coordinates using half-scale direction vectors, then
-;     drawn only in columns in front of the wall and earlier sprites.
+;     drawn only in columns in front of the wall and earlier sprites. The gun
+;     pickup is a floor-aligned pixel-art pistol drawn with RECT primitives.
 ;   * Wall tiles 1-4 use steel/stone/brick/wood textures; the tile 9 exit
 ;     door uses the fifth texture slot.
-;   * The ceiling/floor backdrop uses an embedded 8-band RGB gradient.
+;   * Once picked up, the pistol is drawn as a first-person RECT viewmodel with
+;     recoil and a muzzle flash. Space or the left mouse button fires a
+;     hitscan round (10-frame cooldown, 1 ammo per shot); a short starburst and
+;     bullet pock mark flash at the crosshair where the round lands.
+;   * The ceiling/floor backdrop uses an embedded 8-band RGB gradient in the
+;     upper 215-pixel playfield; the horizon is raised to y=108.
+;   * A classic bottom status HUD (y 215..255) shows HEALTH, AMMO, COINS, KEY
+;     and EXIT status, with a red-cross, bullet, coin, key, and door icons.
 ;   * The map, 5 wall textures, sprites, and text strings are embedded as raw
 ;     data after EXT with the trailing BMP payload and read with RET16/TXCOL.
+;   * Wall depth (64 bytes), sprite depth (64 bytes), and entity state start
+;     at RAM 7168, leaving room above the code/texture payload for the HUD.
 
 ; ---------------------------------------------------------------
 ; boot
@@ -51,6 +63,7 @@ var K2:u16 = 2u16
 var K3:u16 = 3u16
 var K4:u16 = 4u16
 var K5:u16 = 5u16
+var K6:u16 = 6u16
 var K7:u16 = 7u16
 var K8:u16 = 8u16
 var K16:u16 = 16u16
@@ -65,6 +78,7 @@ var K2048:u16 = 2048u16
 var K32767:u16 = 32767u16
 var K32768:u16 = 32768u16
 var K49152:u16 = 49152u16
+var BUFBASE:u16 = 7168u16       ; runtime buffers above the code+texture payload
 var K61440:u16 = 61440u16
 var K65024:u16 = 65024u16
 var K65280:u16 = 65280u16
@@ -75,19 +89,20 @@ var K65535:u16 = 65535u16
 ; ---------------------------------------------------------------
 ; embedded data addresses (patched to match the data payload)
 ; ---------------------------------------------------------------
-var TEXBASE:u16 = 1882u16       ; 5 textures x 176 bytes (steel/stone/brick/wood/door)
-var BGBASE:u16 = 2762u16        ; 8 background gradient bands x RGB
-var MAPBASE:u16 = 2786u16       ; 16 x 16 tile map
-var STR1ADDR:u16 = 3042u16      ; "LEVEL CLEAR"
+var TEXBASE:u16 = 4791u16       ; 5 textures x 176 bytes (steel/stone/brick/wood/door)
+var BGBASE:u16 = 5671u16        ; 8 background gradient bands x RGB
+var MAPBASE:u16 = 5695u16       ; 16 x 16 tile map
+var STR1ADDR:u16 = 5951u16      ; "LEVEL CLEAR"
 var STR1LEN:u16 = 11u16
-var STR2ADDR:u16 = 3053u16      ; "PRESS R TO RESTART"
+var STR2ADDR:u16 = 5962u16      ; "PRESS R TO RESTART"
 var STR2LEN:u16 = 18u16
-var HINTADDR:u16 = 3071u16      ; "WASD MOVE  ARROWS TURN"
-var HINTLEN:u16 = 22u16
-var DIGITADDR:u16 = 3093u16     ; "0123456789"
-var COINLABEL:u16 = 3103u16     ; "COINS"
-var KEYLABEL:u16 = 3108u16      ; "KEY"
-var ENTITYBASE:u16 = 3111u16    ; 9 entities x (x16, y16, type)
+var DIGITADDR:u16 = 5980u16     ; "0123456789"
+var COINLABEL:u16 = 5990u16     ; "COINS"
+var KEYLABEL:u16 = 5995u16      ; "KEY"
+var ENTITYBASE:u16 = 5998u16    ; 10 entities x (x16, y16, type)
+var EXITLABEL:u16 = 6028u16     ; "EXIT"
+var HEALTHLABEL:u16 = 6032u16   ; "HEALTH"
+var AMMOLABEL:u16 = 6038u16     ; "AMMO"
 
 ; ---------------------------------------------------------------
 ; player state (8.8 fixed position, 16-bit turn angle)
@@ -167,6 +182,11 @@ var colx = 0
 var rayi = 0
 var coinCnt = 0
 var keyGot = 0
+var gunGot = 0
+var health = 0
+var ammo = 0
+var fireCd = 0
+var hitFx = 0
 var sprIdx = 0
 var sprType = 0
 var sprAlive = 0
@@ -177,6 +197,11 @@ var sprEndCol = 0
 var sprDepthB = 0
 var sprX8 = 0
 var sprY8 = 0
+var gunVis = 0
+var gunSX = 0
+var gunSY = 0
+var gunUX = 0
+var gunUY = 0
 
 ; ===============================================================
 ; level state init (also used by R restart)
@@ -184,15 +209,19 @@ var sprY8 = 0
 loc:initstate
 coinCnt = 0
 keyGot = 0
-cpy16(K2048, sprState)
-add16(sprState, K2048, sprState)
-add16(sprState, K128, sprState)  ; state bytes at RAM 4224
+gunGot = 0
+health = 100
+ammo = 24
+fireCd = 0
+hitFx = 0
+cpy16(BUFBASE, sprState)
+add16(sprState, K128, sprState)  ; 10 entity state bytes at RAM 7296
 sprIdx = 0
 loc:initloop
 put16(1, sprState)
 inc16(sprState)
 inc(sprIdx)
-lth(sprIdx, 9, to:initloop)
+lth(sprIdx, 10, to:initloop)
 
 ; ===============================================================
 ; main frame
@@ -202,6 +231,24 @@ loc:frame
 ; --- R restarts at any time ---
 btn(82, k1)
 neq(k1, 0, to:restart)
+
+; --- weapon timers (SUB saturates at zero) ---
+kf = 1
+sub(fireCd, kf, fireCd)
+sub(hitFx, kf, hitFx)
+
+; --- fire: Space or left mouse button, once armed and off cooldown ---
+eql(gunGot, 0, to:nofire)
+eql(ammo, 0, to:nofire)
+neq(fireCd, 0, to:nofire)
+btn(32, k1)
+mbtn(0, k2)
+or(k1, k2, k1)
+eql(k1, 0, to:nofire)
+sub(ammo, kf, ammo)
+fireCd = 10
+hitFx = 8
+loc:nofire
 
 ; --- turning (LEFT / RIGHT arrows) ---
 btn(37, k1)
@@ -334,9 +381,12 @@ loc:yfree
 cpy16(cand, py)
 loc:ydone
 
-; --- ceiling / floor backdrop: 8 filled RGB band rectangles ---
+; --- ceiling / floor backdrop: 8 bands of 27 px cover playfield y 0..215 ---
 cpy16(BGBASE, bgAddr)
 bgy = 0
+kf = 26
+shade = 27
+rayi = 0
 loc:bgband
 ret16(bgAddr, cr)
 inc16(bgAddr)
@@ -345,10 +395,11 @@ inc16(bgAddr)
 ret16(bgAddr, cb)
 inc16(bgAddr)
 rgb(cr, cg, cb)
-add(bgy, 31, tmpb)
-rect(0, bgy, 255, tmpb)
-add(bgy, 32, bgy)
-neq(bgy, 0, to:bgband)
+add(bgy, kf, tmpb)
+rect(0, bgy, K255, tmpb)
+add(bgy, shade, bgy)
+inc(rayi)
+lth(rayi, K8, to:bgband)
 
 ; --- raycast setup ---
 ; Ray direction = dir + plane * cam. Since cam steps by 4 each ray, keep
@@ -365,8 +416,7 @@ add16(rayPy, K32768, rayPy)
 mlt16(planeY, K4, raySy)
 add16(fwdX, K65280, rayBx)
 add16(fwdY, K65280, rayBy)
-cpy16(K2048, bgAddr)        ; wall depth buffer pointer (64 bytes)
-add16(bgAddr, K2048, bgAddr) ; RAM 4096..4159
+cpy16(BUFBASE, bgAddr)      ; wall depth buffer at RAM 7168..7231
 
 loc:rayloop
 
@@ -473,8 +523,13 @@ cpy16(K255, lineH)
 loc:linehok
 cpy16(lineH, half)
 bsr16(half, K1)
+; horizon pushed up 20 px for the bottom HUD: center y = 108
 sub16(K128, half, top16)
+sub16(top16, K16, top16)
+sub16(top16, K4, top16)
 add16(K128, half, bot16)
+sub16(bot16, K16, bot16)
+sub16(bot16, K4, bot16)
 
 ; ---- texture shade from distance (far dark -> near bright) and side ----
 shade = 6
@@ -489,7 +544,7 @@ eql(flag, 0, to:shadedone)
 shade = 0
 loc:shadedone
 eql(side, 0, to:shadeok)
-add(shade, 2, shade)         ; Y-side walls are darker
+add(shade, K2, shade)         ; Y-side walls are darker
 loc:shadeok
 
 ; ---- texture slot: tiles 1..4 -> 1..4, exit door 9 -> slot 5 ----
@@ -534,16 +589,16 @@ inc16(bgAddr)
 
 ; ---- draw this ray's 4-pixel-wide textured wall column ----
 txcol(colx, top16, bot16, 4, texU, addr, shade)
-add(colx, 4, colx)
+add(colx, K4, colx)
 
 loc:raynext
 inc(rayi)
 neq(rayi, 64, to:rayloop)
 
 ; ===============================================================
-; sprites (coins / key) with per-column depth test
+; sprites (coins / key / floor gun pickup) with per-column depth test
 ; ===============================================================
-; Sprite depth buffer lives at RAM 2112..2175 (right after wall depth).
+; Sprite depth buffer lives at RAM 7232..7295 (right after wall depth).
 cpy16(bgAddr, rowStep)        ; rowStep = sprite depth buffer base
 rayi = 0
 loc:sprbufclr
@@ -551,6 +606,7 @@ put16(K255, bgAddr)
 inc16(bgAddr)
 inc(rayi)
 lth(rayi, 64, to:sprbufclr)
+gunVis = 0
 
 ; player position in 1/16-cell units (0..255) and its negatives
 cpy16(px, cam)
@@ -561,9 +617,8 @@ mlt16(cam, K65535, frac)      ; frac = -px16
 mlt16(ngtmp, K65535, dist)    ; dist = -py16
 
 cpy16(ENTITYBASE, sprPtr)
-cpy16(K2048, sprState)
-add16(sprState, K2048, sprState)
-add16(sprState, K128, sprState)  ; entity state bytes at RAM 4224
+cpy16(BUFBASE, sprState)
+add16(sprState, K128, sprState)  ; entity state bytes at RAM 7296
 sprIdx = 0
 
 loc:sprloop
@@ -603,11 +658,15 @@ lth16(absd, K8, flag)
 eql(flag, 0, to:sprnotpick)
 ; collected
 put16(0, sprState)
-eql(sprType, 2, to:sprkeypick)
+eql(sprType, K3, to:sprgunpick)
+eql(sprType, K2, to:sprkeypick)
 inc(coinCnt)
 jmp(to:sprcollected)
 loc:sprkeypick
 keyGot = 1
+jmp(to:sprcollected)
+loc:sprgunpick
+gunGot = 1
 loc:sprcollected
 jmp(to:sprnext)
 loc:sprnotpick
@@ -677,14 +736,64 @@ cpy16(lineH, half)
 bsr16(half, K2)               ; sprite size = lineH / 4
 lth16(half, K1, flag)
 eql(flag, 1, to:sprnext)
-; center y = 128 + lineH/16
+eql(sprType, K3, to:sprgungeom)
+; collectibles float at center y = 108 + lineH/16
 cpy16(lineH, stepY)
 bsr16(stepY, K4)
 add16(K128, stepY, stepY)
+sub16(stepY, K16, stepY)
+sub16(stepY, K4, stepY)
 cpy16(half, band16)
 bsr16(band16, K1)             ; half width/height = size/2
 sub16(stepY, band16, top16)
 add16(stepY, band16, bot16)
+jmp(to:sprgeomready)
+
+loc:sprgungeom
+; floor gun pickup: width = lineH/2, height = lineH/8, bottom on the floor
+cpy16(half, band16)           ; half-width = lineH/4
+cpy16(lineH, stepY)
+bsr16(stepY, K1)
+add16(K128, stepY, stepY)
+sub16(stepY, K16, stepY)
+sub16(stepY, K4, stepY)       ; floor y = 108 + lineH/2
+gth16(stepY, K255, flag)
+eql(flag, 0, to:gunfloorok)
+cpy16(K255, stepY)
+loc:gunfloorok
+cpy(stepY, gunSY)             ; floor line for the pixel-art overlay
+cpy(stepX, gunSX)             ; projected center x
+cpy16(band16, ntmp)
+bsr16(ntmp, K1)               ; half-height = lineH/8
+sub16(stepY, ntmp, top16)
+cpy16(stepY, bot16)
+; pixel-art grid: 16 x 8 cells; ux = width/16, uy = height/8
+cpy16(band16, ntmp)
+bsr16(ntmp, K3)
+lth16(ntmp, K1, flag)
+eql(flag, 0, to:gunuxok)
+cpy16(K1, ntmp)
+loc:gunuxok
+cpy(ntmp, gunUX)
+cpy16(band16, ntmp)
+bsr16(ntmp, K4)
+lth16(ntmp, K1, flag)
+eql(flag, 0, to:gunuyok)
+cpy16(K1, ntmp)
+loc:gunuyok
+cpy(ntmp, gunUY)
+; remember the projected center ray column for the visibility test
+gth16(stepX, K32767, flag)
+eql(flag, 1, to:guncenterbad)
+gth16(stepX, K255, flag)
+eql(flag, 1, to:guncenterbad)
+cpy16(stepX, ntmp)
+bsr16(ntmp, K2)
+cpy(ntmp, k2)
+jmp(to:sprgeomready)
+loc:guncenterbad
+k2 = 255
+loc:sprgeomready
 gth16(bot16, K255, flag)
 eql(flag, 0, to:sprbotok)
 cpy16(K255, bot16)
@@ -720,7 +829,7 @@ bsr(tmpb, sprEndCol)          ; endCol = 63
 loc:sprrightok
 
 ; ---- draw columns with wall + sprite depth tests ----
-eql(sprType, 2, to:sprkeycol)
+eql(sprType, K2, to:sprkeycol)
 col(9)
 jmp(to:sprcolset)
 loc:sprkeycol
@@ -728,11 +837,10 @@ col(12)
 loc:sprcolset
 
 loc:sprcolloop
-; wall depth byte at DEPTHBUF + sprCol
+; wall depth byte at wall-depth buffer (RAM 7168) + sprCol
 clr16(addr)
 cpy(sprCol, addr)
-add16(addr, K2048, addr)
-add16(addr, K2048, addr)
+add16(addr, BUFBASE, addr)
 ret16(addr, side)
 lth(sprDepthB, side, to:sprpass1)
 jmp(to:sprcolnext)
@@ -746,12 +854,18 @@ lth(sprDepthB, cell, to:sprpass2)
 jmp(to:sprcolnext)
 loc:sprpass2
 put16(sprDepthB, rowAddr)
+eql(sprType, K3, to:sprcolgun)
 ; rect x = sprCol*4 .. +3
 cpy(sprCol, cr)
 bsl(cr, cg)
 bsl(cg, cr)
-add(cr, 3, cg)
+add(cr, K3, cg)
 rect(cr, top16, cg, bot16)
+jmp(to:sprcolnext)
+loc:sprcolgun
+; the gun pickup is painted after the loop; test its center column only
+eql(sprCol, k2, to:sprcolnext)
+gunVis = 1
 
 loc:sprcolnext
 inc(sprCol)
@@ -762,36 +876,905 @@ loc:sprcoldone
 loc:sprnext
 inc16(sprState)
 inc(sprIdx)
-lth(sprIdx, 9, to:sprloop)
+lth(sprIdx, 10, to:sprloop)
 jmp(to:sprdone)
 loc:sprdead
 add16(sprPtr, K3, sprPtr)
 jmp(to:sprnext)
 loc:sprdone
 
-; --- HUD: coins and key ---
-font(2)
-col(9)
-txt16(6, 6, COINLABEL, K5)
+; ===============================================================
+; floor gun pickup: pixel-art pistol overlay, positioned by projection
+; ===============================================================
+eql(gunVis, 0, to:nogunfloor)
+kf = 8
+mlt(kf, gunUX, k1)            ; k1 = 8*ux (half icon width)
+lth(gunSX, k1, to:nogunfloor)
+k2 = 255
+sub(k2, k1, k2)
+gth(gunSX, k2, to:nogunfloor)
+sub(gunSX, k1, side)          ; side = icon left x
+mlt(kf, gunUY, k1)            ; k1 = 8*uy (icon height)
+lth(gunSY, k1, to:nogunfloor)
+sub(gunSY, k1, cell)          ; cell = icon top y
+
+; dark outline: slide block (cols 1..15, rows 0..3) and grip block (0..5, 2..7)
+cr = 12
+cg = 14
+cb = 22
+rgb(cr, cg, cb)
+kf = 1
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 16
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 0
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 4
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+
+kf = 0
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 6
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 2
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 8
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; steel slide body (cols 2..13, rows 1..2)
+cr = 108
+cg = 122
+cb = 144
+rgb(cr, cg, cb)
+kf = 2
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 14
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 1
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 3
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; bright slide highlight (cols 4..11, row 1)
+cr = 212
+cg = 226
+cb = 244
+rgb(cr, cg, cb)
+kf = 4
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 12
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 1
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 2
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; brown grip (cols 1..3, rows 3..6)
+cr = 112
+cg = 68
+cb = 38
+rgb(cr, cg, cb)
+kf = 1
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 4
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 3
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 7
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; grip highlight (col 1, rows 4..5)
+cr = 188
+cg = 130
+cb = 72
+rgb(cr, cg, cb)
+kf = 1
+mlt(kf, gunUX, colx)
+add(side, colx, colx)
+kf = 2
+mlt(kf, gunUX, texU)
+add(side, texU, texU)
+dec(texU)
+kf = 4
+mlt(kf, gunUY, bgy)
+add(cell, bgy, bgy)
+kf = 6
+mlt(kf, gunUY, tmpb)
+add(cell, tmpb, tmpb)
+dec(tmpb)
+rect(colx, bgy, texU, tmpb)
+loc:nogunfloor
+
+; ===============================================================
+; first-person pistol viewmodel, recoil and 4-frame muzzle flash
+; ===============================================================
+eql(gunGot, 0, to:nogunview)
+; recoil offset: 3 px for the same 4 frames as the muzzle flash (cooldown >= 7)
+shade = 0
+lth(fireCd, K7, to:norecoil)
+shade = 3
+loc:norecoil
+
+; --- dark silhouette: gloves, grip, frame, slide, sight ---
+cr = 24
+cg = 28
+cb = 22
+rgb(cr, cg, cb)
+colx = 101
+bgy = 199
+texU = 123
+tmpb = 218
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 133
+bgy = 199
+texU = 157
+tmpb = 218
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 116
+bgy = 190
+texU = 140
+tmpb = 220
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 110
+bgy = 183
+texU = 145
+tmpb = 196
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 114
+bgy = 155
+texU = 142
+tmpb = 189
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 123
+bgy = 148
+texU = 133
+tmpb = 159
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- dark steel details: frame, right slide shade, ejection port ---
+cr = 58
+cg = 66
+cb = 84
+rgb(cr, cg, cb)
+colx = 114
+bgy = 185
+texU = 141
+tmpb = 192
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 135
+bgy = 163
+texU = 140
+tmpb = 187
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 126
+bgy = 169
+texU = 134
+tmpb = 174
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- mid steel slide and front sight / barrel ---
+cr = 108
+cg = 122
+cb = 144
+rgb(cr, cg, cb)
+colx = 116
+bgy = 157
+texU = 140
+tmpb = 187
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 126
+bgy = 150
+texU = 130
+tmpb = 157
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- bright steel highlights ---
+cr = 202
+cg = 218
+cb = 236
+rgb(cr, cg, cb)
+colx = 118
+bgy = 158
+texU = 137
+tmpb = 163
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 127
+bgy = 151
+texU = 129
+tmpb = 155
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- brown grip body and highlight ---
+cr = 104
+cg = 62
+cb = 36
+rgb(cr, cg, cb)
+colx = 118
+bgy = 192
+texU = 138
+tmpb = 220
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+cr = 156
+cg = 102
+cb = 58
+rgb(cr, cg, cb)
+colx = 120
+bgy = 195
+texU = 123
+tmpb = 214
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- olive gloves gripping the pistol ---
+cr = 58
+cg = 72
+cb = 52
+rgb(cr, cg, cb)
+colx = 104
+bgy = 201
+texU = 120
+tmpb = 218
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 136
+bgy = 201
+texU = 156
+tmpb = 218
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+cr = 92
+cg = 108
+cb = 78
+rgb(cr, cg, cb)
+colx = 121
+bgy = 204
+texU = 135
+tmpb = 207
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+colx = 121
+bgy = 210
+texU = 135
+tmpb = 213
+add(bgy, shade, bgy)
+add(tmpb, shade, tmpb)
+rect(colx, bgy, texU, tmpb)
+
+; --- muzzle flash (fixed at the barrel tip, drawn over the recoiling gun) ---
+lth(fireCd, K7, to:noflash)
+cr = 255
+cg = 150
+cb = 40
+rgb(cr, cg, cb)
+colx = 109
+bgy = 145
+texU = 147
+tmpb = 149
+rect(colx, bgy, texU, tmpb)
+colx = 124
+bgy = 131
+texU = 132
+tmpb = 158
+rect(colx, bgy, texU, tmpb)
+cr = 255
+cg = 236
+cb = 120
+rgb(cr, cg, cb)
+colx = 116
+bgy = 143
+texU = 140
+tmpb = 151
+rect(colx, bgy, texU, tmpb)
+colx = 122
+bgy = 138
+texU = 134
+tmpb = 158
+rect(colx, bgy, texU, tmpb)
+cr = 255
+cg = 252
+cb = 224
+rgb(cr, cg, cb)
+colx = 121
+bgy = 143
+texU = 135
+tmpb = 153
+rect(colx, bgy, texU, tmpb)
+loc:noflash
+loc:nogunview
+
+; ===============================================================
+; bullet impact effect at the crosshair: pock mark + expiring starburst
+; ===============================================================
+eql(hitFx, 0, to:noimpact)
+; brief dark pock mark
+cr = 44
+cg = 36
+cb = 30
+rgb(cr, cg, cb)
+colx = 125
+bgy = 105
+texU = 131
+tmpb = 111
+rect(colx, bgy, texU, tmpb)
+cr = 8
+cg = 8
+cb = 12
+rgb(cr, cg, cb)
+colx = 127
+bgy = 107
+texU = 129
+tmpb = 109
+rect(colx, bgy, texU, tmpb)
+; radius grows from 4 px to 18 px over the 8-frame life
+kf = 8
+sub(kf, hitFx, kf)
+add(kf, kf, kf)
+add(kf, K4, kf)               ; kf = radius
+bsr(kf, k2)                   ; k2 = inner radius
+; early frames are bright yellow, last frames cool to orange
+cr = 255
+cg = 148
+cb = 44
+lth(hitFx, K5, to:impactcol)
+cr = 255
+cg = 244
+cb = 172
+loc:impactcol
+rgb(cr, cg, cb)
+; diagonal rays (full X through the center)
+colx = 128
+sub(colx, kf, colx)
+bgy = 108
+sub(bgy, kf, bgy)
+texU = 128
+add(texU, kf, texU)
+tmpb = 108
+add(tmpb, kf, tmpb)
+lft(colx, bgy, texU, tmpb)
+colx = 128
+sub(colx, kf, colx)
+bgy = 108
+add(bgy, kf, bgy)
+texU = 128
+add(texU, kf, texU)
+tmpb = 108
+sub(tmpb, kf, tmpb)
+lft(colx, bgy, texU, tmpb)
+; horizontal cardinal rays (left and right segments)
+colx = 128
+sub(colx, kf, colx)
+bgy = 108
+texU = 128
+sub(texU, k2, texU)
+tmpb = 108
+lft(colx, bgy, texU, tmpb)
+colx = 128
+add(colx, k2, colx)
+bgy = 108
+texU = 128
+add(texU, kf, texU)
+tmpb = 108
+lft(colx, bgy, texU, tmpb)
+; vertical cardinal rays (top and bottom segments)
+colx = 128
+bgy = 108
+sub(bgy, kf, bgy)
+texU = 128
+tmpb = 108
+sub(tmpb, k2, tmpb)
+lft(colx, bgy, texU, tmpb)
+colx = 128
+bgy = 108
+add(bgy, k2, bgy)
+texU = 128
+tmpb = 108
+add(tmpb, kf, tmpb)
+lft(colx, bgy, texU, tmpb)
+; hot white core for the first four frames
+lth(hitFx, K5, to:noimpactcore)
+cr = 255
+cg = 252
+cb = 224
+rgb(cr, cg, cb)
+colx = 125
+bgy = 105
+texU = 131
+tmpb = 111
+rect(colx, bgy, texU, tmpb)
+loc:noimpactcore
+loc:noimpact
+
+; ===============================================================
+; classic bottom status HUD (y 215..255, playfield is y 0..214)
+; ===============================================================
+; --- steel backdrop with top bevel ---
+cr = 28
+cg = 30
+cb = 42
+rgb(cr, cg, cb)
+rect(0, 215, K255, K255)
+cr = 104
+cg = 114
+cb = 140
+rgb(cr, cg, cb)
+tmpb = 216
+rect(0, 215, K255, tmpb)
+cr = 12
+cg = 14
+cb = 20
+rgb(cr, cg, cb)
+tmpb = 217
+rect(0, 215, K255, tmpb)
+
+; --- five inset panels: x=5,55,105,155,205 (46 wide), y=221..251 ---
+colx = 5
+rayi = 0
+bgy = 221
+tmpb = 251
+loc:hudpanel
+; dark outer border
+cr = 8
+cg = 10
+cb = 15
+rgb(cr, cg, cb)
+shade = 45
+add(colx, shade, texU)
+rect(colx, bgy, texU, tmpb)
+; inner metal fill (inset 2 px)
+cr = 22
+cg = 25
+cb = 36
+rgb(cr, cg, cb)
+kf = 2
+cpy(colx, k1)
+add(k1, kf, k1)
+sub(texU, kf, side)
+cpy(bgy, k2)
+add(k2, kf, k2)
+sub(tmpb, kf, cell)
+rect(k1, k2, side, cell)
+; top inner highlight line
+cr = 76
+cg = 86
+cb = 110
+rgb(cr, cg, cb)
+kf = 3
+add(k1, kf, k1)
+sub(side, kf, side)
+rect(k1, k2, side, k2)
+shade = 50
+add(colx, shade, colx)
+inc(rayi)
+lth(rayi, K5, to:hudpanel)
+
+; --- HEALTH panel (x 5..50): label, red cross icon, 3-digit value ---
+font(K2)
+k1 = 13
+k2 = 224
+cr = 255
+cg = 112
+cb = 104
+rgb(cr, cg, cb)
+txt16(k1, k2, HEALTHLABEL, K6)
+
+; red cross icon (10 x 10 at x=9, y=235)
+cr = 12
+cg = 14
+cb = 20
+rgb(cr, cg, cb)
+colx = 9
+bgy = 235
+texU = 18
+tmpb = 244
+rect(colx, bgy, texU, tmpb)
+cr = 244
+cg = 244
+cb = 234
+rgb(cr, cg, cb)
+colx = 10
+bgy = 236
+texU = 17
+tmpb = 243
+rect(colx, bgy, texU, tmpb)
+cr = 224
+cg = 58
+cb = 48
+rgb(cr, cg, cb)
+colx = 13
+bgy = 237
+texU = 14
+tmpb = 242
+rect(colx, bgy, texU, tmpb)
+colx = 11
+bgy = 239
+texU = 16
+tmpb = 240
+rect(colx, bgy, texU, tmpb)
+
+; health value digits (hundreds/tens/ones)
+side = 100
+cell = 10
+div(health, side, shade)
+mod(health, side, kf)
+div(kf, cell, texU)
+mod(kf, cell, colx)
+font(0)
+cr = 230
+cg = 255
+cb = 230
+rgb(cr, cg, cb)
+k2 = 233
+clr16(addr)
+cpy(shade, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 21
+txt16(k1, k2, addr, K1)
+clr16(addr)
+cpy(texU, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 29
+txt16(k1, k2, addr, K1)
+clr16(addr)
+cpy(colx, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 37
+txt16(k1, k2, addr, K1)
+
+; --- AMMO panel (x 55..100): label, bullet icon, value ---
+font(K2)
+k1 = 68
+k2 = 224
+cr = 255
+cg = 188
+cb = 84
+rgb(cr, cg, cb)
+txt16(k1, k2, AMMOLABEL, K4)
+
+; bullet icon (8 x 11 at x=61, y=235)
+cr = 12
+cg = 14
+cb = 20
+rgb(cr, cg, cb)
+colx = 62
+bgy = 235
+texU = 67
+tmpb = 238
+rect(colx, bgy, texU, tmpb)       ; tip outline
+colx = 61
+bgy = 238
+texU = 68
+tmpb = 245
+rect(colx, bgy, texU, tmpb)       ; case outline
+cr = 206
+cg = 92
+cb = 44
+rgb(cr, cg, cb)
+colx = 63
+bgy = 236
+texU = 66
+tmpb = 237
+rect(colx, bgy, texU, tmpb)       ; copper tip
+cr = 230
+cg = 178
+cb = 56
+rgb(cr, cg, cb)
+colx = 62
+bgy = 239
+texU = 67
+tmpb = 244
+rect(colx, bgy, texU, tmpb)       ; brass case
+cr = 255
+cg = 230
+cb = 132
+rgb(cr, cg, cb)
+colx = 63
+bgy = 240
+texU = 64
+tmpb = 243
+rect(colx, bgy, texU, tmpb)       ; shine
+
+; ammo value digits (hundreds blanked when zero, right-aligned)
+div(ammo, side, shade)
+mod(ammo, side, kf)
+div(kf, cell, texU)
+mod(kf, cell, colx)
+font(0)
+cr = 112
+cg = 116
+cb = 112
+eql(gunGot, 0, to:ammocolor)
+eql(ammo, 0, to:ammocolor)
+cr = 255
+cg = 236
+cb = 170
+loc:ammocolor
+rgb(cr, cg, cb)
+k2 = 233
+eql(shade, 0, to:ammo_tens)
+clr16(addr)
+cpy(shade, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 73
+txt16(k1, k2, addr, K1)
+loc:ammo_tens
+clr16(addr)
+cpy(texU, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 81
+txt16(k1, k2, addr, K1)
+clr16(addr)
+cpy(colx, addr)
+add16(DIGITADDR, addr, addr)
+k1 = 89
+txt16(k1, k2, addr, K1)
+
+; --- COINS panel (x 105..150): label, coin icon, count ---
+font(K2)
+k1 = 115
+k2 = 224
+cr = 255
+cg = 214
+cb = 96
+rgb(cr, cg, cb)
+txt16(k1, k2, COINLABEL, K5)
+
+; coin icon (12 x 12 at x=115, y=234)
+cr = 72
+cg = 44
+cb = 12
+rgb(cr, cg, cb)
+colx = 115
+bgy = 234
+texU = 126
+tmpb = 245
+rect(colx, bgy, texU, tmpb)
+cr = 222
+cg = 158
+cb = 38
+rgb(cr, cg, cb)
+colx = 116
+bgy = 235
+texU = 125
+tmpb = 244
+rect(colx, bgy, texU, tmpb)
+cr = 255
+cg = 232
+cb = 120
+rgb(cr, cg, cb)
+colx = 118
+bgy = 236
+texU = 123
+tmpb = 237
+rect(colx, bgy, texU, tmpb)
+cr = 255
+cg = 248
+cb = 196
+rgb(cr, cg, cb)
+colx = 120
+bgy = 239
+texU = 121
+tmpb = 242
+rect(colx, bgy, texU, tmpb)
+
+; large coin count digit
 clr16(addr)
 cpy(coinCnt, addr)
 add16(DIGITADDR, addr, addr)
-col(4)
-txt16(40, 6, addr, K1)
-eql(keyGot, 0, to:nokeyhud)
-col(12)
-txt16(64, 6, KEYLABEL, K3)
-loc:nokeyhud
+font(0)
+k1 = 131
+k2 = 233
+cr = 255
+cg = 246
+cb = 180
+rgb(cr, cg, cb)
+txt16(k1, k2, addr, K1)
 
-; --- crosshair ---
-col(4)
-lft(126, 128, 129, 128)
-lft(128, 126, 128, 129)
+; --- KEY panel (x 155..200): label and key icon ---
+font(K2)
+k1 = 170
+k2 = 224
+cr = 140
+cg = 236
+cb = 255
+rgb(cr, cg, cb)
+txt16(k1, k2, KEYLABEL, K3)
 
-; --- controls hint ---
-font(2)
-col(3)
-txt16(73, 246, HINTADDR, HINTLEN)
+; key outline
+cr = 10
+cg = 14
+cb = 20
+rgb(cr, cg, cb)
+colx = 160
+bgy = 234
+texU = 172
+tmpb = 245
+rect(colx, bgy, texU, tmpb)       ; bow
+colx = 171
+bgy = 236
+texU = 193
+tmpb = 241
+rect(colx, bgy, texU, tmpb)       ; shaft
+colx = 186
+bgy = 240
+texU = 189
+tmpb = 245
+rect(colx, bgy, texU, tmpb)       ; tooth
+
+; key body: bright cyan when held, dim steel when missing
+eql(keyGot, 0, to:hudkeyoff)
+cr = 100
+cg = 230
+cb = 250
+jmp(to:hudkeycol)
+loc:hudkeyoff
+cr = 66
+cg = 74
+cb = 92
+loc:hudkeycol
+rgb(cr, cg, cb)
+colx = 161
+bgy = 235
+texU = 171
+tmpb = 244
+rect(colx, bgy, texU, tmpb)
+colx = 171
+bgy = 237
+texU = 192
+tmpb = 240
+rect(colx, bgy, texU, tmpb)
+colx = 187
+bgy = 241
+texU = 188
+tmpb = 244
+rect(colx, bgy, texU, tmpb)
+; cut out the key bow
+cr = 22
+cg = 25
+cb = 36
+rgb(cr, cg, cb)
+colx = 164
+bgy = 238
+texU = 168
+tmpb = 242
+rect(colx, bgy, texU, tmpb)
+
+; --- EXIT panel (x 205..250): label and mini door icon ---
+font(K2)
+k1 = 218
+k2 = 224
+cr = 255
+cg = 214
+cb = 96
+rgb(cr, cg, cb)
+txt16(k1, k2, EXITLABEL, K4)
+
+; door outline
+cr = 10
+cg = 10
+cb = 14
+rgb(cr, cg, cb)
+colx = 220
+bgy = 234
+texU = 235
+tmpb = 247
+rect(colx, bgy, texU, tmpb)
+; gold frame
+cr = 226
+cg = 170
+cb = 48
+rgb(cr, cg, cb)
+colx = 221
+bgy = 235
+texU = 234
+tmpb = 246
+rect(colx, bgy, texU, tmpb)
+; dark blue door panel
+cr = 18
+cg = 48
+cb = 78
+rgb(cr, cg, cb)
+colx = 224
+bgy = 237
+texU = 231
+tmpb = 245
+rect(colx, bgy, texU, tmpb)
+; keyhole lights cyan when the key is held, dark bronze when locked
+eql(keyGot, 0, to:huddooroff)
+cr = 130
+cg = 236
+cb = 255
+jmp(to:huddoorcol)
+loc:huddooroff
+cr = 80
+cg = 62
+cb = 28
+loc:huddoorcol
+rgb(cr, cg, cb)
+colx = 226
+bgy = 239
+texU = 229
+tmpb = 240
+rect(colx, bgy, texU, tmpb)
+colx = 227
+bgy = 240
+texU = 228
+tmpb = 243
+rect(colx, bgy, texU, tmpb)
+
+; --- crosshair at raised playfield center (y=108) ---
+col(K4)
+bgy = 108
+lft(126, bgy, 129, bgy)
+k1 = 105
+k2 = 110
+lft(K128, k1, K128, k2)
 
 syn()
 jmp(to:frame)
@@ -802,7 +1785,7 @@ jmp(to:frame)
 loc:win
 font(0)
 col(0)
-rect(0, 0, 255, 255)
+rect(0, 0, K255, K255)
 bgy = 88
 loc:winbox
 lft(40, bgy, 215, bgy)
@@ -810,7 +1793,7 @@ inc(bgy)
 neq(bgy, 135, to:winbox)
 col(9)
 txt16(84, 96, STR1ADDR, STR1LEN)
-col(4)
+col(K4)
 txt16(56, 118, STR2ADDR, STR2LEN)
 
 loc:winloop
@@ -848,6 +1831,6 @@ bmp(1, 8, 12, 20, 38, 24, 42, 72, 36, 68, 110, 56, 104, 160, 82, 148, 212, 140, 
   2, 2, 1, 1, 1, 1, 1, 4, 0, 0, 4, 0, 0, 4, 2, 2, 2, 2, 1, 1, 0, 0, 1, 4, 0, 0, 0, 0, 0, 4, 2, 2, 2, 2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 2, 0, 2, 2, 1, 0, 0, 0, 0, 1, 4, 0, 0, 4, 4, 2, 0, 0, 0, 2, 1,
   0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 3, 0, 0, 3, 3, 3, 0, 0, 0, 2, 1, 0, 0, 0,
   0, 1, 0, 0, 0, 0, 0, 3, 2, 0, 2, 2, 1, 1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 1, 1, 2, 3, 0, 0, 3, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 3, 0,
-  0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 76, 69, 86, 69, 76, 32, 67, 76, 69, 65, 82, 80, 82, 69, 83, 83, 32, 82, 32, 84, 79, 32, 82, 69, 83, 84, 65, 82, 84, 87, 65,
-  83, 68, 32, 77, 79, 86, 69, 32, 32, 65, 82, 82, 79, 87, 83, 32, 84, 85, 82, 78, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 67, 79, 73, 78, 83, 75, 69, 89, 120, 24, 1, 56, 72, 1, 136, 88, 1, 104, 120, 1,
-  200, 104, 1, 120, 216, 1, 56, 152, 1, 216, 168, 1, 152, 40, 2)
+  0, 0, 0, 0, 3, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 76, 69, 86, 69, 76, 32, 67, 76, 69, 65, 82, 80, 82, 69, 83, 83, 32, 82, 32, 84, 79, 32, 82, 69, 83, 84, 65, 82, 84, 48, 49,
+  50, 51, 52, 53, 54, 55, 56, 57, 67, 79, 73, 78, 83, 75, 69, 89, 120, 24, 1, 56, 72, 1, 136, 88, 1, 104, 120, 1, 200, 104, 1, 120, 216, 1, 56, 152, 1, 216, 168, 1, 152, 40, 2, 56, 120, 3, 69, 88, 73,
+  84, 72, 69, 65, 76, 84, 72, 65, 77, 77, 79)

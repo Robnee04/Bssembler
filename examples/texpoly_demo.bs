@@ -1,0 +1,721 @@
+; texpoly_demo.bs
+;
+; TEXPOLY demo for Bssembler.
+;   * Bank 0, offset     0: 256x256 4bpp stained-glass hero texture
+;   * Bank 0, offset 33024:  64x64 4bpp seamless lapis/gold star tile
+;   * Bank 1, offset     0: 256x256 2bpp dithered sunset texture
+;   * Bank 1, offset 24576: 256x256 1bpp compass-star emblem
+;   * Bank 1, offset 49152: 128x128 4bpp emerald medallion
+;
+; Textures live only in examples/texpoly_demo.bsrom. Import that file
+; with the emulator ROM Import button, then Reset / Execute. If the ROM
+; is missing or has the wrong signature the program shows an
+; "Import texpoly_demo.bsrom" screen and keeps checking; it
+; starts automatically as soon as the right ROM appears.
+;
+; What is drawn each frame (all textured with TEXPOLY):
+;   - full-screen background: 64x64 4bpp tile, 4x4 UV repeats, scrolling
+;     UVs and shade 5 so it sits behind the foreground quads
+;   - hero: 256x256 4bpp texture on a rotating quad (bank 0)
+;   - sunset: 256x256 2bpp texture on a counter-rotating quad (bank 1)
+;   - emblem: 256x256 1bpp texture on a rotating quad (bank 1)
+;   - medallion: 128x128 4bpp texture on a small fast-spinning quad (bank 1)
+;
+; Vertex format written to RAM at 2048 (5 quads x 48 bytes = 240 bytes):
+;   per vertex 8 bytes: x i16 LE, y i16 LE (signed, 128 = 1.0 pixel),
+;   u u16 LE, v u16 LE (unsigned, 16 = 1.0 texel).
+;   Each quad is 2 triangles = 6 vertices = 48 bytes; UVs (0,0)-(4096,4096)
+;   are written once at startup and only x/y are rewritten while rotating.
+;   The background keeps static x/y (fixed by init) and gets fresh UVs
+;   each frame for the scroll.
+
+; ---------------------------------------------------------------
+; setup
+; ---------------------------------------------------------------
+oclk(1)
+fps16(60)
+ramh16(128)
+
+; ---------------------------------------------------------------
+; 16-bit constants
+; ---------------------------------------------------------------
+var K0:u16 = 0u16
+var K4:u16 = 4u16
+var K8:u16 = 8u16
+var K20:u16 = 20u16
+var K48:u16 = 48u16
+var K4096:u16 = 4096u16
+var KFF00:u16 = 65280u16
+var KFFFF:u16 = 65535u16
+var KTILE:u16 = 33024u16
+var K128b = 128
+
+; ---------------------------------------------------------------
+; vertex RAM layout (each quad = 48 bytes = 6 vertex records)
+; ---------------------------------------------------------------
+var VBASE:u16 = 2048u16
+var VHERO:u16 = 2096u16
+var VSUN:u16 = 2144u16
+var VEMB:u16 = 2192u16
+var VMED:u16 = 2240u16
+
+; ---------------------------------------------------------------
+; embedded string table addresses (patched to the BMP payload)
+; ---------------------------------------------------------------
+var STITLE:u16 = 1765u16
+var SHERO:u16 = 1777u16
+var SSUN:u16 = 1790u16
+var SEMB:u16 = 1801u16
+var SHINT:u16 = 1812u16
+var SER1:u16 = 1841u16
+var SER2:u16 = 1867u16
+var LTITLE:u16 = 12u16
+var LHERO:u16 = 13u16
+var LSUN:u16 = 11u16
+var LEMB:u16 = 11u16
+var LHINT:u16 = 29u16
+var LER1:u16 = 26u16
+var LER2:u16 = 25u16
+
+; ---------------------------------------------------------------
+; boot / ROM signature check variables
+; ---------------------------------------------------------------
+var hb0 = 0
+var hb1 = 0
+var hb2 = 0
+var bflag = 0
+
+; ---------------------------------------------------------------
+; init variables
+; ---------------------------------------------------------------
+var qptr:u16 = 0u16
+var qcount = 0
+
+; ---------------------------------------------------------------
+; rotation / animation state
+; ---------------------------------------------------------------
+var ang0 = 0
+var ang1 = 64
+var ang2 = 128
+var ang3 = 192
+var ang = 0
+var sraw = 0
+var craw = 0
+var s8 = 0
+var c8 = 0
+var q = 0
+
+; ---------------------------------------------------------------
+; scroll / UV state
+; ---------------------------------------------------------------
+var su:u16 = 0u16
+var sv:u16 = 0u16
+var su2:u16 = 0u16
+var sv2:u16 = 0u16
+
+; ---------------------------------------------------------------
+; per-quad parameters (filled by the setup branches)
+; ---------------------------------------------------------------
+var cx16:u16 = 0u16
+var cy16:u16 = 0u16
+var h16:u16 = 0u16
+var tex16:u16 = 0u16
+var vbase16:u16 = 0u16
+var qbank = 0
+var qshade = 0
+
+; ---------------------------------------------------------------
+; 16-bit rotation scratch
+; ---------------------------------------------------------------
+var s16:u16 = 0u16
+var c16:u16 = 0u16
+var ax:u16 = 0u16
+var ay:u16 = 0u16
+var nax:u16 = 0u16
+var nay:u16 = 0u16
+var tmp16:u16 = 0u16
+
+; ---------------------------------------------------------------
+; rotated quad corner coordinates (Q7: 128 = 1.0 pixel)
+; ---------------------------------------------------------------
+var x0:u16 = 0u16
+var y0:u16 = 0u16
+var x1:u16 = 0u16
+var y1:u16 = 0u16
+var x2:u16 = 0u16
+var y2:u16 = 0u16
+var x3:u16 = 0u16
+var y3:u16 = 0u16
+
+; ---------------------------------------------------------------
+; vertex write helpers
+; ---------------------------------------------------------------
+var lowb = 0
+var highb = 0
+var ptr:u16 = 0u16
+
+; ===============================================================
+; ROM signature check (runs until the right BSROM is loaded)
+;   expects bank 0 @0     : 4bpp 256x256 (mode 2, w 8, h 8, rsv 0)
+;   expects bank 0 @33024 : 4bpp  64x64  (mode 2, w 6, h 6, rsv 0)
+;   header bytes are copied to RAM 2048..2055 (safe before init)
+; ===============================================================
+loc:checkrom
+romb(0)
+ipt16(K0, VBASE, K8)
+cpy16(VBASE, ptr)
+ret16(ptr, hb0)
+inc16(ptr)
+ret16(ptr, hb1)
+inc16(ptr)
+ret16(ptr, hb2)
+eql(hb0, 2, to:chk1)
+jmp(to:badrom)
+loc:chk1
+eql(hb1, 8, to:chk2)
+jmp(to:badrom)
+loc:chk2
+eql(hb2, 8, to:chk4)
+jmp(to:badrom)
+loc:chk4
+ipt16(KTILE, VBASE, K8)
+cpy16(VBASE, ptr)
+ret16(ptr, hb0)
+inc16(ptr)
+ret16(ptr, hb1)
+inc16(ptr)
+ret16(ptr, hb2)
+eql(hb0, 2, to:chk5)
+jmp(to:badrom)
+loc:chk5
+eql(hb1, 6, to:chk6)
+jmp(to:badrom)
+loc:chk6
+eql(hb2, 6, to:romok)
+jmp(to:badrom)
+
+; ---------------------------------------------------------------
+; missing / wrong ROM screen: draw once, wait, re-check ROM
+; ---------------------------------------------------------------
+loc:badrom
+eql(bflag, 1, to:badwait)
+bflag = 1
+clb()
+rgb(8, 12, 28)
+rect(0, 0, 255, 255)
+font(0)
+rgb(160, 240, 255)
+txt16(80, 72, STITLE, LTITLE)
+rgb(255, 196, 96)
+rect(88, 86, 167, 87)
+font(2)
+rgb(255, 236, 170)
+txt16(63, 108, SER1, LER1)
+font(5)
+rgb(210, 244, 255)
+txt16(65, 130, SER2, LER2)
+loc:badwait
+syn()
+jmp(to:checkrom)
+
+; ===============================================================
+; ROM is valid: one-time vertex init
+; ===============================================================
+loc:romok
+
+; background quad (bank 0 tile) static x/y in RAM 2048..2095:
+;   corners (-128,-128)..(32767,32767) Q7 = -1.0 px .. 255.99 px
+;   (covers the full screen; UVs are refreshed every frame)
+cpy16(VBASE, ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+put16(128, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(255, ptr)
+inc16(ptr)
+put16(127, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+
+; static UVs for all 5 quads at once (loop, 48 bytes per quad):
+;   records: v0(0,0) v1(4096,0) v2(4096,4096) v0(0,0) v2(4096,4096) v3(0,4096)
+;   4096 Q12.4 = 0x1000 -> little-endian bytes 0,16
+cpy16(VBASE, qptr)
+add16(qptr, K4, qptr)
+qcount = 5
+loc:uvloop
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(0, qptr)
+inc16(qptr)
+put16(16, qptr)
+inc16(qptr)
+add16(qptr, K4, qptr)
+dec(qcount)
+gth(qcount, 0, to:uvloop)
+clb()
+
+; ===============================================================
+; main loop (one frame per syn, 60 fps)
+; ===============================================================
+loc:frame
+
+; --- advance rotation angles (byte angles wrap at 256) ---
+add(ang0, 1, ang0)
+add(ang1, 254, ang1)         ; -2
+add(ang2, 2, ang2)
+add(ang3, 253, ang3)         ; -3
+
+; --- advance background UV scroll (Q12.4: 48 = 3 texels, 20 = 1.25) ---
+add16(su, K48, su)
+add16(sv, K20, sv)
+add16(su, K4096, su2)
+add16(sv, K4096, sv2)
+
+; --- background: full-screen 64x64 tile, 4x4 UV repeats, shade 5 ---
+cpy16(VBASE, ptr)
+add16(ptr, K4, ptr)
+cpy(su, lowb)
+cpy16(su, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv, lowb)
+cpy16(sv, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(su2, lowb)
+cpy16(su2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv, lowb)
+cpy16(sv, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(su2, lowb)
+cpy16(su2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv2, lowb)
+cpy16(sv2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(su, lowb)
+cpy16(su, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv, lowb)
+cpy16(sv, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(su2, lowb)
+cpy16(su2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv2, lowb)
+cpy16(sv2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(su, lowb)
+cpy16(su, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(sv2, lowb)
+cpy16(sv2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+romb(0)
+texpoly(2, VBASE, KTILE, 5)
+
+; --- four rotating textured quads (loop index q = 0..3) ---
+q = 0
+loc:quadloop
+eql(q, 0, to:setup0)
+eql(q, 1, to:setup1)
+eql(q, 2, to:setup2)
+jmp(to:setup3)
+
+loc:setup0                   ; hero 256x256 4bpp, bank 0 @0, centre (84,124), h=54
+cx16 = 10752u16
+cy16 = 15872u16
+h16 = 54u16
+tex16 = 0u16
+qshade = 0
+qbank = 0
+cpy(ang0, ang)
+vbase16 = 2096u16
+jmp(to:setupdone)
+
+loc:setup1                   ; sunset 256x256 2bpp, bank 1 @0, centre (204,66), h=31
+cx16 = 26112u16
+cy16 = 8448u16
+h16 = 31u16
+tex16 = 0u16
+qshade = 0
+qbank = 1
+cpy(ang1, ang)
+vbase16 = 2144u16
+jmp(to:setupdone)
+
+loc:setup2                   ; emblem 256x256 1bpp, bank 1 @24576, centre (204,172), h=28
+cx16 = 26112u16
+cy16 = 22016u16
+h16 = 28u16
+tex16 = 24576u16
+qshade = 0
+qbank = 1
+cpy(ang2, ang)
+vbase16 = 2192u16
+jmp(to:setupdone)
+
+loc:setup3                   ; medallion 128x128 4bpp, bank 1 @49152, centre (26,216), h=14
+cx16 = 3328u16
+cy16 = 27648u16
+h16 = 14u16
+tex16 = 49152u16
+qshade = 0
+qbank = 1
+cpy(ang3, ang)
+vbase16 = 2240u16
+
+loc:setupdone
+romb(qbank)
+
+; --- rotation: signed sin/cos byte -> signed 16-bit (scale 128) ---
+sin(ang, sraw)
+cos(ang, craw)
+add(sraw, 128, s8)           ; two's complement signed byte: sin*128
+add(craw, 128, c8)           ; two's complement signed byte: cos*128
+clr16(s16)
+cpy(s8, s16)
+lth(s8, K128b, to:spos)      ; < 128 means non-negative
+add16(s16, KFF00, s16)       ; sign-extend negative
+loc:spos
+clr16(c16)
+cpy(c8, c16)
+lth(c8, K128b, to:cpos)
+add16(c16, KFF00, c16)
+loc:cpos
+
+; half-extent vectors: axisX = (ax, ay), axisY = (-ay, ax) in Q7
+; (h16 is in whole pixels, signed sin/cos is sin*128, so h16*cos8 = Q7 px)
+mlt16(h16, c16, ax)
+mlt16(h16, s16, ay)
+xor16(ax, KFFFF, nax)
+inc16(nax)                   ; nax = -ax
+xor16(ay, KFFFF, nay)
+inc16(nay)                   ; nay = -ay
+
+; corners: v0 = C - X - Y, v1 = C + X - Y, v2 = C + X + Y, v3 = C - X + Y
+add16(cx16, nax, x0)
+add16(x0, ay, x0)
+add16(cy16, nay, y0)
+add16(y0, nax, y0)
+add16(cx16, ax, x1)
+add16(x1, ay, x1)
+add16(cy16, ay, y1)
+add16(y1, nax, y1)
+add16(cx16, ax, x2)
+add16(x2, nay, x2)
+add16(cy16, ay, y2)
+add16(y2, ax, y2)
+add16(cx16, nax, x3)
+add16(x3, nay, x3)
+add16(cy16, nay, y3)
+add16(y3, ax, y3)
+
+; --- write x/y into the 6 vertex records (tri A: v0,v1,v2; tri B: v0,v2,v3) ---
+; UV bytes at +4..+7 of each 8-byte vertex are left untouched.
+cpy16(vbase16, ptr)
+cpy(x0, lowb)
+cpy16(x0, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y0, lowb)
+cpy16(y0, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(x1, lowb)
+cpy16(x1, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y1, lowb)
+cpy16(y1, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(x2, lowb)
+cpy16(x2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y2, lowb)
+cpy16(y2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(x0, lowb)
+cpy16(x0, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y0, lowb)
+cpy16(y0, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(x2, lowb)
+cpy16(x2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y2, lowb)
+cpy16(y2, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+cpy(x3, lowb)
+cpy16(x3, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+cpy(y3, lowb)
+cpy16(y3, tmp16)
+bsr16(tmp16, K8)
+cpy(tmp16, highb)
+put16(lowb, ptr)
+inc16(ptr)
+put16(highb, ptr)
+inc16(ptr)
+add16(ptr, K4, ptr)
+texpoly(2, vbase16, tex16, qshade)
+inc(q)
+lth(q, 4, to:quadloop)
+
+; ---------------------------------------------------------------
+; HUD: title bar, label plates, footer (redrawn after the quads)
+; ---------------------------------------------------------------
+rgb(8, 10, 24)
+rect(0, 0, 255, 15)
+font(0)
+rgb(170, 245, 255)
+txt16(80, 3, STITLE, LTITLE)
+
+; dark plates behind the labels
+rgb(8, 10, 24)
+rect(49, 207, 120, 219)
+rect(174, 113, 235, 125)
+rect(174, 214, 235, 226)
+
+; labels
+font(2)
+rgb(180, 235, 255)
+txt16(52, 210, SHERO, LHERO)
+txt16(177, 116, SSUN, LSUN)
+txt16(177, 217, SEMB, LEMB)
+
+; footer
+rgb(8, 10, 24)
+rect(0, 238, 255, 255)
+rgb(150, 175, 225)
+txt16(55, 244, SHINT, LHINT)
+
+syn()
+jmp(to:frame)
+
+; ---------------------------------------------------------------
+; embedded string payload (addresses above are patched to match)
+; ---------------------------------------------------------------
+ext()
+bmp(1, 8, 84, 69, 88, 80, 79, 76, 89, 32, 68, 69, 77, 79, 52, 66, 80, 80, 32, 72, 69, 82, 79, 32, 50, 53,
+  54, 50, 66, 80, 80, 32, 83, 85, 78, 83, 69, 84, 49, 66, 80, 80, 32, 69, 77, 66, 76, 69, 77, 54,
+  52, 88, 54, 52, 32, 84, 73, 76, 69, 32, 32, 85, 86, 32, 87, 82, 65, 80, 32, 32, 66, 65, 78, 75,
+  32, 48, 47, 49, 84, 69, 88, 80, 79, 76, 89, 32, 68, 69, 77, 79, 32, 78, 69, 69, 68, 83, 32, 73,
+  84, 83, 32, 82, 79, 77, 73, 109, 112, 111, 114, 116, 32, 116, 101, 120, 112, 111, 108, 121, 95, 100, 101, 109,
+  111, 46, 98, 115, 114, 111, 109)
