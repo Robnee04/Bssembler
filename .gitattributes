@@ -1,0 +1,7 @@
+# Bssembler's .bs files are Bscript/Bssembly, not BrighterScript.
+# GitHub's Linguist does not yet recognize "Bssembly Script", so classify
+# them as plain Text (and exclude them from repository language statistics)
+# instead of mislabelling them as BrighterScript.
+# When Linguist adds Bssembly Script, change this to:
+#   *.bs linguist-language=Bssembly-Script
+*.bs linguist-language=Text -linguist-detectable
