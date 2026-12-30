@@ -1,0 +1,300 @@
+{
+  "format": "bspack",
+  "version": 1,
+  "title": "Data Packer Demo",
+  "layout": {
+    "dataBase": 3200,
+    "codeReserve": 3200,
+    "alignment": 1,
+    "ramLimit": 4096,
+    "romBank": 1,
+    "romOffset": 0
+  },
+  "tables": [
+    {
+      "id": "t_title",
+      "label": "TITLE_STR",
+      "type": "string",
+      "placement": "ram",
+      "align": 2,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "Title text (UTF-8, null-terminated)",
+      "value": "BSSEMBLER DATA PACKER",
+      "encoding": "utf8",
+      "nullTerminate": true
+    },
+    {
+      "id": "t_hint",
+      "label": "HINT_STR",
+      "type": "string",
+      "placement": "ram",
+      "align": 1,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "ASCII hint line",
+      "value": "WASD move  Z fire",
+      "encoding": "ascii",
+      "nullTerminate": true
+    },
+    {
+      "id": "t_scores",
+      "label": "SCORE_TABLE",
+      "type": "u16",
+      "placement": "ram",
+      "align": 2,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "u16 little-endian score thresholds",
+      "values": [
+        0,
+        100,
+        250,
+        500,
+        1000,
+        2000,
+        4000,
+        8000
+      ]
+    },
+    {
+      "id": "t_palette",
+      "label": "UI_PALETTE",
+      "type": "palette",
+      "placement": "rom",
+      "align": 16,
+      "fixedAddress": null,
+      "romBank": 1,
+      "romOffset": 0,
+      "note": "16-color RGB UI palette, stored in ROM bank 1",
+      "colors": [
+        "#0b1020",
+        "#1b2a41",
+        "#324a5f",
+        "#4f6d8a",
+        "#7fa7c9",
+        "#b8d8ef",
+        "#ffffff",
+        "#ffe08a",
+        "#ffb347",
+        "#ff7b5a",
+        "#d63d5a",
+        "#8f2d56",
+        "#5a4fcf",
+        "#3f8efc",
+        "#3ddc97",
+        "#b8f2d0"
+      ]
+    },
+    {
+      "id": "t_quad",
+      "label": "QUAD_VERTS",
+      "type": "vertices",
+      "placement": "ram",
+      "align": 2,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "Textured quad: signed i16 positions and Q8.8 UVs",
+      "fields": [
+        {
+          "name": "x",
+          "type": "i16"
+        },
+        {
+          "name": "y",
+          "type": "i16"
+        },
+        {
+          "name": "z",
+          "type": "i16"
+        },
+        {
+          "name": "u",
+          "type": "q8.8"
+        },
+        {
+          "name": "v",
+          "type": "q8.8"
+        }
+      ],
+      "rows": [
+        [
+          -64,
+          -32,
+          0,
+          0,
+          0
+        ],
+        [
+          64,
+          -32,
+          0,
+          255.996,
+          0
+        ],
+        [
+          64,
+          32,
+          24,
+          255.996,
+          255.996
+        ],
+        [
+          -64,
+          32,
+          24,
+          0,
+          255.996
+        ]
+      ]
+    },
+    {
+      "id": "t_entities",
+      "label": "ENEMY_TABLE",
+      "type": "entities",
+      "placement": "rom",
+      "align": 2,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "Entity records (8 bytes each) in ROM bank 1",
+      "fields": [
+        {
+          "name": "type",
+          "type": "u8"
+        },
+        {
+          "name": "x",
+          "type": "i16"
+        },
+        {
+          "name": "y",
+          "type": "i16"
+        },
+        {
+          "name": "flags",
+          "type": "u8"
+        },
+        {
+          "name": "data",
+          "type": "u16"
+        }
+      ],
+      "rows": [
+        [
+          1,
+          512,
+          300,
+          0,
+          10
+        ],
+        [
+          1,
+          640,
+          320,
+          1,
+          11
+        ],
+        [
+          2,
+          768,
+          304,
+          0,
+          12
+        ],
+        [
+          4,
+          900,
+          288,
+          2,
+          20
+        ],
+        [
+          4,
+          1020,
+          336,
+          3,
+          21
+        ],
+        [
+          5,
+          420,
+          352,
+          0,
+          30
+        ]
+      ]
+    },
+    {
+      "id": "t_lookup",
+      "label": "LEVEL_LUT",
+      "type": "lookup",
+      "placement": "rom",
+      "align": 2,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "u16 little-endian lookup offsets in ROM bank 1",
+      "elementType": "u16",
+      "values": [
+        0,
+        128,
+        384,
+        640,
+        1024,
+        1536,
+        2048,
+        2560,
+        3072,
+        3584,
+        3900,
+        4096
+      ]
+    },
+    {
+      "id": "t_raw",
+      "label": "BOOT_BYTES",
+      "type": "raw",
+      "placement": "ram",
+      "align": 4,
+      "fixedAddress": null,
+      "romBank": null,
+      "romOffset": null,
+      "note": "Raw bytes",
+      "hex": "DE AD BE EF 01 02 03 04"
+    },
+    {
+      "id": "t_fixed",
+      "label": "SAVE_HEADER",
+      "type": "bytes",
+      "placement": "ram",
+      "align": 4,
+      "fixedAddress": 3456,
+      "romBank": null,
+      "romOffset": null,
+      "note": "Fixed-address save header (BSPK)",
+      "values": [
+        66,
+        83,
+        80,
+        75,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

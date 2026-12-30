@@ -126,8 +126,12 @@
     if (text == null) return new Uint8Array(0);
     var s = String(text).replace(/\s+/g, '');
     if (!s) return new Uint8Array(0);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(s) || s.length % 4 === 1) {
+      throw new Error('Invalid base64 data');
+    }
     if (typeof Buffer !== 'undefined' && Buffer.from) {
-      var buf = Buffer.from(s, 'base64');
+      var cleanBuf = s.replace(/=+$/, '');
+      var buf = Buffer.from(cleanBuf, 'base64');
       return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     }
     if (!B64_LOOKUP) {
@@ -758,7 +762,7 @@
     var romDiff = diffRomBanks(A.state.rom.banks, B.state.rom.banks, limit);
     var screenDiff = diffScreen(A.state.screen, B.state.screen, limit);
     var changes = [];
-    var scalarFields = ['cursor', 'frameCounter', 'screenColor', 'halted', 'runState', 'jumpMode', 'fontMode', 'overclocked', 'mouseX', 'mouseY', 'elapsedMs'];
+    var scalarFields = ['cursor', 'frameCounter', 'screenColor', 'halted', 'runState', 'jumpMode', 'fontMode', 'overclocked', 'mouseX', 'mouseY', 'elapsedMs', 'prevLog', 'stacks'];
     for (var i = 0; i < scalarFields.length; i++) {
       var f = scalarFields[i];
       var av = A.state[f];
@@ -767,6 +771,13 @@
         if (Math.abs(av - bv) > 1e-6) changes.push({ field: f, a: av, b: bv });
       } else if (av !== bv) {
         changes.push({ field: f, a: av, b: bv });
+      }
+    }
+    var arrayFields = ['posStack', 'keysOn', 'btnsOn'];
+    for (var ai = 0; ai < arrayFields.length; ai++) {
+      var af = arrayFields[ai];
+      if (!valuesEqual(A.state[af], B.state[af])) {
+        changes.push({ field: af, a: A.state[af].slice(), b: B.state[af].slice() });
       }
     }
     if (A.state.rom.bank !== B.state.rom.bank) changes.push({ field: 'rom.bank', a: A.state.rom.bank, b: B.state.rom.bank });
@@ -1439,8 +1450,20 @@
     var pixels = Math.floor(rgba.length / 4);
     var out = new Uint8Array(pixels);
     for (var p = 0; p < pixels; p++) {
-      var c = compositeRgb(rgba, p);
-      out[p] = mapper(c.r, c.g, c.b);
+      var o = p * 4;
+      var a = rgba[o + 3];
+      var r, g, b;
+      if (a === 255) {
+        r = rgba[o]; g = rgba[o + 1]; b = rgba[o + 2];
+      } else if (a === 0) {
+        r = 0; g = 0; b = 0;
+      } else {
+        var af = a / 255;
+        r = Math.round(rgba[o] * af);
+        g = Math.round(rgba[o + 1] * af);
+        b = Math.round(rgba[o + 2] * af);
+      }
+      out[p] = mapper(r, g, b);
     }
     return out;
   }
@@ -1484,7 +1507,9 @@
       if (nextCode < 4096) {
         dict.set(key, nextCode);
         nextCode++;
-        if (nextCode === (1 << codeSize) && codeSize < 12) codeSize++;
+        // GIF's decoder is one table entry behind the encoder: bump the code
+        // width only once the next assigned code no longer fits.
+        if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
       } else {
         emit(clearCode, codeSize);
         dict.clear();
@@ -1783,7 +1808,9 @@
     asNumber: asNumber,
     cleanText: cleanText,
     cleanId: cleanId,
+    uniqueId: uniqueId,
     deepClone: deepClone,
+    isPlainObject: isPlainObject,
     bytesToBase64: bytesToBase64,
     base64ToBytes: base64ToBytes,
     bytesToHex: bytesToHex,
@@ -1842,6 +1869,685 @@
     parsePngDataUrl: parsePngDataUrl,
   };
 
+  // ---------------------------------------------------------------------------
+  // Self tests (run with: node testLab/test-core.js)
+  // ---------------------------------------------------------------------------
+
+  function runSelfTests(api) {
+    var total = 0;
+    var passed = 0;
+    var failures = [];
+
+    function check(name, cond) {
+      total++;
+      if (cond) passed++;
+      else failures.push(name);
+    }
+    function eq(name, actual, expected) {
+      var ok;
+      try {
+        ok = JSON.stringify(actual) === JSON.stringify(expected);
+      } catch (e) {
+        ok = false;
+      }
+      total++;
+      if (ok) passed++;
+      else {
+        failures.push(name + ' (expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual) + ')');
+      }
+    }
+    function near(name, actual, expected, eps) {
+      var ok = typeof actual === 'number' && Math.abs(actual - expected) <= (eps == null ? 1e-9 : eps);
+      total++;
+      if (ok) passed++;
+      else failures.push(name + ' (expected ' + expected + ', got ' + actual + ')');
+    }
+    function throws(name, fn, pattern) {
+      var threw = false;
+      var msg = '';
+      try { fn(); } catch (e) { threw = true; msg = e && e.message ? e.message : String(e); }
+      var ok = threw && (!pattern || pattern.test(msg));
+      total++;
+      if (ok) passed++;
+      else failures.push(name + (threw ? ' (wrong message: ' + msg + ')' : ' (did not throw)'));
+    }
+    function bytesEq(a, b) {
+      if (!a || !b || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    }
+    function b64(bytes) { return api.bytesToBase64(new Uint8Array(bytes)); }
+
+    // ---- helpers / byte utilities -----------------------------------------
+    check('clamp low', api.clamp(-3, 0, 10) === 0);
+    check('clamp high', api.clamp(30, 0, 10) === 10);
+    check('clamp NaN fallback', api.clamp('abc', 2, 10) === 2);
+    check('asInt rounds', api.asInt('4.6', 0) === 5);
+    check('asInt invalid fallback', api.asInt('nope', 7) === 7);
+    check('asInt clamps', api.asInt(999, 0, 0, 255) === 255);
+    check('asNumber invalid fallback', api.asNumber('bad', 1.5) === 1.5);
+    eq('cleanText collapses whitespace', api.cleanText('  hello \n\t world  '), 'hello world');
+    eq('cleanText strips controls', api.cleanText('a\u0001b'), 'a b');
+    eq('cleanText fallback', api.cleanText('   ', 'fallback'), 'fallback');
+    eq('cleanText maxLen', api.cleanText('abcdef', '', 3), 'abc');
+    eq('cleanId sanitizes', api.cleanId('  My Case!! '), 'My-Case');
+    eq('cleanId fallback', api.cleanId('!!!', 'x'), 'x');
+    var usedIds = {};
+    eq('uniqueId first', api.uniqueId('case', usedIds), 'case');
+    eq('uniqueId second', api.uniqueId('case', usedIds), 'case-2');
+    eq('uniqueId third', api.uniqueId('case', usedIds), 'case-3');
+    var cloneSrc = { a: [1, 2] };
+    var cloned = api.deepClone(cloneSrc);
+    cloned.a.push(3);
+    eq('deepClone isolates', [cloneSrc.a.length, cloned.a.length], [2, 3]);
+    check('isPlainObject true', api.isPlainObject({}));
+    check('isPlainObject rejects array', !api.isPlainObject([]));
+    check('isPlainObject rejects typed array', !api.isPlainObject(new Uint8Array(2)));
+
+    var sample = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
+    eq('base64 roundtrip length', api.base64ToBytes(api.bytesToBase64(sample)).length, sample.length);
+    check('base64 roundtrip bytes', bytesEq(api.base64ToBytes(api.bytesToBase64(sample)), sample));
+    eq('base64 empty', api.bytesToBase64(new Uint8Array(0)), '');
+    check('base64 decode empty', api.base64ToBytes('').length === 0);
+    check('base64 decode padded', bytesEq(api.base64ToBytes('YQ=='), new Uint8Array([97])));
+    check('base64 decode whitespace', bytesEq(api.base64ToBytes(' YQ==\n'), new Uint8Array([97])));
+    throws('base64 rejects invalid chars', function () { api.base64ToBytes('!!!!'); }, /Invalid base64/);
+    throws('base64 rejects bad length', function () { api.base64ToBytes('abcde'); }, /Invalid base64/);
+    eq('bytesToHex', api.bytesToHex(new Uint8Array([0, 15, 255])), '000fff');
+    eq('bytesToDataUrl prefix', api.bytesToDataUrl('image/png', new Uint8Array([1, 2])).indexOf('data:image/png;base64,') === 0, true);
+
+    // ---- hashing -----------------------------------------------------------
+    check('fnv1a32 deterministic', api.fnv1a32('abc') === api.fnv1a32('abc'));
+    check('fnv1a32 differs', api.fnv1a32('abc') !== api.fnv1a32('abd'));
+    eq('fnv1a32 known value', api.fnv1a32('abc') >>> 0, 440920331);
+    eq('hashBytes matches hashString', api.hashString('abc'), api.hashBytes(new Uint8Array([97, 98, 99])));
+    check('hashString differs', api.hashString('a') !== api.hashString('b'));
+    check('hashString length 16', api.hashString('hello').length === 16);
+    var romA = api.hashSparseRom([{ bank: 0, data: b64([9]) }, { bank: 2, data: b64([1, 2, 3]) }]);
+    var romB = api.hashSparseRom([{ bank: 2, data: b64([1, 2, 3]) }, { bank: 0, data: b64([9]) }, { bank: 5, length: 0, data: '' }]);
+    eq('hashSparseRom order-independent', romA, romB);
+    check('hashSparseRom differs by bank', romA !== api.hashSparseRom([{ bank: 1, data: b64([9]) }, { bank: 2, data: b64([1, 2, 3]) }]));
+    check('hashSparseRom differs by data', romA !== api.hashSparseRom([{ bank: 0, data: b64([9]) }, { bank: 2, data: b64([1, 2, 4]) }]));
+    var hashEmpty = api.hashSparseRom([]);
+    check('hashSparseRom empty stable', hashEmpty === api.hashSparseRom(null));
+
+    // ---- screen hashing / sampling / scaling -------------------------------
+    var rgba4 = new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 0, 0, 0,
+      0, 255, 0, 255, 0, 0, 0, 0,
+    ]);
+    var sh = api.screenHashFromRGBA(rgba4);
+    eq('screen hash pixels', sh.pixels, 4);
+    eq('screen hash lit', sh.lit, 2);
+    eq('screen hash equals raw hash', sh.hash, api.hashBytes(new Uint8Array(rgba4)));
+    check('screen hash changes with color', api.screenHashFromRGBA(new Uint8ClampedArray([1, 2, 3, 255])).hash !== api.screenHashFromRGBA(new Uint8ClampedArray([1, 2, 4, 255])).hash);
+    check('screen hash counts alpha', api.screenHashFromRGBA(new Uint8ClampedArray([0, 0, 0, 1])).lit === 1);
+
+    var big4 = new Uint8ClampedArray(4 * 4 * 4);
+    for (var by = 0; by < 4; by++) {
+      for (var bx = 0; bx < 4; bx++) {
+        var o = (by * 4 + bx) * 4;
+        big4[o] = bx; big4[o + 1] = by; big4[o + 2] = bx * 4 + by; big4[o + 3] = 255;
+      }
+    }
+    var sampled = api.sampleLogicalRGBA(big4, 4, 4, 2);
+    eq('sampleLogicalRGBA size', sampled.length, 16);
+    eq('sampleLogicalRGBA origin', Array.prototype.slice.call(sampled.slice(0, 4)), [0, 0, 0, 255]);
+    eq('sampleLogicalRGBA x step', Array.prototype.slice.call(sampled.slice(4, 8)), [2, 0, 8, 255]);
+    eq('sampleLogicalRGBA y step', Array.prototype.slice.call(sampled.slice(8, 12)), [0, 2, 2, 255]);
+    eq('sampleLogicalRGBA corner', Array.prototype.slice.call(sampled.slice(12, 16)), [2, 2, 10, 255]);
+    check('sampleLogicalRGBA empty input', api.sampleLogicalRGBA(null, 0, 0, 2).length === 16);
+
+    var scaled = api.scaleRGBA(new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 1, 2, 3, 4]), 2, 2, 2);
+    eq('scaleRGBA width*height', scaled.length, 4 * 4 * 4);
+    eq('scaleRGBA top-left', Array.prototype.slice.call(scaled.slice(0, 4)), [255, 0, 0, 255]);
+    eq('scaleRGBA repeated block', Array.prototype.slice.call(scaled.slice(4, 8)), [255, 0, 0, 255]);
+    eq('scaleRGBA bottom-right', Array.prototype.slice.call(scaled.slice(60, 64)), [1, 2, 3, 4]);
+    check('scaleRGBA scale 1 clones', bytesEq(api.scaleRGBA(new Uint8ClampedArray([1, 2, 3, 4]), 1, 1, 1), new Uint8ClampedArray([1, 2, 3, 4])));
+
+    // ---- bit packing -------------------------------------------------------
+    var packed = api.packBits([1, 0, 1, 0, 0, 0, 0, 1]);
+    check('packBits MSB first', bytesEq(packed, new Uint8Array([0xA1])));
+    eq('unpackBits roundtrip', Array.prototype.slice.call(api.unpackBits(packed, 8)), [1, 0, 1, 0, 0, 0, 0, 1]);
+    var bits9 = [1, 1, 0, 1, 0, 1, 0, 1, 1];
+    check('packBits partial byte', bytesEq(api.packBits(bits9), new Uint8Array([0xD5, 0x80])));
+    eq('unpackBits partial length', api.unpackBits(new Uint8Array([0xD5]), 5).length, 5);
+    eq('packBitsToBase64', api.packBitsToBase64([1, 0, 0, 0, 0, 0, 0, 0]), 'gA==');
+    eq('unpackBitsFromBase64', api.unpackBitsFromBase64('gA==', 8), [1, 0, 0, 0, 0, 0, 0, 0]);
+    check('packBits empty', api.packBits([]).length === 0);
+
+    // ---- screen RLE --------------------------------------------------------
+    var rleRgba = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255]);
+    var rle = api.encodeRLE32(rleRgba);
+    eq('encodeRLE32 length', rle.length, 12);
+    check('decodeRLE32 roundtrip', bytesEq(api.decodeRLE32(rle, 3), rleRgba));
+    throws('decodeRLE32 truncated', function () { api.decodeRLE32(new Uint8Array([0, 1]), 1); }, /Truncated/);
+    throws('decodeRLE32 zero run', function () { api.decodeRLE32(new Uint8Array([0, 0, 1, 2, 3, 4]), 1); }, /run length/);
+    throws('decodeRLE32 overflow', function () { api.decodeRLE32(new Uint8Array([0, 2, 1, 2, 3, 4]), 1); }, /exceeds/);
+    throws('decodeRLE32 undersized', function () { api.decodeRLE32(rle, 4); }, /does not cover/);
+    var screenObj = api.encodeScreenRGBA(rleRgba, 3, 1);
+    eq('encodeScreenRGBA runs', screenObj.runs, 2);
+    var decScreen = api.decodeScreenRGBA(screenObj);
+    eq('decodeScreenRGBA size', [decScreen.width, decScreen.height], [3, 1]);
+    check('decodeScreenRGBA pixels', bytesEq(decScreen.rgba, rleRgba));
+    throws('encodeScreenRGBA too small', function () { api.encodeScreenRGBA(rleRgba, 4, 4); }, /too small/);
+    throws('decodeScreenRGBA bad encoding', function () { api.decodeScreenRGBA({ encoding: 'raw', width: 1, height: 1, data: '' }); }, /Unsupported/);
+    var fullRgba = new Uint8ClampedArray(256 * 256 * 4);
+    for (var fp = 0; fp < fullRgba.length; fp += 4) { fullRgba[fp] = 10; fullRgba[fp + 1] = 20; fullRgba[fp + 2] = 30; fullRgba[fp + 3] = 255; }
+    var fullScreen = api.encodeScreenRGBA(fullRgba, 256, 256);
+    eq('full uniform screen splits max run', fullScreen.runs, 2);
+    check('full uniform screen roundtrip', bytesEq(api.decodeScreenRGBA(fullScreen).rgba, fullRgba));
+
+    // ---- snapshots ---------------------------------------------------------
+    function makeSnap(overrides) {
+      overrides = overrides || {};
+      var st = Object.assign({
+        cursor: 10,
+        frameCounter: 4,
+        jumpMode: 0,
+        overclocked: false,
+        fontMode: 0,
+        screenColor: '#ffffff',
+        halted: false,
+        runState: 'paused',
+        ram: { bits: 16, data: b64([1, 2]) },
+        registers: { bits: 8, data: b64([7]) },
+        rom: { bank: 0, banks: [{ bank: 2, length: 2, data: b64([1, 2]) }, { bank: 0, length: 1, data: b64([9]) }] },
+        screen: api.encodeScreenRGBA(new Uint8ClampedArray(2 * 2 * 4), 2, 2),
+        posStack: [1, 2],
+        keysOn: [65],
+        btnsOn: [],
+        mouseX: 3,
+        mouseY: 4,
+        log: [{ text: 'hello', count: 2 }, { text: 'world', count: 0 }],
+        prevLog: 'world',
+        stacks: 0,
+        elapsedMs: 12.5,
+      }, overrides.state || {});
+      return api.createSnapshot({
+        id: overrides.id || 'snap-a',
+        label: overrides.label || 'Snapshot A',
+        createdAt: overrides.createdAt || '2026-01-01T00:00:00.000Z',
+        meta: Object.assign({ sourceName: 'demo.bs', frame: 3, step: 40, instructions: 123, yieldReason: 'syn', scale: 2, binaryBytes: 8, binaryHash: 'abc' }, overrides.meta || {}),
+        state: st,
+      });
+    }
+    var snapA = makeSnap();
+    eq('snapshot format', snapA.format, 'bssnap');
+    eq('snapshot version', snapA.version, 1);
+    eq('snapshot label', snapA.label, 'Snapshot A');
+    eq('snapshot default createdAt', snapA.meta.createdAt, '2026-01-01T00:00:00.000Z');
+    eq('snapshot rom banks sorted', snapA.state.rom.banks.map(function (b) { return b.bank; }), [0, 2]);
+    eq('snapshot keys deduped', makeSnap({ state: { keysOn: [3, 3, 65] } }).state.keysOn, [3, 65]);
+    eq('snapshot log strings normalized', makeSnap({ state: { log: ['one', { text: 2, count: 3 }] } }).state.log, [{ text: 'one', count: 0 }, { text: '2', count: 3 }]);
+    var sum = api.snapshotSummary(snapA);
+    eq('snapshot summary cursor', sum.cursor, 10);
+    eq('snapshot summary ramBytes', sum.ramBytes, 2);
+    eq('snapshot summary regBytes', sum.regBytes, 1);
+    eq('snapshot summary romBanks', sum.romBanks, 2);
+    eq('snapshot summary romBytes', sum.romBytes, 3);
+    eq('snapshot summary screenRuns', sum.screenRuns, 1);
+    eq('snapshot summary logLines', sum.logLines, 2);
+    eq('snapshot summary frame', sum.frame, 3);
+    var serializedSnap = api.serializeSnapshot(snapA);
+    check('serializeSnapshot is pretty JSON', serializedSnap.indexOf('\n  "format"') > 0);
+    var parsedSnap = api.parseSnapshot(serializedSnap);
+    eq('snapshot roundtrip id', parsedSnap.id, snapA.id);
+    check('snapshot roundtrip diff identical', api.diffSnapshots(snapA, parsedSnap).identical);
+    check('parseSnapshot accepts object', api.parseSnapshot(snapA).state.cursor === 10);
+    throws('parseSnapshot invalid JSON', function () { api.parseSnapshot('{nope'); }, /Invalid snapshot JSON/);
+    throws('normalizeSnapshot bad format', function () { api.normalizeSnapshot({ format: 'x', version: 1, meta: {}, state: {} }); }, /Not a snapshot/);
+    throws('normalizeSnapshot bad version', function () { api.normalizeSnapshot({ format: 'bssnap', version: 2, meta: {}, state: {} }); }, /Unsupported snapshot version/);
+    throws('normalizeSnapshot missing state', function () { api.normalizeSnapshot({ format: 'bssnap', version: 1, meta: {} }); }, /missing state/);
+    throws('normalizeSnapshot missing meta', function () { api.normalizeSnapshot({ format: 'bssnap', version: 1, state: {} }); }, /missing meta/);
+    throws('snapshot RAM byte alignment', function () {
+      api.createSnapshot({ meta: {}, state: Object.assign({}, snapA.state, { ram: { bits: 7, data: b64([1]) } }) });
+    }, /byte-aligned/);
+    throws('snapshot RAM data too short', function () {
+      api.createSnapshot({ meta: {}, state: Object.assign({}, snapA.state, { ram: { bits: 24, data: b64([1]) } }) });
+    }, /data too short/);
+    throws('snapshot ROM bank length exceeds data', function () {
+      api.createSnapshot({ meta: {}, state: Object.assign({}, snapA.state, { rom: { bank: 0, banks: [{ bank: 0, length: 5, data: b64([1]) }] } }) });
+    }, /exceeds data/);
+    throws('snapshot bad screen RLE', function () {
+      api.createSnapshot({ meta: {}, state: Object.assign({}, snapA.state, { screen: { encoding: 'rle32', width: 2, height: 2, data: b64([0, 1, 1, 2, 3, 4]) } }) });
+    }, /does not cover/);
+
+    // ---- diffs -------------------------------------------------------------
+    var db = api.diffBytes(new Uint8Array([1, 2, 3]), new Uint8Array([1, 9, 3, 4]), 1, 'ram');
+    check('diffBytes changed', db.changed);
+    eq('diffBytes count', db.differCount, 2);
+    eq('diffBytes first', db.first, { index: 1, a: 2, b: 9 });
+    eq('diffBytes limit', db.diffs.length, 1);
+    eq('diffBytes lengths', [db.lengthA, db.lengthB], [3, 4]);
+    check('diffBytes identical', !api.diffBytes(new Uint8Array([1]), new Uint8Array([1])).changed);
+
+    var romDiff = api.diffRomBanks(
+      [{ bank: 0, length: 2, data: b64([1, 2]) }],
+      [{ bank: 0, length: 2, data: b64([1, 3]) }, { bank: 3, length: 1, data: b64([5]) }]
+    );
+    check('diffRomBanks changed', romDiff.changed);
+    eq('diffRomBanks differCount', romDiff.differCount, 2);
+    eq('diffRomBanks banksChanged', romDiff.banksChanged, [0, 3]);
+    eq('diffRomBanks first', romDiff.first, { bank: 0, offset: 1, address: 1, a: 2, b: 3 });
+    eq('diffRomBanks nonzero counts', [romDiff.nonZeroBanksA, romDiff.nonZeroBanksB], [1, 2]);
+
+    var scA = api.encodeScreenRGBA(rleRgba, 3, 1);
+    var scB = api.encodeScreenRGBA(new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]), 3, 1);
+    var sd = api.diffScreen(scA, scB);
+    check('diffScreen changed', sd.changed);
+    eq('diffScreen differCount', sd.differCount, 1);
+    eq('diffScreen first coords', [sd.first.x, sd.first.y], [1, 0]);
+    eq('diffScreen first colors', [sd.first.a.hex, sd.first.b.hex], ['#ff0000', '#00ff00']);
+    eq('diffScreen bbox', sd.bbox, { x0: 1, y0: 0, x1: 1, y1: 0 });
+    eq('diffScreen maxChannelDelta', sd.maxChannelDelta, 255);
+    near('diffScreen changedPercent', sd.changedPercent, 100 / 3, 1e-6);
+    check('diffScreen identical', !api.diffScreen(scA, scA).changed);
+    var sizeDiff = api.diffScreen(scA, api.encodeScreenRGBA(new Uint8ClampedArray(4 * 4), 2, 2));
+    check('diffScreen size mismatch', sizeDiff.sizeMismatch && sizeDiff.changed);
+    eq('diffScreen size mismatch percent', sizeDiff.changedPercent, 100);
+
+    check('diffSnapshots identical self', api.diffSnapshots(snapA, snapA).identical);
+    var snapRam = makeSnap({ state: { ram: { bits: 16, data: b64([1, 9]) } } });
+    var dRam = api.diffSnapshots(snapA, snapRam);
+    check('diffSnapshots RAM changed', dRam.ram.changed && !dRam.identical);
+    eq('diffSnapshots RAM section', dRam.changedSections, ['ram']);
+    var snapReg = makeSnap({ state: { registers: { bits: 8, data: b64([8]) } } });
+    check('diffSnapshots register changed', api.diffSnapshots(snapA, snapReg).registers.changed);
+    var snapRom = makeSnap({ state: { rom: { bank: 1, banks: [{ bank: 0, length: 1, data: b64([9]) }, { bank: 2, length: 2, data: b64([1, 3]) }] } } });
+    var dRom = api.diffSnapshots(snapA, snapRom);
+    check('diffSnapshots ROM changed', dRom.rom.changed);
+    check('diffSnapshots ROM bank scalar change', dRom.stateChanges.some(function (c) { return c.field === 'rom.bank'; }));
+    var snapScreen = makeSnap({ state: { screen: scB } });
+    var dScr = api.diffSnapshots(snapA, snapScreen);
+    check('diffSnapshots screen changed', dScr.screen.changed);
+    check('diffSnapshots screen section', dScr.changedSections.indexOf('screen') >= 0);
+    var snapState = makeSnap({ state: { cursor: 11, log: [{ text: 'changed', count: 0 }], keysOn: [], prevLog: 'x' } });
+    var dState = api.diffSnapshots(snapA, snapState);
+    check('diffSnapshots scalar change', dState.stateChanges.some(function (c) { return c.field === 'cursor'; }));
+    check('diffSnapshots log change', dState.logChanged && dState.stateChanges.some(function (c) { return c.field === 'log'; }));
+    check('diffSnapshots keysOn change', dState.stateChanges.some(function (c) { return c.field === 'keysOn'; }));
+    check('diffSnapshots prevLog change', dState.stateChanges.some(function (c) { return c.field === 'prevLog'; }));
+    eq('diffSnapshots sections combined', dState.changedSections, ['state']);
+
+    // ---- input normalization / merge / replay scheduling -------------------
+    eq('whichFromKey letter', api.whichFromKey('a'), 65);
+    eq('whichFromKey uppercase', api.whichFromKey('A'), 65);
+    eq('whichFromKey space', api.whichFromKey(' '), 32);
+    eq('whichFromKey named', api.whichFromKey('Enter'), 13);
+    eq('whichFromKey arrow', api.whichFromKey('ArrowLeft'), 37);
+    eq('whichFromKey unknown', api.whichFromKey('nope'), 0);
+    eq('keyFromWhich', api.keyFromWhich(65), 'A');
+    eq('keyFromWhich unknown', api.keyFromWhich(999), '');
+    eq('codeFromWhich', api.codeFromWhich(65), 'KeyA');
+    eq('codeFromWhich digit', api.codeFromWhich(48), 'Digit0');
+    eq('codeFromWhich unknown', api.codeFromWhich(999), '');
+
+    var kd = api.normalizeEvent({ type: 'KEYDOWN', key: 'a', atFrame: 2, shiftKey: 1 });
+    eq('normalizeEvent keydown type', kd.type, 'keydown');
+    eq('normalizeEvent keydown which', kd.which, 65);
+    eq('normalizeEvent keydown key', kd.key, 'a');
+    eq('normalizeEvent keydown shift', kd.shiftKey, true);
+    eq('normalizeEvent keydown frame', kd.atFrame, 2);
+    var ku = api.normalizeEvent({ type: 'keyup', which: 300, frame: 4 });
+    eq('normalizeEvent keyup clamp', ku.which, 255);
+    eq('normalizeEvent keyup frame alias', ku.atFrame, 4);
+    eq('normalizeEvent keyup code default', ku.code, '');
+    var mm = api.normalizeEvent({ type: 'mousemove', x: -10, y: 999, button: 2, buttons: 300, tMs: -5 });
+    eq('normalizeEvent mouse clamp', [mm.x, mm.y, mm.buttons, mm.tMs], [0, 255, 255, 0]);
+    eq('normalizeEvent mousemove button zero', mm.button, 0);
+    var md = api.normalizeEvent({ type: 'mousedown', x: 12, y: 34, button: 2, buttons: 4 });
+    eq('normalizeEvent mousedown', [md.x, md.y, md.button, md.buttons], [12, 34, 2, 4]);
+    check('normalizeEvent invalid type', api.normalizeEvent({ type: 'wheel' }) === null);
+    check('normalizeEvent non-object', api.normalizeEvent('keydown') === null);
+    var normEvents = api.normalizeEvents([{ type: 'keydown', key: 'a' }, { type: 'wheel' }, null, { type: 'keyup', key: 'a' }]);
+    eq('normalizeEvents skips invalid', normEvents.length, 2);
+    eq('normalizeEvents order tag', [normEvents[0]._order, normEvents[1]._order], [0, 3]);
+
+    var merged = api.mergeEvents([
+      { type: 'keydown', which: 65, atFrame: 2 },
+      { type: 'keydown', which: 65, atFrame: 2 },
+      { type: 'keyup', which: 65, atFrame: 3 },
+      { type: 'keyup', which: 65, atFrame: 3 },
+      { type: 'mousemove', x: 1, y: 1, atFrame: 1 },
+      { type: 'mousemove', x: 2, y: 2, atFrame: 1 },
+      { type: 'mousedown', x: 2, y: 2, button: 0, buttons: 1, atFrame: 1 },
+    ]);
+    eq('mergeEvents sorts by frame', merged.map(function (e) { return e.atFrame + ':' + e.type; }), ['1:mousemove', '1:mousedown', '2:keydown', '3:keyup']);
+    eq('mergeEvents dedupes moves', [merged[0].x, merged[0].y], [2, 2]);
+    eq('mergeEvents seq', merged.map(function (e) { return e.seq; }), [0, 1, 2, 3]);
+    check('mergeEvents strips _order', merged.every(function (e) { return !('_order' in e); }));
+    var mergedKeep = api.mergeEvents([
+      { type: 'mousemove', x: 1, y: 1, atFrame: 1 },
+      { type: 'mousemove', x: 2, y: 2, atFrame: 1 },
+      { type: 'keydown', which: 65, atFrame: 1 },
+      { type: 'keydown', which: 65, atFrame: 1 },
+    ], { dedupeMoves: false, dropRepeatedKeys: false });
+    eq('mergeEvents options keep all', mergedKeep.length, 4);
+
+    var sched = api.scheduleReplay([
+      { type: 'keydown', which: 66, atFrame: 2 },
+      { type: 'keydown', which: 65, atFrame: 0 },
+      { type: 'keyup', which: 66, atFrame: 2 },
+      { type: 'keydown', which: 67, atFrame: 5 },
+    ], 3);
+    eq('scheduleReplay totalFrames', sched.totalFrames, 3);
+    eq('scheduleReplay frame count', sched.frames.length, 3);
+    eq('scheduleReplay frame0', sched.frames[0].map(function (e) { return e.which; }), [65]);
+    eq('scheduleReplay frame2 order', sched.frames[2].map(function (e) { return e.which; }), [66, 66]);
+    eq('scheduleReplay ignored', sched.ignored, 1);
+    eq('scheduleReplay empty frame', sched.frames[1].length, 0);
+    var schedZero = api.scheduleReplay([{ type: 'keydown', which: 65, atFrame: 0 }], 0);
+    eq('scheduleReplay zero frames', [schedZero.frames.length, schedZero.ignored], [0, 1]);
+
+    var kei = api.keyEventInit({ which: 65, shiftKey: true, repeat: true });
+    eq('keyEventInit key', kei.key, 'A');
+    eq('keyEventInit code', kei.code, 'KeyA');
+    eq('keyEventInit keyCode', [kei.keyCode, kei.which], [65, 65]);
+    check('keyEventInit flags', kei.shiftKey && kei.repeat && kei.bubbles && kei.cancelable && !kei.ctrlKey);
+    var mcp = api.mouseClientPosition({ x: 0, y: 255 }, { left: 10, top: 20, width: 256, height: 128 });
+    near('mouseClientPosition x', mcp.clientX, 10.5);
+    near('mouseClientPosition y', mcp.clientY, 20 + 255.5 * 0.5);
+    var mcpClamp = api.mouseClientPosition({ x: 999, y: -4 }, { left: 0, top: 0, width: 512, height: 512 });
+    near('mouseClientPosition clamp', mcpClamp.clientX, 255.5 * 2);
+    near('mouseClientPosition clamp y', mcpClamp.clientY, 0.5 * 2);
+    var mei = api.mouseEventInit({ type: 'mousedown', x: 100, y: 50, button: 2, buttons: 4 }, { left: 0, top: 0, width: 256, height: 256 });
+    eq('mouseEventInit button', mei.button, 2);
+    eq('mouseEventInit buttons', mei.buttons, 4);
+    check('mouseEventInit bubbles', mei.bubbles && mei.cancelable);
+
+    var fixture = api.createReplayFixture({
+      name: 'Demo replay',
+      description: 'test',
+      sourceName: 'demo.bs',
+      source: 'ext()',
+      events: [
+        { type: 'keydown', key: 'a', atFrame: 3 },
+        { type: 'mousemove', x: 5, y: 6, atFrame: 1 },
+        { type: 'keyup', key: 'a', atFrame: 4 },
+      ],
+      settings: { maxInstructionsPerFrame: 1000, seed: 42, scale: 3, frameIntervalMs: 20 },
+    });
+    eq('fixture format', fixture.format, 'bsreplay');
+    eq('fixture version', fixture.version, 1);
+    eq('fixture default frames', fixture.settings.frames, 5);
+    eq('fixture settings', [fixture.settings.maxInstructionsPerFrame, fixture.settings.seed, fixture.settings.scale, fixture.settings.frameIntervalMs], [1000, 42, 3, 20]);
+    eq('fixture events sorted', fixture.events.map(function (e) { return e.type + '@' + e.atFrame; }), ['mousemove@1', 'keydown@3', 'keyup@4']);
+    check('fixture result null', fixture.result === null);
+    var fixtureText = api.serializeReplayFixture(fixture);
+    var fixtureParsed = api.parseReplayFixture(fixtureText);
+    eq('fixture roundtrip', fixtureParsed.events.length, 3);
+    eq('fixture roundtrip name', fixtureParsed.name, 'Demo replay');
+    check('parseReplayFixture object', api.parseReplayFixture(fixture).format === 'bsreplay');
+    throws('parseReplayFixture invalid JSON', function () { api.parseReplayFixture('{bad'); }, /Invalid replay fixture JSON/);
+    throws('fixture bad format', function () { api.normalizeReplayFixture({ format: 'x', version: 1 }); }, /Not a replay fixture/);
+    throws('fixture bad version', function () { api.normalizeReplayFixture({ format: 'bsreplay', version: 9 }); }, /Unsupported replay fixture version/);
+    throws('fixture non-object', function () { api.normalizeReplayFixture([]); }, /must be an object/);
+    var fixtureEmpty = api.createReplayFixture({ name: 'Empty' });
+    eq('fixture empty defaults frames 1', fixtureEmpty.settings.frames, 1);
+    eq('fixture default settings', [fixtureEmpty.settings.maxInstructionsPerFrame, fixtureEmpty.settings.seed, fixtureEmpty.settings.scale, fixtureEmpty.settings.frameIntervalMs], [50000, 0x1234abcd, 2, 16]);
+    var fixtureWithResult = api.createReplayFixture({
+      events: [{ type: 'keydown', key: 'ArrowLeft', atFrame: 0 }],
+      result: { framesRun: 2, halted: 1, log: ['a', 2], screenHash: 'x'.repeat(40), cursor: 12, bogus: true },
+    });
+    eq('fixture result normalized log', fixtureWithResult.result.log, ['a', '2']);
+    check('fixture result drops unknown', !('bogus' in fixtureWithResult.result));
+    eq('fixture result hash capped', fixtureWithResult.result.screenHash.length, 32);
+    var fixSum = api.replayFixtureSummary(fixtureWithResult);
+    eq('fixture summary frame count', fixSum.frames, 1);
+    eq('fixture summary keys/mouse', [fixSum.keyEvents, fixSum.mouseEvents], [1, 0]);
+    check('fixture summary hasResult', fixSum.hasResult);
+    eq('fixture summary resultFrames', fixSum.resultFrames, 2);
+
+    // ---- manifests & result comparison -------------------------------------
+    var manifest = api.createManifest([
+      { id: 'a', title: 'Case A', file: 'a.bs', frames: 3, expect: { screenHash: 'deadbeef', log: [1, 'x'], cursor: '12', halted: 1 } },
+      { id: 'a', title: 'Dup', source: 'ext()' },
+      { title: 'No source' },
+    ], { name: 'My Manifest', defaults: { frames: 4, maxInstructions: 1000, timeoutMs: 2000, scale: 3, seed: 7, stopAtHalt: true } });
+    eq('manifest format', manifest.format, 'bsregress');
+    eq('manifest version', manifest.version, 1);
+    eq('manifest name', manifest.name, 'My Manifest');
+    eq('manifest defaults', [manifest.defaults.frames, manifest.defaults.maxInstructions, manifest.defaults.timeoutMs, manifest.defaults.scale, manifest.defaults.seed, manifest.defaults.stopAtHalt], [4, 1000, 2000, 3, 7, true]);
+    eq('manifest unique ids', manifest.cases.map(function (c) { return c.id; }), ['a', 'a-2', 'No-source']);
+    eq('manifest case frames override', manifest.cases[0].frames, 3);
+    eq('manifest case default frames', manifest.cases[1].frames, 4);
+    check('manifest missing source flagged', manifest.cases[2].missingSource && !manifest.cases[0].missingSource);
+    check('manifest expect normalized', manifest.cases[0].expect.screenHash === 'deadbeef' && manifest.cases[0].expect.cursor === 12 && manifest.cases[0].expect.halted === true && JSON.stringify(manifest.cases[0].expect.log) === JSON.stringify(['1', 'x']));
+    eq('manifest expect ignores unknown', api.normalizeExpect({ cursor: 1, nope: 2 }).nope, undefined);
+    throws('manifest non-object', function () { api.normalizeManifest('x'); }, /must be an object/);
+    throws('manifest bad format', function () { api.normalizeManifest({ format: 'x' }); }, /Not a regression manifest/);
+    throws('manifest bad version', function () { api.normalizeManifest({ format: 'bsregress', version: 2 }); }, /Unsupported manifest version/);
+    var mSum = api.manifestSummary(manifest);
+    eq('manifest summary counts', [mSum.cases, mSum.withExpect, mSum.withoutExpect], [3, 1, 2]);
+
+    var actual = {
+      screenHash: 'deadbeef',
+      log: ['1', 'x'],
+      cursor: 12,
+      halted: true,
+      ramHash: 'aaa',
+      binaryBytes: 4,
+      framesRun: 2,
+      unknownField: 9,
+    };
+    var cmpPass = api.compareResult({ screenHash: 'deadbeef', log: ['1', 'x'], cursor: 12, halted: true, ramHash: 'aaa', binaryBytes: 4, framesRun: 2 }, actual);
+    check('compareResult pass', cmpPass.pass && !cmpPass.empty && cmpPass.failures.length === 0);
+    eq('compareResult checks count', cmpPass.checks.length, 7);
+    var cmpFail = api.compareResult({ screenHash: 'other', log: ['1'], cursor: 13, ramHash: 'bbb' }, actual);
+    check('compareResult fail', !cmpFail.pass && cmpFail.failures.length === 4);
+    check('compareResult log message', cmpFail.failures.some(function (f) { return f.field === 'log' && /log differs/.test(f.message); }));
+    check('compareResult missing field fails', !api.compareResult({ timedOut: false }, actual).pass);
+    var cmpEmpty = api.compareResult({}, actual);
+    check('compareResult empty expect', cmpEmpty.empty && !cmpEmpty.pass && cmpEmpty.checks.length === 0);
+    check('compareResult array ordering matters', !api.compareResult({ log: ['x', '1'] }, actual).pass);
+    eq('makeExpectationFromResult defaults', api.makeExpectationFromResult(actual), { framesRun: 2, halted: true, binaryBytes: 4, cursor: 12, screenHash: 'deadbeef', ramHash: 'aaa', log: ['1', 'x'] });
+    eq('makeExpectationFromResult fields', api.makeExpectationFromResult(actual, ['cursor', 'nope']), { cursor: 12 });
+    var upd = api.updateManifestFromResults(manifest, {
+      a: { result: Object.assign({}, actual, { cursor: 99 }) },
+      'a-2': { result: actual },
+      'No-source': { result: { error: 'boom' } },
+    }, { fields: ['cursor', 'log', 'ramHash'] });
+    eq('updateManifest updatedCount', upd.updatedCount, 2);
+    check('updateManifest merge keeps old fields', upd.manifest.cases[0].expect.screenHash === 'deadbeef' && upd.manifest.cases[0].expect.cursor === 99 && upd.manifest.cases[0].expect.halted === true && upd.manifest.cases[0].expect.ramHash === 'aaa' && JSON.stringify(upd.manifest.cases[0].expect.log) === JSON.stringify(['1', 'x']));
+    check('updateManifest error case skipped', Object.keys(upd.manifest.cases[2].expect).length === 0);
+    var updReplace = api.updateManifestFromResults(manifest, { a: { result: actual } }, { replaceExpect: true, fields: ['cursor'], ids: ['a'] });
+    eq('updateManifest replaceExpect', updReplace.manifest.cases[0].expect, { cursor: 12 });
+    eq('updateManifest replace only selected', updReplace.manifest.cases[1].expect, {});
+    check('updateManifest updatedAt set', typeof updReplace.manifest.updatedAt === 'string' && updReplace.manifest.updatedAt.length > 0);
+
+    // ---- GIF / LZW ---------------------------------------------------------
+    function lzwDecode(data, minCodeSize) {
+      var clear = 1 << minCodeSize;
+      var eoi = clear + 1;
+      var codeSize = minCodeSize + 1;
+      var next = eoi + 1;
+      var dict = [];
+      function reset() {
+        dict = [];
+        for (var i = 0; i < clear; i++) dict[i] = [i];
+        next = eoi + 1;
+        codeSize = minCodeSize + 1;
+      }
+      reset();
+      var bitPos = 0;
+      var out = [];
+      var prev = null;
+      function readCode() {
+        var val = 0;
+        for (var b = 0; b < codeSize; b++) {
+          var byte = data[bitPos >> 3];
+          if (byte === undefined) return null;
+          if (byte & (1 << (bitPos & 7))) val |= 1 << b;
+          bitPos++;
+        }
+        return val;
+      }
+      for (;;) {
+        var code = readCode();
+        if (code === null) return { out: out, error: 'eof' };
+        if (code === clear) { reset(); prev = null; continue; }
+        if (code === eoi) return { out: out, error: null };
+        var entry;
+        if (code < dict.length && dict[code]) entry = dict[code].slice();
+        else if (code === next && prev) entry = prev.concat([prev[0]]);
+        else return { out: out, error: 'bad code ' + code };
+        for (var e = 0; e < entry.length; e++) out.push(entry[e]);
+        if (prev) {
+          if (next < 4096) {
+            dict[next++] = prev.concat([entry[0]]);
+            if (next === (1 << codeSize) && codeSize < 12) codeSize++;
+          }
+        }
+        prev = entry;
+      }
+    }
+    function lzwRoundtrip(indices, minCodeSize) {
+      var enc = api.lzwEncode(indices, minCodeSize);
+      var dec = lzwDecode(enc, minCodeSize);
+      if (dec.error || dec.out.length !== indices.length) return false;
+      for (var i = 0; i < indices.length; i++) if (dec.out[i] !== indices[i]) return false;
+      return true;
+    }
+    check('lzw empty roundtrip', lzwRoundtrip([], 2));
+    check('lzw short roundtrip mcs2', lzwRoundtrip([0, 1, 2, 3, 0, 1, 2, 3], 2));
+    check('lzw short roundtrip mcs4', lzwRoundtrip([0, 15, 7, 3, 3, 3, 1, 14, 14, 0], 4));
+    check('lzw rep pattern mcs2', lzwRoundtrip([0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0], 2));
+    check('lzw clear reset roundtrip', lzwRoundtrip(Array.from({ length: 20000 }, function (_, i) { return (i * 7 + (i >> 3)) & 15; }), 4));
+    check('lzw mcs8 long roundtrip', lzwRoundtrip(Array.from({ length: 3000 }, function (_, i) { return (i * 37 + 11) & 255; }), 8));
+    check('lzw min code size clamps low', bytesEq(api.lzwEncode([0, 1, 2], 1), api.lzwEncode([0, 1, 2], 2)));
+    check('lzw single symbol', lzwRoundtrip([3], 2));
+
+    var hist = new Map();
+    function addHist(r, g, b, count) {
+      var key = (r << 16) | (g << 8) | b;
+      var e = hist.get(key);
+      if (e) e.count += count;
+      else hist.set(key, { r: r, g: g, b: b, count: count });
+    }
+    addHist(0, 0, 0, 10);
+    addHist(255, 0, 0, 4);
+    addHist(0, 255, 0, 3);
+    addHist(0, 0, 255, 2);
+    var pal = api.medianCutPalette(hist, 4);
+    eq('medianCutPalette returns colors', pal.length, 4);
+    check('medianCutPalette valid channels', pal.every(function (c) { return c.r >= 0 && c.r <= 255 && c.g >= 0 && c.g <= 255 && c.b >= 0 && c.b <= 255; }));
+    eq('medianCutPalette empty', api.medianCutPalette(new Map(), 4), [{ r: 0, g: 0, b: 0 }]);
+    check('medianCutPalette limits colors', api.medianCutPalette(hist, 2).length <= 2);
+
+    function makeRgba(w, h, fn) {
+      var out = new Uint8ClampedArray(w * h * 4);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var c = fn(x, y);
+          var o = (y * w + x) * 4;
+          out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = c.length > 3 ? c[3] : 255;
+        }
+      }
+      return out;
+    }
+    var colors4 = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]];
+    var frame1 = { width: 4, height: 4, rgba: makeRgba(4, 4, function (x, y) { return colors4[(x + y) % 4]; }) };
+    var frame2 = { width: 4, height: 4, rgba: makeRgba(4, 4, function (x, y) { return colors4[(x * 2 + y) % 4]; }) };
+    var palInfo = api.buildPaletteForFrames([frame1, frame2], 256, true);
+    eq('buildPalette exact colors', palInfo.palette.length, 4);
+    eq('buildPalette bits', palInfo.bits, 2);
+    eq('buildPalette table size', palInfo.tableSize, 4);
+    check('buildPalette table bytes', palInfo.table.length === 12);
+    var gif = api.encodeGIF({ frames: [frame1, frame2], width: 4, height: 4, delayMs: 100, loop: true, paletteMode: 'global' });
+    eq('GIF encoded length positive', gif.bytes.length > 40, true);
+    eq('GIF result dims', [gif.width, gif.height, gif.frameCount], [4, 4, 2]);
+    eq('GIF result loop', gif.loopCount, 0);
+    eq('GIF result delays', gif.delaysMs, [100, 100]);
+    eq('GIF header bytes', String.fromCharCode.apply(null, Array.prototype.slice.call(gif.bytes, 0, 6)), 'GIF89a');
+    eq('GIF trailer byte', gif.bytes[gif.bytes.length - 1], 0x3B);
+    var info = api.parseGIFInfo(gif.bytes);
+    eq('GIF info header', info.header, 'GIF89a');
+    eq('GIF info dims', [info.width, info.height], [4, 4]);
+    eq('GIF info global palette', [info.hasGlobalPalette, info.globalPaletteSize], [true, 4]);
+    eq('GIF info loop', info.loopCount, 0);
+    eq('GIF info frames', info.frames.length, 2);
+    eq('GIF info frame dims', [info.frames[0].width, info.frames[0].height], [4, 4]);
+    eq('GIF info frame delay', [info.frames[0].delayCs, info.frames[0].delayMs], [10, 100]);
+    eq('GIF info frame palette', [info.frames[0].hasLocalPalette, info.frames[0].paletteSize], [false, 4]);
+    eq('GIF info min code size', info.frames[0].minCodeSize, 2);
+    check('GIF info compressed payload', info.frames[0].compressedBytes > 0);
+    check('GIF info trailer', info.trailer && info.byteLength === gif.bytes.length);
+    var netscape = 'NETSCAPE2.0';
+    var gifText = '';
+    for (var gb = 0; gb < gif.bytes.length; gb++) gifText += String.fromCharCode(gif.bytes[gb]);
+    check('GIF contains NETSCAPE extension', gifText.indexOf(netscape) >= 0);
+    var gifNoLoop = api.encodeGIF({ frames: [frame1], width: 4, height: 4, delayMs: 60, loop: false });
+    var infoNoLoop = api.parseGIFInfo(gifNoLoop.bytes);
+    check('GIF no loop omits extension', infoNoLoop.loopCount === null && gifNoLoop.loopCount === null);
+    eq('GIF single frame', infoNoLoop.frames.length, 1);
+    eq('GIF single delay', infoNoLoop.frames[0].delayMs, 60);
+    var gifLoop3 = api.encodeGIF({ frames: [frame1], width: 4, height: 4, loop: 3 });
+    eq('GIF loop count custom', api.parseGIFInfo(gifLoop3.bytes).loopCount, 3);
+    var gifDelays = api.encodeGIF({ frames: [{ rgba: frame1.rgba, delayMs: 50 }, { rgba: frame2.rgba, delayMs: 250 }], width: 4, height: 4, delayMs: 100 });
+    var infoDelays = api.parseGIFInfo(gifDelays.bytes);
+    eq('GIF per-frame delays', infoDelays.frames.map(function (f) { return f.delayMs; }), [50, 250]);
+    var gifRound = api.encodeGIF({ frames: [{ rgba: frame1.rgba, delayMs: 123 }], width: 4, height: 4 });
+    eq('GIF delay rounded to centiseconds', api.parseGIFInfo(gifRound.bytes).frames[0].delayMs, 120);
+    var gifLocal = api.encodeGIF({ frames: [frame1, frame2], width: 4, height: 4, paletteMode: 'local' });
+    var infoLocal = api.parseGIFInfo(gifLocal.bytes);
+    check('GIF local palettes', !infoLocal.hasGlobalPalette && infoLocal.frames.every(function (f) { return f.hasLocalPalette && f.paletteSize === 4; }));
+    eq('GIF local paletteSize result', gifLocal.paletteSize, 4);
+    var gif2Colors = api.encodeGIF({ frames: [frame1], width: 4, height: 4, maxColors: 2 });
+    var info2Colors = api.parseGIFInfo(gif2Colors.bytes);
+    eq('GIF maxColors palette size', info2Colors.globalPaletteSize, 2);
+    eq('GIF maxColors min code size', info2Colors.frames[0].minCodeSize, 2);
+    var gifAlpha = api.encodeGIF({ frames: [{ width: 2, height: 2, rgba: makeRgba(2, 2, function () { return [255, 255, 255, 0]; }) }], width: 2, height: 2 });
+    eq('GIF transparent composites to black', parseGIFInfoPaletteFirst(gifAlpha.bytes), [0, 0, 0]);
+    function parseGIFInfoPaletteFirst(bytes) {
+      // Header (6) + LSD (7) + GCT entry 0
+      return [bytes[13], bytes[14], bytes[15]];
+    }
+    throws('encodeGIF rejects empty', function () { api.encodeGIF({ frames: [] }); }, /no frames/);
+    throws('encodeGIF rejects short frame', function () { api.encodeGIF({ frames: [{ rgba: new Uint8ClampedArray(4) }], width: 2, height: 2 }); }, /invalid RGBA/);
+    throws('parseGIFInfo rejects short', function () { api.parseGIFInfo(new Uint8Array([1, 2, 3])); }, /too short/);
+    throws('parseGIFInfo rejects header', function () { api.parseGIFInfo(new Uint8Array(20)); }, /Invalid GIF header/);
+    var missingTrailer = gif.bytes.slice(0, gif.bytes.length - 1);
+    throws('parseGIFInfo requires trailer', function () { api.parseGIFInfo(missingTrailer); }, /missing trailer/);
+    var truncated = gif.bytes.slice(0, 25);
+    throws('parseGIFInfo rejects truncated', function () { api.parseGIFInfo(truncated); });
+
+    // ---- PNG helpers -------------------------------------------------------
+    var pngBytes = [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+      0, 0, 0, 4, 0, 0, 0, 3, 8, 6, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44,
+      0, 0, 0, 0,
+    ];
+    var pngUrl = api.bytesToDataUrl('image/png', new Uint8Array(pngBytes));
+    var pngInfo = api.parsePngDataUrl(pngUrl);
+    eq('parsePngDataUrl dims', [pngInfo.width, pngInfo.height], [4, 3]);
+    eq('parsePngDataUrl header', [pngInfo.bitDepth, pngInfo.colorType, pngInfo.interlace], [8, 6, 0]);
+    eq('parsePngDataUrl bytes', pngInfo.bytes, pngBytes.length);
+    throws('parsePngDataUrl rejects mime', function () { api.parsePngDataUrl('data:image/jpeg;base64,AAAA'); }, /Not a PNG data URL/);
+    var badSig = pngBytes.slice(); badSig[0] = 0;
+    throws('parsePngDataUrl rejects signature', function () { api.parsePngDataUrl(api.bytesToDataUrl('image/png', new Uint8Array(badSig))); }, /signature/);
+    var shortPng = pngBytes.slice(0, 20);
+    throws('parsePngDataUrl rejects short', function () { api.parsePngDataUrl(api.bytesToDataUrl('image/png', new Uint8Array(shortPng))); }, /too short/);
+    var badIhdr = pngBytes.slice(); badIhdr[11] = 12;
+    throws('parsePngDataUrl rejects IHDR length', function () { api.parsePngDataUrl(api.bytesToDataUrl('image/png', new Uint8Array(badIhdr))); }, /IHDR length/);
+    var badType = pngBytes.slice(); badType[12] = 0x58;
+    throws('parsePngDataUrl rejects IHDR type', function () { api.parsePngDataUrl(api.bytesToDataUrl('image/png', new Uint8Array(badType))); }, /missing IHDR/);
+    var badIend = pngBytes.slice(); badIend[badIend.length - 8] = 1;
+    throws('parsePngDataUrl rejects IEND', function () { api.parsePngDataUrl(api.bytesToDataUrl('image/png', new Uint8Array(badIend))); }, /missing IEND/);
+
+    // ---- report ------------------------------------------------------------
+    if (failures.length) {
+      console.log('FAIL ' + (total - passed) + '/' + total + ' checks failed:');
+      for (var fi = 0; fi < failures.length; fi++) console.log('  - ' + failures[fi]);
+    }
+    console.log((failures.length ? 'FAILED' : 'PASS') + ': ' + passed + '/' + total + ' checks passed');
+    if (typeof process !== 'undefined' && process.exitCode != null && failures.length) process.exitCode = 1;
+    return { total: total, passed: passed, failures: failures };
+  }
+
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) runSelfTests(api);
   root.BssTestCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

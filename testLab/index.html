@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Bssembler Test & Capture Lab - deterministic regression runner, input replay, snapshots, time travel, and screenshot/GIF capture.">
+  <title>Test &amp; Capture Lab · Bssembler</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    /* Snapshot the user's real localStorage before the app iframe is created.
+       The iframe loads ../index.html in the same origin and its editors write
+       storage keys on load/compile; we restore these keys when leaving. */
+    (function () {
+      try {
+        var copy = {};
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          copy[k] = localStorage.getItem(k);
+        }
+        window.__testLabOriginalStorage = copy;
+      } catch (e) {
+        window.__testLabOriginalStorage = null;
+      }
+    })();
+  </script>
+  <script src="./test-core.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">⚗</span>
+      <div class="brand-text">
+        <h1>Test &amp; Capture Lab</h1>
+        <p>Deterministic regression runner · input replay · snapshots &amp; time travel · PNG / GIF capture</p>
+      </div>
+    </div>
+    <nav class="top-actions" aria-label="Lab actions">
+      <span id="app-status" class="pill">Loading app frame…</span>
+      <button type="button" id="btn-restore-storage" class="btn ghost" title="Restore the localStorage keys touched by the embedded Bssembler app frame">Restore app storage</button>
+      <a class="btn ghost" href="../index.html">← Bssembler</a>
+      <a class="btn ghost" href="../documentation.html" target="_blank" rel="noopener">Docs ↗</a>
+    </nav>
+  </header>
+
+  <nav class="mode-bar" aria-label="Test Lab workspaces" role="tablist">
+    <button type="button" class="mode-tab active" id="tab-regression" data-tab="regression" role="tab" aria-selected="true">
+      <span class="mode-title">Regression Runner</span>
+      <span class="mode-tag">manifest</span>
+      <span class="mode-desc">Run deterministic example cases in an isolated iframe and compare hashes, logs and cursors</span>
+    </button>
+    <button type="button" class="mode-tab" id="tab-record" data-tab="record" role="tab" aria-selected="false">
+      <span class="mode-title">Input Record &amp; Replay</span>
+      <span class="mode-tag">replay</span>
+      <span class="mode-desc">Record real key / mouse events into frame-indexed .bsreplay.json fixtures and replay them</span>
+    </button>
+    <button type="button" class="mode-tab" id="tab-snapshots" data-tab="snapshots" role="tab" aria-selected="false">
+      <span class="mode-title">Snapshots &amp; Time Travel</span>
+      <span class="mode-tag">diff</span>
+      <span class="mode-desc">Capture RAM, registers, ROM and screen; restore, step forward and diff any two states</span>
+    </button>
+    <button type="button" class="mode-tab" id="tab-capture" data-tab="capture" role="tab" aria-selected="false">
+      <span class="mode-title">Capture</span>
+      <span class="mode-tag">PNG / GIF</span>
+      <span class="mode-desc">Save a single PNG screenshot or an animated GIF89a from deterministic frame stepping</span>
+    </button>
+  </nav>
+
+  <main class="workspace-shell">
+    <section class="workspace-column">
+
+      <!-- ================================================== REGRESSION -->
+      <section id="workspace-regression" class="workspace" data-workspace="regression" aria-label="Regression runner">
+        <div class="card">
+          <div class="card-head">
+            <h2>Manifest</h2>
+            <span class="muted"><span id="manifest-name">—</span> · <span id="manifest-source">—</span></span>
+          </div>
+          <div class="card-body">
+            <p id="manifest-summary" class="summary-line">No cases loaded.</p>
+            <div class="button-row wrap">
+              <button type="button" id="btn-run-all" class="btn primary">▶ Run all</button>
+              <button type="button" id="btn-run-selected" class="btn">▶ Run selected</button>
+              <button type="button" id="btn-update-expect" class="btn">Update expectations</button>
+              <span class="spacer"></span>
+              <button type="button" id="btn-save-manifest" class="btn">Save manifest</button>
+              <button type="button" id="btn-load-manifest" class="btn">Load saved</button>
+              <button type="button" id="btn-reset-manifest" class="btn">Restore built-in</button>
+              <button type="button" id="btn-download-manifest" class="btn">Download JSON</button>
+              <button type="button" id="btn-import-manifest" class="btn">Import JSON</button>
+              <button type="button" id="btn-add-case-file" class="btn">+ Add local .bs</button>
+              <input type="file" id="manifest-file-input" accept=".json,application/json" hidden>
+              <input type="file" id="case-file-input" accept=".bs,.txt,text/plain" hidden>
+            </div>
+            <p id="regression-status" class="hint" role="status">Choose Run all or tick individual cases and Run selected.</p>
+          </div>
+        </div>
+
+        <div class="card grow-card">
+          <div class="card-head">
+            <h2>Cases</h2>
+            <span class="muted">Expected vs actual</span>
+          </div>
+          <div class="card-body table-wrap">
+            <table id="regression-table" class="results-table">
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" id="regression-select-all" aria-label="Select all cases" checked></th>
+                  <th>Case</th>
+                  <th>Status</th>
+                  <th>Bytes</th>
+                  <th>Screen hash</th>
+                  <th>Log</th>
+                  <th>Cursor</th>
+                  <th>Instr.</th>
+                  <th>Elapsed</th>
+                </tr>
+              </thead>
+              <tbody id="regression-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Selected case detail</h2><span class="muted">expected / actual / checks</span></div>
+          <div class="card-body">
+            <pre id="regression-detail" class="code-block">Select a table row to inspect its result.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================== INPUT RECORD -->
+      <section id="workspace-record" class="workspace hidden" data-workspace="record" aria-label="Input record and replay">
+        <div class="card">
+          <div class="card-head">
+            <h2>Record &amp; Replay</h2>
+            <span class="muted">frame-indexed input fixtures</span>
+          </div>
+          <div class="card-body">
+            <p class="hint">Load a script in the sidebar or pick a fixture below. <strong>Record</strong> resets the emulator to frame 0, starts the preview and captures focused key / mouse events from the preview canvas. Events are tied to the frame index, so replay is deterministic.</p>
+            <div class="field-grid two">
+              <label class="field">Fixture name
+                <input type="text" id="fixture-name" maxlength="80" spellcheck="false" autocomplete="off" placeholder="e.g. Jump after start">
+              </label>
+              <div class="field">Live recording status
+                <div id="record-status" class="readout">Idle · not recording</div>
+              </div>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="btn-record-start" class="btn danger-strong">● Record</button>
+              <button type="button" id="btn-record-stop" class="btn" disabled>■ Stop</button>
+              <button type="button" id="btn-record-replay" class="btn primary">▶ Replay fixture</button>
+              <span class="spacer"></span>
+              <button type="button" id="btn-record-save" class="btn">Save fixture</button>
+              <button type="button" id="btn-record-download" class="btn">Download .bsreplay.json</button>
+              <button type="button" id="btn-record-import" class="btn">Import fixture</button>
+              <input type="file" id="replay-file-input" accept=".json,.bsreplay.json,application/json" hidden>
+            </div>
+            <div class="stat-row">
+              <span class="stat-chip">Frame <strong id="record-frame">0</strong></span>
+              <span class="stat-chip">Events <strong id="record-event-count">0</strong></span>
+              <span class="stat-chip">Replay frames <strong id="record-replay-frames">—</strong></span>
+            </div>
+            <p id="replay-status" class="hint" role="status">No fixture selected.</p>
+          </div>
+        </div>
+
+        <div class="split two-col">
+          <div class="card">
+            <div class="card-head"><h2>Recorded events</h2><span class="muted">atFrame · type · payload</span></div>
+            <div class="card-body">
+              <pre id="record-events" class="code-block small">No events recorded yet.</pre>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Replay result</h2><span class="muted">deterministic outcome</span></div>
+            <div class="card-body">
+              <pre id="replay-result" class="code-block small">Run a replay to see its result.</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Fixtures</h2><span class="muted">built-in + saved in browser</span></div>
+          <div class="card-body">
+            <div id="fixture-list" class="item-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================== SNAPSHOTS -->
+      <section id="workspace-snapshots" class="workspace hidden" data-workspace="snapshots" aria-label="Snapshots and time travel">
+        <div class="card">
+          <div class="card-head">
+            <h2>Snapshots &amp; Time Travel</h2>
+            <span class="muted">RAM · registers · ROM · screen · log</span>
+          </div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label class="field">Snapshot label
+                <input type="text" id="snapshot-label" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Optional label">
+              </label>
+              <div class="field">Timeline actions
+                <div class="button-row wrap">
+                  <button type="button" id="btn-snapshot-step-frame" class="btn">Step frame</button>
+                  <button type="button" id="btn-snapshot-step-instr" class="btn">Step 1 instr</button>
+                </div>
+              </div>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="btn-snapshot-take" class="btn primary">+ Take snapshot</button>
+              <span class="spacer"></span>
+              <button type="button" id="btn-snapshot-export" class="btn">Export JSON</button>
+              <button type="button" id="btn-snapshot-import" class="btn">Import JSON</button>
+              <button type="button" id="btn-snapshot-clear" class="btn danger">Clear timeline</button>
+              <input type="file" id="snapshot-file-input" accept=".json,.bssnap.json,application/json" hidden>
+            </div>
+            <p id="snapshot-status" class="hint" role="status">Take a snapshot after compiling or running a preview.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Timeline</h2><span class="muted">restore or select for diff</span></div>
+          <div class="card-body">
+            <div id="snapshot-list" class="item-list timeline-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Diff</h2><span class="muted">any two snapshots or current state</span></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label class="field">Snapshot A
+                <select id="snapshot-diff-a" aria-label="Snapshot A"></select>
+              </label>
+              <label class="field">Snapshot B
+                <select id="snapshot-diff-b" aria-label="Snapshot B"></select>
+              </label>
+              <div class="field align-end">
+                <button type="button" id="btn-snapshot-diff" class="btn primary">Compare</button>
+              </div>
+            </div>
+            <div class="diff-layout">
+              <div class="diff-visual">
+                <canvas id="snapshot-diff-canvas" width="256" height="256" aria-label="Visual screen diff"></canvas>
+                <p class="hint">Visual diff: unchanged pixels dimmed, changed pixels highlighted.</p>
+              </div>
+              <div class="diff-text">
+                <div id="snapshot-diff-summary" class="diff-summary">No comparison yet.</div>
+                <pre id="snapshot-diff-detail" class="code-block small">Choose A and B and press Compare.</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================== CAPTURE -->
+      <section id="workspace-capture" class="workspace hidden" data-workspace="capture" aria-label="Capture">
+        <div class="card">
+          <div class="card-head"><h2>Screenshot / GIF Capture</h2><span class="muted">deterministic frame stepping</span></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="btn-png-capture" class="btn primary">📷 Capture PNG</button>
+              <button type="button" id="btn-png-download" class="btn" disabled>Download PNG</button>
+            </div>
+            <p id="png-info" class="hint">PNG captures the current preview canvas at the sidebar preview scale.</p>
+            <div class="capture-preview"><img id="png-preview" alt="PNG screenshot preview" hidden></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Animated GIF89a</h2><span class="muted">LZW · global palette · loop extension</span></div>
+          <div class="card-body">
+            <div class="field-grid four">
+              <label class="field">Frames
+                <input type="number" id="gif-frames" min="1" max="60" step="1" value="12">
+              </label>
+              <label class="field">Interval (ms)
+                <input type="number" id="gif-interval" min="10" max="2000" step="10" value="100">
+              </label>
+              <label class="field">Scale
+                <select id="gif-scale">
+                  <option value="1">1× (256 px)</option>
+                  <option value="2" selected>2× (512 px)</option>
+                  <option value="3">3× (768 px)</option>
+                  <option value="4">4× (1024 px)</option>
+                </select>
+              </label>
+              <label class="field checkbox-field"><span>Loop forever</span>
+                <input type="checkbox" id="gif-loop" checked>
+              </label>
+            </div>
+            <label class="inline-check"><input type="checkbox" id="gif-reset-first" checked> Reset emulator and compile the current source before capturing</label>
+            <div class="button-row wrap">
+              <button type="button" id="btn-gif-capture" class="btn primary">🎞 Capture GIF</button>
+              <button type="button" id="btn-gif-download" class="btn" disabled>Download GIF</button>
+            </div>
+            <p id="gif-info" class="hint">Captures the next N frames from the current (or freshly reset) preview state.</p>
+            <div class="capture-preview"><img id="gif-preview" alt="Animated GIF preview" hidden></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Capture log</h2><span class="muted">status</span></div>
+          <div class="card-body"><p id="capture-status" class="hint" role="status">Ready.</p></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================== SHARED SIDEBAR -->
+    <aside class="preview-column" aria-label="Script source and live preview">
+      <section class="card">
+        <div class="card-head"><h2>Current script</h2><span class="muted">compiled in isolated iframe</span></div>
+        <div class="card-body">
+          <label class="field">Load example / case
+            <select id="source-select" aria-label="Load example or manifest case"></select>
+          </label>
+          <div class="button-row wrap">
+            <button type="button" id="btn-source-file" class="btn">Open local .bs</button>
+            <button type="button" id="btn-source-compile" class="btn primary">Compile &amp; Reset</button>
+            <input type="file" id="source-file-input" accept=".bs,.txt,text/plain" hidden>
+          </div>
+          <label class="field">Bscript source
+            <textarea id="source-code" class="source-area" spellcheck="false" wrap="off" placeholder="; Paste or open Bscript source..."></textarea>
+          </label>
+          <p id="source-status" class="hint" role="status">Loading app frame…</p>
+        </div>
+      </section>
+
+      <section class="card preview-card">
+        <div class="card-head"><h2>Live preview</h2><span class="muted" id="preview-status">Not compiled</span></div>
+        <div class="card-body preview-body">
+          <div class="preview-stage">
+            <canvas id="preview-canvas" width="256" height="256" tabindex="0" aria-label="Deterministic emulator preview; click to focus input"></canvas>
+          </div>
+          <div class="button-row wrap preview-controls">
+            <button type="button" id="btn-preview-run" class="btn primary">▶ Run</button>
+            <button type="button" id="btn-preview-step" class="btn">Step frame</button>
+            <button type="button" id="btn-preview-reset" class="btn">Reset</button>
+            <label class="inline">Scale
+              <select id="preview-scale" aria-label="Preview canvas scale">
+                <option value="1">1×</option>
+                <option value="2" selected>2×</option>
+                <option value="3">3×</option>
+                <option value="4">4×</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">Click the preview to focus, then press keys or use the mouse. Events are forwarded as real DOM input to the emulator inside the iframe.</p>
+          <pre id="state-summary" class="state-summary">—</pre>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <iframe id="app-frame" src="../index.html" title="Isolated Bssembler app frame" aria-hidden="true" tabindex="-1"></iframe>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

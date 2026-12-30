@@ -418,7 +418,9 @@
     raw = raw && typeof raw === 'object' ? raw : {};
     var typeRaw = String(raw.type == null ? 'bytes' : raw.type).trim().toLowerCase();
     var type = TABLE_TYPES.indexOf(typeRaw) !== -1 ? typeRaw : 'bytes';
-    var id = uniqueId(raw.id || ('t' + (index + 1)), usedIds);
+    var idBase = cleanId(raw.id, '');
+    if (!idBase) idBase = 't' + (index + 1);
+    var id = uniqueId(idBase, usedIds);
     usedIds[id] = true;
     var labelBase = normalizeLabel(raw.label != null ? raw.label : (raw.name != null ? raw.name : (type + '_' + (index + 1))), 'TABLE_' + (index + 1));
     var label = uniqueLabel(labelBase, usedLabels);
@@ -428,7 +430,7 @@
       id: id,
       label: label,
       type: type,
-      placement: raw.placement === 'rom' ? 'rom' : 'ram',
+      placement: String(raw.placement == null ? '' : raw.placement).trim().toLowerCase() === 'rom' ? 'rom' : 'ram',
       align: null,
       fixedAddress: null,
       romBank: null,
@@ -678,7 +680,7 @@
         if (table.nullTerminate !== false) out.push(0);
         bytes = Uint8Array.from(out);
         meta.encoding = table.encoding === 'ascii' ? 'ascii' : 'utf8';
-        meta.characters = String(table.value != null ? table.value : '').length;
+        meta.characters = Array.from(String(table.value != null ? table.value : '')).length;
       } else if (type === 'bytes') {
         var vals = Array.isArray(table.values) ? table.values : [];
         bytes = Uint8Array.from(vals.map(function (v) { return clamp(Math.round(Number(v) || 0), 0, 255); }));
@@ -868,6 +870,7 @@
         packOk: packed.ok,
         packErrors: packed.errors.slice(),
         packWarnings: packed.warnings.slice(),
+        note: table.note || '',
         meta: packed.meta || {},
         address: null,
         end: null,
@@ -1078,6 +1081,7 @@
     }
     var ramEnd = nonEmptyRam.length ? ramEndExclusive - 1 : dataBase;
     var ramFreeBytes = Math.max(0, 65536 - ramEndExclusive);
+    var ramFreeToLimit = Math.max(0, ramLimit - ramEndExclusive);
     var ramSpanBytes = Math.max(0, ramEndExclusive - Math.min(dataBase, ramDataStart));
     var ramRows = requiredRamRows(nonEmptyRam.length ? ramEndExclusive : 0);
 
@@ -1125,6 +1129,7 @@
       ramEnd: ramEnd,
       ramEndInclusive: ramEnd,
       ramFreeBytes: ramFreeBytes,
+      ramFreeToLimit: ramFreeToLimit,
       ramSpanBytes: ramSpanBytes,
       ramHasData: nonEmptyRam.length > 0,
       ramRows: ramRows,
@@ -1186,19 +1191,22 @@
         tbl.fields = clone(info.meta.fields || []);
         tbl.rowSize = info.meta.rowSize || 0;
         tbl.rowCount = info.meta.rowCount || 0;
+        if (info.note) tbl.note = info.note;
       } else if (info.type === 'lookup') {
         tbl.elementType = info.meta.elementType || 'u16';
         tbl.elementSize = info.meta.elementSize || 2;
         tbl.count = info.meta.count || 0;
       } else if (info.type === 'string' || info.type === 'bytes' || info.type === 'u16' || info.type === 'raw') {
-        tbl.count = info.meta.count != null ? info.meta.count : (info.type === 'string' ? info.meta.characters : info.size);
+        tbl.count = info.meta.count != null ? info.meta.count : info.size;
         if (info.type === 'string') {
           tbl.encoding = info.meta.encoding;
           tbl.characters = info.meta.characters;
+          tbl.count = info.size;
         }
       } else if (info.type === 'palette') {
         tbl.count = 16;
       }
+      if (info.note) tbl.note = info.note;
       if (info.placement === 'rom') tbl.constants.romBank = info.label + '_ROMBANK';
       return tbl;
     });
@@ -1238,6 +1246,17 @@
   // ---------------------------------------------------------------------------
   // Text generation: constants, snippet, manifest, BSROM
   // ---------------------------------------------------------------------------
+
+  function isLayoutResult(value) {
+    return !!(value && typeof value === 'object' && Array.isArray(value.tables) &&
+      value.manifest && value.summary && !value.format);
+  }
+
+  function ensureLayout(projectOrLayout, maybeLayout) {
+    if (maybeLayout) return maybeLayout;
+    if (isLayoutResult(projectOrLayout)) return projectOrLayout;
+    return planLayout(projectOrLayout);
+  }
 
   function resolveManifest(manifestOrLayout) {
     if (!manifestOrLayout) return { format: 'bspack-manifest', version: VERSION, title: '', layout: {}, tables: [], constants: [], warnings: [], errors: [], notes: [] };
@@ -1357,7 +1376,7 @@
   }
 
   function buildSnippet(projectOrLayout, maybeLayout) {
-    var layout = maybeLayout || (projectOrLayout && projectOrLayout.tables && projectOrLayout.manifest ? projectOrLayout : planLayout(projectOrLayout));
+    var layout = ensureLayout(projectOrLayout, maybeLayout);
     var manifest = layout.manifest;
     var summary = layout.summary;
     var constants = layout.constants || [];
@@ -1576,7 +1595,7 @@
   }
 
   function buildRomImage(projectOrLayout, maybeLayout) {
-    var layout = maybeLayout || planLayout(projectOrLayout);
+    var layout = ensureLayout(projectOrLayout, maybeLayout);
     var bankBuffers = {};
     var entries = [];
     layout.tables.forEach(function (info) {
@@ -1603,7 +1622,7 @@
   }
 
   function buildBinary(projectOrLayout, maybeLayout) {
-    var layout = maybeLayout || planLayout(projectOrLayout);
+    var layout = ensureLayout(projectOrLayout, maybeLayout);
     var ramTables = layout.tables.filter(function (info) { return info.placement === 'ram' && info.size > 0; });
     if (ramTables.length) {
       var min = Infinity;
@@ -1782,7 +1801,7 @@
       blockChanged = oldBlock.join('\n') !== newBlockLines.join('\n');
     }
 
-    var constRe = /^(\s*var\s+)([A-Za-z_][A-Za-z0-9_]*)(\s*:\s*u16\b)?(\s*=\s*)([+-]?(?:\d+|0x[0-9A-Fa-f]+))(\s*u16\b)?(.*)$/i;
+    var constRe = /^(\s*var\s+)([A-Za-z_][A-Za-z0-9_]*)(\s*:\s*u16\b)?(\s*=\s*)([+-]?0x[0-9A-Fa-f]+|[+-]?\d+)(\s*u16\b)?(.*)$/i;
     var outLines = [];
     var li = 0;
     while (li < lines.length) {
@@ -1798,7 +1817,7 @@
       if (mline) {
         var name = mline[2];
         var c = constMap[name];
-        if (c && (mline[3] || mline[6])) {
+        if (c) {
           var oldNum = parseNumber(mline[5], NaN);
           var newNum = Math.max(0, Math.round(Number(c.value) || 0));
           foundNames[name] = true;
@@ -1935,6 +1954,15 @@
           encoding: 'ascii',
           nullTerminate: true,
           note: 'ASCII hint line',
+        },
+        {
+          id: 't_scores',
+          label: 'SCORE_TABLE',
+          type: 'u16',
+          placement: 'ram',
+          align: 2,
+          values: [0, 100, 250, 500, 1000, 2000, 4000, 8000],
+          note: 'u16 little-endian score thresholds',
         },
         {
           id: 't_palette',
@@ -2100,6 +2128,7 @@
     buildBinary: buildBinary,
     buildExport: buildExport,
     exportProject: exportProject,
+    deriveConstantsFromManifest: deriveConstantsFromManifest,
     patchSourceConstants: patchSourceConstants,
   };
 

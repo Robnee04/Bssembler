@@ -94,8 +94,8 @@
           <div class="row wrap">
             <button id="file-save">Save .bsmesh</button>
             <button id="file-load">Load .bsmesh</button>
-            <button id="file-obj-import">Import OBJ</button>
-            <button id="file-obj-export">Export OBJ</button>
+            <button id="file-obj-import" title="Import OBJ geometry plus vt / f v/vt UVs (normalized to the selected texture size, or 16x16 when no texture is selected)">Import OBJ</button>
+            <button id="file-obj-export" title="Export OBJ geometry plus vt/f v/vt UVs when the mesh has a UV table">Export OBJ</button>
             <button id="file-new">New project</button>
           </div>
           <input type="file" id="input-bsmesh" accept=".bsmesh,.json,application/json" hidden>
@@ -218,6 +218,8 @@
             <div class="uv-header">
               <span id="uv-mesh-info" class="mono"></span>
               <span class="uv-view-buttons">
+                <button id="uv-undo" class="small" title="Undo UV edit (Ctrl+Z)" disabled>Undo</button>
+                <button id="uv-redo" class="small" title="Redo UV edit (Ctrl+Y or Ctrl+Shift+Z)" disabled>Redo</button>
                 <button id="uv-fit-tex" class="small" title="Fit the first texture tile in view">Fit texture</button>
                 <button id="uv-fit-tri" class="small" title="Fit the selected UV triangle (or all UVs) in view">Fit selection</button>
               </span>
@@ -281,7 +283,7 @@
               <button id="uv-proj-cyl" title="Cylindrical wrap around the Y axis">Cylindrical</button>
               <button id="uv-proj-sph" title="Spherical wrap around the Y axis">Spherical</button>
             </div>
-            <p class="hint-text">Drag a corner handle to move one UV corner; drag inside the cyan triangle to slide all three. Wheel zooms, middle/right-drag pans. Coordinates are in texels at Q12.4 precision (16 raw units = 1 texel); the texture repeats/tiles when UVs leave 0..1.</p>
+            <p class="hint-text">Drag a corner handle to move one UV corner; drag inside the cyan triangle to slide all three. Arrow keys nudge the selected corner (or the whole selected triangle) by 1 texel; hold Shift for 4 texels or Alt for &frac14; texel. Click a corner to make it the nudge target. Ctrl+Z / Ctrl+Y undo and redo UV edits. Wheel zooms, middle/right-drag pans. Coordinates are in texels at Q12.4 precision (16 raw units = 1 texel); the texture repeats/tiles when UVs leave 0..1.</p>
           </div>
         </div>
 

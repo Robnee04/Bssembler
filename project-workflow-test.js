@@ -230,6 +230,13 @@ async function main() {
   eq(multi.warnings.length, 1);
   ok(/ignored\.pdf/.test(multi.warnings[0]), 'unsupported warning');
   eq(multi.consumed.length, 6);
+  // Exported palette.json object format is accepted on re-import.
+  const paletteObjImport = core.buildProjectFromFiles([
+    { name: 'main.bs', text: 'ext()' },
+    { name: 'palette.json', text: '{"palette":["#010203","#aabbcc"]}' },
+  ]);
+  eq(paletteObjImport.project.palette[0], '#010203');
+  eq(paletteObjImport.project.palette[1], '#AABBCC');
   // Default source name stays main.bs when only one source.
   const single = core.buildProjectFromFiles([{ name: 'game.bs', text: 'ext()' }]);
   eq(single.project.entry, 'game.bs');

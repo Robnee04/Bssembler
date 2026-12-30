@@ -50,6 +50,10 @@
             <li><a href="#text-guide">Text and fonts</a></li>
             <li><a href="#sound-guide">Sound</a></li>
             <li><a href="#sprite-studio">Sprites &amp; levels</a></li>
+            <li><a href="#data-packer">Data &amp; tables</a></li>
+            <li><a href="#editor-intelligence">Editor intelligence</a></li>
+            <li><a href="#test-lab">Testing &amp; capture</a></li>
+            <li><a href="#project-workflow">Projects &amp; templates</a></li>
             <li><a href="#timers-guide">Timers and machine control</a></li>
             <li><a href="#rom-guide">ROM banking and storage</a></li>
             <li><a href="#debugging">Debugging</a></li>
@@ -520,7 +524,7 @@ jmp(to:frame)</code></pre>
           <strong>Textured working example:</strong> <code>examples/3d_textured_mesh_demo.bs</code> with <code>examples/3d_textured_mesh_demo.bsrom</code> renders a spinning crate-textured cube above a tiled 2bpp floor and draws HUD bars and text after <code>MSHOW</code>. Import the <code>.bsrom</code> before compiling/running the program; the ROM image places a 16&times;16 4bpp crate block at bank 0 offset 0 and a 16&times;16 2bpp floor tile at bank 0 offset 512.
         </div>
         <div class="note">
-          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model flat and textured meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms, perspective-correct textured sampling), validates winding, indices, UVs, textures, ROM-bank layout and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle/UV tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>TEXMESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code>/<code>texmeshdef</code> lines to paste into an existing program. Textured projects also export a <code>.bsrom</code> image that merges referenced <code>TEXPOLY</code> texture blocks per used bank; flat projects do not need a ROM image. Use the Textures tab to create or import PNG textures and quantize/edit their 1/2/4 bpp palettes and bank/offset placement, and the UV tab to drag corners or triangles, transform UVs, and run planar/box/cylindrical/spherical projections. Projects can also be saved as <code>.bsmesh</code> (v2 includes textures and UV tables) or imported/exported as geometry-only <code>.obj</code>.
+          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model flat and textured meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms, perspective-correct textured sampling), validates winding, indices, UVs, textures, ROM-bank layout and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle/UV tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>TEXMESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code>/<code>texmeshdef</code> lines to paste into an existing program. Textured projects also export a <code>.bsrom</code> image that merges referenced <code>TEXPOLY</code> texture blocks per used bank; flat projects do not need a ROM image. Use the Textures tab to create or import PNG textures and quantize/edit their 1/2/4 bpp palettes and bank/offset placement, and the UV tab to drag corners or triangles, transform UVs, and run planar/box/cylindrical/spherical projections. Projects can also be saved as <code>.bsmesh</code> (v2 includes textures and UV tables) or imported/exported as <code>.obj</code> (geometry plus <code>vt</code>/<code>f v/vt</code> UVs; OBJ UVs are normalized to the selected texture size, or 16&times;16 when no texture is selected).
         </div>
       </section>
 
@@ -636,6 +640,73 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
         </ul>
         <p>
           New exports use only existing instructions (<code>put16</code>, <code>inc16</code>, <code>ramh16</code>, <code>romb</code>, <code>ipt16</code>, <code>ret16</code>, <code>tex16</code>, <code>txcol</code>, <code>texpoly</code>) and require no new opcodes or VM changes. The file format is plain JSON and is never executed when imported.
+        </p>
+      </section>
+
+      <section id="data-packer" class="doc-section">
+        <h2>Data packer and address manifest</h2>
+        <p>
+          <strong>Data Packer &amp; Manifest Studio:</strong> open <a href="./dataPacker/">Data Packer</a> to turn strings, numbers, palettes, vertices, entity records, lookup tables and raw bytes into Bscript <code>put16</code> loaders, BSROM payloads and named address manifests. Projects autosave in the browser and save as <code>.bspack.json</code>; <code>examples/data_demo.bspack.json</code> is a ready-made demo with nine tables covering every table type and both RAM and ROM placements.
+        </p>
+        <ul>
+          <li><strong>Data Builder:</strong> add, duplicate, reorder and edit named tables. Supported types include UTF-8/ASCII strings, byte arrays, little-endian <code>u16</code> arrays, 16-color palettes (48 bytes), vertex tables, entity records, lookup tables and raw hex/bytes. Each table has a label, type-specific values/rows, alignment, placement mode (RAM via the <code>put16</code> loader or ROM payload), and optional ROM bank/offset.</li>
+          <li><strong>Layout Planner:</strong> configure the RAM base and code reserve, alignment and fixed addresses. The planner reports total RAM used/free, code-vs-data overlap, the default 4 KB RAM boundary, loader size warnings and ROM bank boundaries, and draws RAM/ROM layout maps so tables stay clear of code.</li>
+          <li><strong>Exports:</strong> generate a Bscript loader snippet using repeated <code>put16</code> writes (falling back to nibble-composed byte constants when needed to stay under the compiler register limit), a BSROM 1 block, a raw <code>.bin</code> image, a JSON and human-readable manifest, and Bscript <code>u16</code> address constants. ROM loaders such as <code>romb</code>/<code>ipt16</code> are emitted as commented alternatives because the consuming program chooses the RAM destination. Generated snippets use only existing instructions and compile cleanly.</li>
+          <li><strong>Address patching:</strong> when table sizes or placements change, the layout and constants update deterministically. Export &amp; Patch &rarr; Patch source updates managed <code>var</code> address constants in an existing Bscript file (or replaces a marked manifest block) and reports a diff without touching unrelated lines. Missing constants are appended by default.</li>
+        </ul>
+        <p>
+          No new opcodes or VM changes are involved; the packer is a standalone authoring tool for existing Bscript data loaders.
+        </p>
+      </section>
+
+      <section id="editor-intelligence" class="doc-section">
+        <h2>Editor intelligence: diagnostics, completion, meters and navigation</h2>
+        <p>
+          The main Bscript editor includes a live code-health panel beside the Diagnostics card. Compiler errors and analyzer warnings are listed with source line and column; click any diagnostic to jump to and select that exact location. The raw compiler message in Diagnostics is preserved, while structured diagnostics remap line/column positions to the original source (including leading blank lines and comments).
+        </p>
+        <ul>
+          <li><strong>Inline documentation, signature help and autocomplete:</strong> metadata covers the full Bscript instruction set (105 active and legacy entries). Type a function name or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> to open suggested completions with signatures and descriptions, navigate with <kbd>Up</kbd>/<kbd>Down</kbd>, insert with <kbd>Tab</kbd>/<kbd>Enter</kbd>, and dismiss with <kbd>Escape</kbd>. Inside a call, signature help highlights the active parameter. The Help box and status bar describe the function or variable under the caret.</li>
+          <li><strong>Type warnings:</strong> the live analyzer checks u8/u16 width mismatches where inferable, integer literal overflow (above 255 for u8 or 65535 for u16), unknown functions, duplicate declarations, wrong argument counts, undeclared variables and assignment type issues. Intentional mixed-width patterns used by the bundled examples produce warnings rather than blocking errors, so existing programs still compile. These diagnostics are advisory and do not change compiler output.</li>
+          <li><strong>Register-pressure and code-size meters:</strong> Code health shows estimated register slots used/free (including u16 register pairs) and estimated assembled code bytes as a percentage of the default 4 KB RAM, updating as you type before compiling. After Compile, the meter uses the actual assembled binary size and line/source breakdown. Warnings appear when register or code pressure gets high.</li>
+          <li><strong>Formatter and cleanup:</strong> Format (<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> or the Format button) normalizes indentation and spacing around assignments, commas, parentheses and operators while preserving comments, strings and semantics; Cleanup trims trailing whitespace and excessive blank lines. Both support native undo.</li>
+          <li><strong>Go-to-definition:</strong> press <kbd>F12</kbd>, Ctrl+Click an identifier, or use the Definition button to jump to a <code>var</code> declaration, a <code>loc:</code> label, or the target of a <code>to:</code> jump. Function names show their documentation/help; missing definitions report a status message instead of jumping.</li>
+        </ul>
+        <p>
+          The intelligence layer is a static analyzer and convenience UI over the existing compiler; it adds no opcodes, does not alter generated Bssembly or binary output, and leaves the emulator and debugger behavior unchanged.
+        </p>
+      </section>
+
+      <section id="test-lab" class="doc-section">
+        <h2>Testing, input replay, snapshots and capture</h2>
+        <p>
+          <strong>Test &amp; Capture Lab:</strong> open <a href="./testLab/">Test Lab</a> for deterministic regression tests, input recording/replay, RAM/register/ROM snapshots with diffing, time-travel stepping, and screenshot or animated GIF capture. It drives the real compiler, assembler and emulator inside an isolated same-origin app frame with a virtual clock and seeded random numbers, so tests are repeatable and never modify your main editor tab or its storage. See <code>testLab/README.md</code> for schemas, fixture formats and harness API details.
+        </p>
+        <ul>
+          <li><strong>Regression Runner:</strong> the bundled manifest (<code>testLab/manifest.json</code>) contains deterministic cases with expected screen hashes, logs, cursors and memory/register/ROM hashes. Run all or selected cases, add local <code>.bs</code> cases, inspect pass/fail field-level diffs, and save, load or update expectations as <code>.bsregress.json</code>.</li>
+          <li><strong>Input Record &amp; Replay:</strong> record real keyboard and mouse events from the preview canvas into <code>.bsreplay.json</code> fixtures, save/import fixtures, and replay them deterministically by frame with a seeded RNG and virtual clock. Built-in key and mouse fixtures with stored expected results live in <code>testLab/fixtures/</code>.</li>
+          <li><strong>Snapshots &amp; Time Travel:</strong> capture snapshots of cursor, frame counter, jump mode, overclock/font/screen color, bit-packed RAM, all 256 registers, non-empty ROM banks, logical 256&times;256 screen pixels, held input and log. Restore, step one frame or instruction, export/import <code>.bssnap.json</code>, and diff any two snapshots or current state for RAM/register/ROM/screen differences with a visual diff and change statistics.</li>
+          <li><strong>Capture:</strong> save the current preview as PNG, or capture multiple deterministic frames and encode them into an animated GIF89a with a global palette, LZW compression, per-frame delays and optional looping, at 1&times;-4&times; scale.</li>
+        </ul>
+        <p>
+          Test Lab uses only existing Bscript/Bssembly behavior and does not add opcodes or VM changes. It is a standalone page, so it works alongside the debugger and the asset studios without altering the main emulator.
+        </p>
+      </section>
+
+      <section id="project-workflow" class="doc-section">
+        <h2>Projects, examples, templates and sharing</h2>
+        <p>
+          The <strong>Projects</strong> button in the main top bar opens the project workflow panel. It brings together the bundled example gallery, starter templates, recent files, a portable project manifest and shareable links without leaving the editor. Everything is stored locally in the browser unless you explicitly export a file or copy a link.
+        </p>
+        <ul>
+          <li><strong>Examples gallery:</strong> searchable cards with SVG thumbnails, difficulty, controls and tags for the bundled programs in <code>examples/</code>. One click loads the source into Bscript and compiles it; examples that need a ROM image (for example <code>texpoly_demo.bs</code> and <code>3d_textured_mesh_demo.bs</code>) also fetch and import their matching <code>.bsrom</code> automatically. The gallery index lives in <code>examples/gallery.json</code>.</li>
+          <li><strong>Templates:</strong> valid Bscript starters for games, effects, sound and ROM assets in <code>templates/</code> (<code>templates/index.json</code>): a blank loop, keyboard movement game loop, animated sine waves, five-voice sound arpeggio, ROM asset loader and a bouncing bitmap sprite. Every template compiles cleanly and can be used as a starting point.</li>
+          <li><strong>Recent files:</strong> the last 12 loaded examples, templates, imported or saved projects and editor snapshots are kept in browser storage with quick Open and Remove actions. Compiling or saving in the editor also refreshes the current workspace snapshot.</li>
+          <li><strong>Simple multi-file projects:</strong> Project &amp; manifest &rarr; Import project / files accepts a <code>.bsproj.json</code> bundle, or a multi-selection of <code>.bs</code> sources plus a <code>.bsrom</code>, palette and asset JSON files (<code>.bssound.json</code>, <code>.bssprites.json</code>, <code>.bspack.json</code> and other text assets). Extra source files and assets are embedded in the project manifest.</li>
+          <li><strong>Project manifest (<code>.bsproj.json</code>):</strong> a plain JSON <code>bsproj</code> v1 file tying together the Bscript source, optional Bssembly listing, entry filename, current emulator ROM image as BSROM 1 text, a shared 16-color palette, tags/description/author and embedded text assets. The manifest can be edited in the panel, saved as one self-contained file, and re-imported safely as data (it is never executed). Current ROM is read from the emulator when saving or generating a link; palette colors are editable in the manifest panel.</li>
+          <li><strong>Shareable links and export:</strong> the Share &amp; export tab packs the project (source, ROM, palette, assets) with a small LZ77-style compressor, encodes it as URL-safe base64 and appends it as <code>#proj=LZ1.…</code>. Opening the link loads the project automatically; a pasted link or token can also be loaded from the panel. The same tab downloads the <code>.bsproj.json</code> bundle or individual source, ROM, <code>palette.json</code> and asset files, and copies the manifest JSON.</li>
+        </ul>
+        <p>
+          The project workflow uses only plain text formats and browser APIs; it adds no Bscript instructions or VM behavior. Use the standalone editors linked from the main Reference panel (Bitmap Drawer, ROM Editor, Mesh Builder, Sound Studio, Sprite &amp; Tile Studio) to author assets, then attach their project/asset files to a <code>.bsproj.json</code> bundle.
         </p>
       </section>
 

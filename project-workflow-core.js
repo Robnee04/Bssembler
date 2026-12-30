@@ -436,6 +436,7 @@
       if (lower === 'palette.json') {
         try {
           var parsedPalette = JSON.parse(text);
+          if (isObject(parsedPalette) && Array.isArray(parsedPalette.palette)) parsedPalette = parsedPalette.palette;
           if (Array.isArray(parsedPalette)) {
             paletteFile = parsedPalette;
             consumed.push(name);

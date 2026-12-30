@@ -1177,9 +1177,16 @@ export function meshByteSize(mesh) {
 
 // ----------------------------------------------------------------------- OBJ
 
-export function parseObj(text, defaultColor = "#ffb060") {
+export function parseObj(text, defaultColor = "#ffb060", options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const refTexture = opts.texture && opts.texture.width && opts.texture.height ? opts.texture : null;
+  const refW = Math.max(1, Math.round(Number(refTexture ? refTexture.width : (opts.uvWidth ?? opts.width)) || 16));
+  const refH = Math.max(1, Math.round(Number(refTexture ? refTexture.height : (opts.uvHeight ?? opts.height)) || 16));
   const verts = [];
   const tris = [];
+  const vt = [];
+  const triUvs = [];
+  let sawUv = false;
   const lines = String(text).split(/\r?\n/);
   for (const line of lines) {
     const s = line.trim();
@@ -1192,33 +1199,85 @@ export function parseObj(text, defaultColor = "#ffb060") {
         worldToRaw(parseFloat(parts[2])),
         worldToRaw(parseFloat(parts[3])),
       ]);
+    } else if (tag === "vt" && parts.length >= 2) {
+      const u = parseFloat(parts[1]);
+      const v = parts.length >= 3 ? parseFloat(parts[2]) : 0;
+      vt.push([Number.isFinite(u) ? u : 0, Number.isFinite(v) ? v : 0]);
     } else if (tag === "f" && parts.length >= 4) {
       const idx = [];
+      const uvs = [];
+      let faceHasUv = false;
       for (let i = 1; i < parts.length; i++) {
-        const tok = parts[i].split("/")[0];
-        let n = parseInt(tok, 10);
+        const fields = parts[i].split("/");
+        let n = parseInt(fields[0], 10);
         if (!Number.isFinite(n) || n === 0) continue;
         n = n < 0 ? verts.length + n : n - 1;
         idx.push(n);
+        const rawVt = fields.length > 1 ? parseInt(fields[1], 10) : NaN;
+        let cornerUv = null;
+        if (Number.isFinite(rawVt) && rawVt !== 0) {
+          const ti = rawVt < 0 ? vt.length + rawVt : rawVt - 1;
+          const src = vt[ti];
+          if (src) {
+            cornerUv = [
+              clamp(Math.round(src[0] * refW * UV_RAW_PER_TEXEL), 0, MAX_UV),
+              clamp(Math.round(src[1] * refH * UV_RAW_PER_TEXEL), 0, MAX_UV),
+            ];
+            faceHasUv = true;
+            sawUv = true;
+          }
+        }
+        uvs.push(cornerUv);
       }
       for (let i = 1; i + 1 < idx.length; i++) {
         tris.push({ a: idx[0], b: idx[i], c: idx[i + 1], color: defaultColor });
+        if (faceHasUv) {
+          const corner = (c) => uvs[c] || [0, 0];
+          triUvs.push([...corner(0), ...corner(i), ...corner(i + 1)]);
+        } else {
+          triUvs.push(null);
+        }
       }
     }
   }
   const mesh = makeMesh("imported", 0);
   mesh.verts = verts;
   mesh.tris = tris;
+  if (sawUv && tris.length) {
+    mesh.uvs = triUvs.map((u) => u || [0, 0, 0, 0, 0, 0]);
+  }
   return mesh;
 }
 
-export function exportObj(mesh) {
+export function exportObj(mesh, texture = null, options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const refTexture = texture && texture.width && texture.height ? texture : null;
+  const refW = Math.max(1, Math.round(Number(refTexture ? refTexture.width : (opts.uvWidth ?? opts.width)) || 16));
+  const refH = Math.max(1, Math.round(Number(refTexture ? refTexture.height : (opts.uvHeight ?? opts.height)) || 16));
+  const uvs = Array.isArray(mesh.uvs) && mesh.uvs.length === mesh.tris.length
+    && mesh.uvs.every((u) => Array.isArray(u) && u.length >= 6) ? mesh.uvs : null;
   const lines = ["# Bssembler Mesh Builder OBJ export"];
+  if (uvs) lines.push("# vt coordinates normalized to " + refW + "x" + refH + " texel space");
   for (const v of mesh.verts) {
     lines.push(`v ${(v[0] / 256).toFixed(4)} ${(v[1] / 256).toFixed(4)} ${(v[2] / 256).toFixed(4)}`);
   }
-  for (const t of mesh.tris) {
-    lines.push(`f ${t.a + 1} ${t.b + 1} ${t.c + 1}`);
+  if (uvs) {
+    for (const u of uvs) {
+      for (let c = 0; c < 3; c++) {
+        const tu = ((Number(u[c * 2]) || 0) / UV_RAW_PER_TEXEL) / refW;
+        const tv = ((Number(u[c * 2 + 1]) || 0) / UV_RAW_PER_TEXEL) / refH;
+        lines.push(`vt ${tu.toFixed(6)} ${tv.toFixed(6)}`);
+      }
+    }
+  }
+  for (let ti = 0; ti < mesh.tris.length; ti++) {
+    const t = mesh.tris[ti];
+    if (uvs) {
+      const base = ti * 3 + 1;
+      lines.push(`f ${t.a + 1}/${base} ${t.b + 1}/${base + 1} ${t.c + 1}/${base + 2}`);
+    } else {
+      lines.push(`f ${t.a + 1} ${t.b + 1} ${t.c + 1}`);
+    }
   }
   return lines.join("\n") + "\n";
 }

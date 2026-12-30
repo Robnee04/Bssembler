@@ -26,6 +26,8 @@
       "frames": 12,
       "warmup": 2
     },
+    { "id": "3d_poly_bench", "file": "scripts/3d_poly_bench.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "3d_mesh_bench", "file": "scripts/3d_mesh_bench.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
     {
       "id": "probes",
       "file": "scripts/probes.bs",

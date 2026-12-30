@@ -8,11 +8,15 @@
     <script src="emulator.js" defer></script>
     <script src="bresenham.js" defer></script>
     <script src="debugger.js" defer></script>
+    <script src="project-workflow-core.js" defer></script>
+    <script src="project-workflow.js" defer></script>
     <!-- <script src="tokenizer.js" defer></script>
     <script src="parser.js" defer></script>
     <script src="codegen.js" defer></script> -->
     <script src="index.js" type="module" defer></script>
     <link rel="stylesheet" type="text/css" href="style.css">
+    <link rel="stylesheet" type="text/css" href="editor-intelligence.css">
+    <link rel="stylesheet" type="text/css" href="project-workflow.css">
     <meta charset="utf-8" />
     <title>Bssembler</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -43,6 +47,9 @@
               </div>
               <div class="app-card-actions">
                 <button id="bscript-compile-v2" class="app-btn app-btn-small app-btn-accent" type="button" title="Compile Bscript into Bssembly and binary">Compile</button>
+                <button id="bscript-format" class="app-btn app-btn-small" type="button" title="Format Bscript (Shift+Alt+F)">Format</button>
+                <button id="bscript-cleanup" class="app-btn app-btn-small" type="button" title="Clean up trailing whitespace and blank lines">Cleanup</button>
+                <button id="bscript-goto-def" class="app-btn app-btn-small" type="button" title="Go to definition at the caret (F12 or Ctrl+Click)">Definition</button>
                 <button id="bscript-open" class="app-btn app-btn-small" type="button">Open</button>
                 <button id="bscript-save" class="app-btn app-btn-small hidden" type="button">Save</button>
                 <button id="bscript-save-as" class="app-btn app-btn-small" type="button">Save As</button>
@@ -58,6 +65,10 @@
                   <code id="bscript-syntax" class="syntax" aria-hidden="true"></code>
                 </div>
               </div>
+            </div>
+            <div id="ei-statusbar" role="status" aria-live="polite">
+              <span id="ei-cursor-pos">Ln 1, Col 1</span>
+              <span id="ei-status-msg" data-state="idle">Ready</span>
             </div>
           </section>
 
@@ -117,6 +128,37 @@
               <span class="app-badge">Compiler</span>
             </div>
             <div id="compiler-errors" role="status" aria-live="polite"></div>
+            <div id="ei-diagnostics" class="ei-diagnostics" role="list" aria-label="Editor diagnostics"></div>
+          </section>
+
+          <section class="app-card ei-card" id="editor-intelligence-card" aria-labelledby="ei-heading">
+            <div class="app-card-head">
+              <h2 id="ei-heading">Code health</h2>
+              <span id="ei-status" class="app-badge" data-state="ok">Live</span>
+            </div>
+            <div class="ei-body">
+              <div class="ei-meter" id="ei-register-meter" data-level="ok">
+                <div class="ei-meter-head">
+                  <span class="ei-meter-label">Registers</span>
+                  <span id="ei-register-text" class="ei-meter-value">— / 256</span>
+                </div>
+                <div class="ei-bar"><div id="ei-register-fill" class="ei-bar-fill"></div></div>
+                <div id="ei-register-breakdown" class="ei-meter-detail">Waiting for source</div>
+              </div>
+              <div class="ei-meter" id="ei-code-meter" data-level="ok">
+                <div class="ei-meter-head">
+                  <span class="ei-meter-label">Code size</span>
+                  <span id="ei-code-text" class="ei-meter-value">— B</span>
+                </div>
+                <div class="ei-bar"><div id="ei-code-fill" class="ei-bar-fill"></div></div>
+                <div id="ei-code-breakdown" class="ei-meter-detail">Waiting for source</div>
+              </div>
+              <div id="ei-warnings" class="ei-warnings" role="status"></div>
+              <div class="ei-help" id="ei-help" aria-live="polite">
+                <div class="ei-help-title">Help</div>
+                <div id="ei-help-body" class="ei-help-body"><div class="ei-help-muted">Place the caret on a function or variable to see details.</div></div>
+              </div>
+            </div>
           </section>
 
           <div id="documentation">
@@ -132,6 +174,8 @@
                 <a href="./meshEditor/" target="_blank" rel="noopener"><span>Mesh builder</span><span aria-hidden="true">↗</span></a>
                 <a href="./soundEditor/" target="_blank" rel="noopener"><span>Sound studio</span><span aria-hidden="true">↗</span></a>
                 <a href="./spriteEditor/" target="_blank" rel="noopener"><span>Sprite &amp; tile studio</span><span aria-hidden="true">↗</span></a>
+                <a href="./dataPacker/" target="_blank" rel="noopener"><span>Data packer</span><span aria-hidden="true">↗</span></a>
+                <a href="./testLab/" target="_blank" rel="noopener"><span>Test &amp; capture lab</span><span aria-hidden="true">↗</span></a>
               </div>
             </section>
 
@@ -517,5 +561,7 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
         </div>
       </div>
     </div>
+    <div id="ei-autocomplete" class="ei-popup hidden" role="listbox" aria-label="Bscript completions"></div>
+    <div id="ei-signature" class="ei-signature hidden" role="status"></div>
   </body>
 </html>

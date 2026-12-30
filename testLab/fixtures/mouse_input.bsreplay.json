@@ -1,0 +1,76 @@
+{
+  "format": "bsreplay",
+  "version": 1,
+  "name": "Mouse move + click (built-in)",
+  "description": "Moves the pointer to (40,50), presses the left button at frame 2, releases at frame 3, then moves to (42,52).",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "sourceName": "fixtures/mouse_input.bs",
+  "source": "; mouse_input.bsreplay - deterministic mouse replay fixture script.\n; Paints at MPOS and draws a click marker at (10,20) while MBTN(0) is held.\noclk(1)\ncol(12)\nvar mx = 0\nvar my = 0\nvar click = 0\nloc:loop\nmpos(mx, my)\npnt(mx, my)\nmbtn(0, click)\nneq(click, 0, to:down)\njmp(to:skip)\nloc:down\npnt(10, 20)\nloc:skip\nsyn()\njmp(to:loop)\n",
+  "romText": "",
+  "settings": {
+    "frames": 5,
+    "maxInstructionsPerFrame": 50000,
+    "seed": 305441741,
+    "scale": 2,
+    "frameIntervalMs": 16
+  },
+  "events": [
+    {
+      "type": "mousemove",
+      "atFrame": 1,
+      "tMs": null,
+      "x": 40,
+      "y": 50,
+      "button": 0,
+      "buttons": 0,
+      "seq": 0
+    },
+    {
+      "type": "mousedown",
+      "atFrame": 2,
+      "tMs": null,
+      "x": 40,
+      "y": 50,
+      "button": 0,
+      "buttons": 1,
+      "seq": 1
+    },
+    {
+      "type": "mouseup",
+      "atFrame": 3,
+      "tMs": null,
+      "x": 40,
+      "y": 50,
+      "button": 0,
+      "buttons": 0,
+      "seq": 2
+    },
+    {
+      "type": "mousemove",
+      "atFrame": 4,
+      "tMs": null,
+      "x": 42,
+      "y": 52,
+      "button": 0,
+      "buttons": 0,
+      "seq": 3
+    }
+  ],
+  "notes": "",
+  "result": {
+    "framesRun": 5,
+    "halted": false,
+    "timedOut": false,
+    "budgetExceeded": false,
+    "binaryBytes": 40,
+    "bits": 320,
+    "cursor": 37,
+    "instructions": 40,
+    "screenHash": "7b98c48535ed7671",
+    "lit": 4,
+    "ramHash": "12865e5977ed8e51",
+    "regsHash": "8b7eec4870521422",
+    "romHash": "fd3cc03d4997a80e",
+    "log": []
+  }
+}

@@ -1,5 +1,5 @@
 const addResourcesToCache = async (resources) => {
-  const cache = await caches.open("v8");
+  const cache = await caches.open("v9");
   await cache.addAll(resources);
 };
 
@@ -12,15 +12,22 @@ self.addEventListener("install", (event) => {
       "./documentation.js",
       "./style.css",
       "./documentation.css",
+      "./editor-intelligence.css",
+      "./project-workflow.css",
       "./memory.html",
       "./memory-window.css",
       "./sketch.js",
       "./bitmap_font.js",
       "./emulator.js",
+      "./debugger.js",
       "./index.js",
       "./parser.js",
       "./tokenizer.js",
       "./codegen.js",
+      "./editor-intelligence.js",
+      "./editor-intelligence-core.js",
+      "./project-workflow-core.js",
+      "./project-workflow.js",
       "./FIXEDSYS.ttf",
       "./favicon.ico",
     ]),
@@ -28,7 +35,7 @@ self.addEventListener("install", (event) => {
 });
 
 const putInCache = async (request, response) => {
-  const cache = await caches.open("v8");
+  const cache = await caches.open("v9");
   await cache.put(request, response);
 };
 

@@ -69,6 +69,12 @@ let uvHoverCorner = null;
 let uvHoverUV = null;
 let uvTexBitmap = null;
 let uvTexBitmapId = null;
+let uvSelectedCorner = null;
+let uvInputSession = null;
+const UV_HISTORY_LIMIT = 60;
+const uvHistory = { undo: [], redo: [] };
+let modelRevision = 0;
+const decodedCache = new WeakMap();
 
 const currentMesh = () => project.meshes[clamp(project.current, 0, project.meshes.length - 1)];
 const textureById = (id) => project.textures.find((t) => t.id === id) || null;
@@ -83,6 +89,7 @@ function invalidateTextureCache(id) {
   else textureBlockCache.clear();
   if (!id || id === uvTexBitmapId) { uvTexBitmap = null; uvTexBitmapId = null; }
   uvBgDirty = true;
+  modelRevision++;
   if (ui.tab === "uv") markDirty();
 }
 
@@ -359,6 +366,17 @@ function syncCameraControls() {
   $("cam-bg").value = cam.bg;
 }
 
+function cachedDecodedMesh(mesh, tex, parsedTexture) {
+  const texId = tex ? tex.id : null;
+  const hit = decodedCache.get(mesh);
+  if (hit && hit.rev === modelRevision && hit.texId === texId && hit.parsed === parsedTexture) {
+    return hit.dec;
+  }
+  const dec = decodeMesh(mesh, parsedTexture);
+  decodedCache.set(mesh, { rev: modelRevision, texId, parsed: parsedTexture, dec });
+  return dec;
+}
+
 function drawScene() {
   const cam = project.camera;
   renderer.setCameraFromWorld(cam);
@@ -372,7 +390,8 @@ function drawScene() {
     if (!mesh.visible) { analyses.push(null); continue; }
     const tex = meshTexture(mesh);
     const texInfo = tex ? getTextureBlockInfo(tex) : null;
-    const dec = decodeMesh(mesh, texInfo && texInfo.parsed ? texInfo.parsed : null);
+    const parsed = texInfo && texInfo.parsed ? texInfo.parsed : null;
+    const dec = cachedDecodedMesh(mesh, tex, parsed);
     const tr = renderTransform(mesh);
     renderer.drawMesh(dec, tr);
     analyses.push({ mesh, tr, analysis: renderer.analyzeMesh(dec, tr) });
@@ -563,9 +582,13 @@ function scheduleSave() {
 
 // Called after any model/camera/transform edit.
 function touch(opts = {}) {
+  modelRevision++;
   markDirty();
   scheduleSave();
   if (opts.structural) {
+    resetUVHistory();
+    uvSelectedCorner = null;
+    uvInputSession = null;
     rebuildMeshList();
     rebuildVertexList();
     rebuildTriangleList();
@@ -720,7 +743,12 @@ function setSelectedVertex(index, opts = {}) {
 
 function setSelectedTri(index) {
   const m = currentMesh();
-  selectedTri = (index === null || index === undefined || !m.tris[index]) ? null : index;
+  const next = (index === null || index === undefined || !m.tris[index]) ? null : index;
+  if (next !== selectedTri) {
+    uvSelectedCorner = null;
+    uvInputSession = null;
+  }
+  selectedTri = next;
   if (selectedTri !== null) selectedVertex = null;
   syncSelectionClasses();
   updateCountsAndStatus();
@@ -1416,6 +1444,10 @@ function bindTextures() {
         boxProjectUVs(m, tex, tiles);
       }
     }
+    modelRevision++;
+    resetUVHistory();
+    uvSelectedCorner = null;
+    uvInputSession = null;
     if (ui.tab === "uv") syncUVPanel();
     updateCountsAndStatus();
     markDirty();
@@ -1457,6 +1489,125 @@ function bindTextures() {
 
 const UV_CORNER_COLORS = ["#ffd84a", "#ff8b6b", "#7dff9b"];
 
+function cloneUVTable(uvs) {
+  if (!Array.isArray(uvs)) return null;
+  return uvs.map((u) => (Array.isArray(u) ? u.slice(0, 6) : [0, 0, 0, 0, 0, 0]));
+}
+
+function uvTablesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    for (let k = 0; k < 6; k++) {
+      if ((Number(a[i] && a[i][k]) || 0) !== (Number(b[i] && b[i][k]) || 0)) return false;
+    }
+  }
+  return true;
+}
+
+function makeUVHistoryEntry(before, after, meshIndex = project.current) {
+  if (!before || !after || uvTablesEqual(before, after)) return null;
+  return { meshIndex, before: cloneUVTable(before), after: cloneUVTable(after) };
+}
+
+function updateUVHistoryButtons() {
+  const undo = $("uv-undo"), redo = $("uv-redo");
+  if (undo) undo.disabled = uvHistory.undo.length === 0;
+  if (redo) redo.disabled = uvHistory.redo.length === 0;
+}
+
+function resetUVHistory() {
+  uvHistory.undo.length = 0;
+  uvHistory.redo.length = 0;
+  uvInputSession = null;
+  updateUVHistoryButtons();
+}
+
+function pushUVHistoryEntry(entry) {
+  if (!entry) return false;
+  uvHistory.undo.push(entry);
+  if (uvHistory.undo.length > UV_HISTORY_LIMIT) uvHistory.undo.shift();
+  uvHistory.redo.length = 0;
+  updateUVHistoryButtons();
+  return true;
+}
+
+function finishUVInputHistory() {
+  const session = uvInputSession;
+  uvInputSession = null;
+  if (!session || session.meshIndex !== project.current) return;
+  const mesh = project.meshes[session.meshIndex];
+  if (!mesh) return;
+  pushUVHistoryEntry(makeUVHistoryEntry(session.before, cloneUVTable(mesh.uvs), session.meshIndex));
+}
+
+function applyUVHistoryEntry(entry, side) {
+  if (!entry || entry.meshIndex !== project.current) return false;
+  const mesh = project.meshes[entry.meshIndex];
+  if (!mesh) return false;
+  const source = side === "before" ? entry.before : entry.after;
+  if (!source) return false;
+  mesh.uvs = cloneUVTable(source);
+  uvInputSession = null;
+  if (selectedTri !== null && !mesh.tris[selectedTri]) {
+    selectedTri = mesh.tris.length ? clamp(selectedTri, 0, mesh.tris.length - 1) : null;
+  }
+  uvAfterEdit();
+  updateUVHistoryButtons();
+  return true;
+}
+
+function undoUV() {
+  finishUVInputHistory();
+  const entry = uvHistory.undo.pop();
+  if (!entry) { setTemporaryStatus("Nothing to undo in the UV editor."); updateUVHistoryButtons(); return; }
+  if (!applyUVHistoryEntry(entry, "before")) { updateUVHistoryButtons(); return; }
+  uvHistory.redo.push(entry);
+  updateUVHistoryButtons();
+  setTemporaryStatus("Undid UV edit.");
+}
+
+function redoUV() {
+  finishUVInputHistory();
+  const entry = uvHistory.redo.pop();
+  if (!entry) { setTemporaryStatus("Nothing to redo in the UV editor."); updateUVHistoryButtons(); return; }
+  if (!applyUVHistoryEntry(entry, "after")) { updateUVHistoryButtons(); return; }
+  uvHistory.undo.push(entry);
+  if (uvHistory.undo.length > UV_HISTORY_LIMIT) uvHistory.undo.shift();
+  updateUVHistoryButtons();
+  setTemporaryStatus("Redid UV edit.");
+}
+
+function nudgeUVSelection(deltaU, deltaV) {
+  const ctx = uvContext();
+  if (!ctx) return;
+  const { mesh } = ctx;
+  if (selectedTri === null || !Array.isArray(mesh.uvs) || !Array.isArray(mesh.uvs[selectedTri])) {
+    setTemporaryStatus("Select a triangle in the UV editor to nudge its UVs.");
+    return;
+  }
+  const u = mesh.uvs[selectedTri];
+  const before = cloneUVTable(mesh.uvs);
+  const du = Math.round(deltaU * UV_RAW_PER_TEXEL);
+  const dv = Math.round(deltaV * UV_RAW_PER_TEXEL);
+  if (uvSelectedCorner !== null) {
+    const iu = uvSelectedCorner * 2, iv = iu + 1;
+    u[iu] = clamp(u[iu] + du, 0, MAX_UV);
+    u[iv] = clamp(u[iv] + dv, 0, MAX_UV);
+  } else {
+    for (let c = 0; c < 3; c++) {
+      u[c * 2] = clamp(u[c * 2] + du, 0, MAX_UV);
+      u[c * 2 + 1] = clamp(u[c * 2 + 1] + dv, 0, MAX_UV);
+    }
+  }
+  const entry = makeUVHistoryEntry(before, cloneUVTable(mesh.uvs));
+  if (!entry) return;
+  pushUVHistoryEntry(entry);
+  uvDragChanged();
+  const target = uvSelectedCorner !== null ? `corner ${uvSelectedCorner}` : `triangle ${selectedTri}`;
+  setTemporaryStatus(`Nudged ${target} by (${deltaU}, ${deltaV}) texel.`);
+}
+
 function resetUVState() {
   uvView = { cx: null, cy: null, scale: null, key: null };
   uvBgDirty = true;
@@ -1465,6 +1616,9 @@ function resetUVState() {
   uvHoverUV = null;
   uvTexBitmap = null;
   uvTexBitmapId = null;
+  uvSelectedCorner = null;
+  resetUVHistory();
+  modelRevision++;
 }
 
 function fmtTexel(texel) {
@@ -1698,12 +1852,21 @@ function drawUVCanvas() {
     return pts;
   };
 
-  // Faint outlines of all other UV triangles.
+  // Faint outlines of all other UV triangles, batched into one path.
+  uvCtx.beginPath();
+  let hasOutline = false;
   for (let ti = 0; ti < mesh.tris.length; ti++) {
     if (ti === selectedTri) continue;
     const u = uvs[ti];
     if (!Array.isArray(u) || u.length < 6) continue;
-    traceTri(u);
+    const pts = uvTriScreenPoints(u);
+    uvCtx.moveTo(pts[0].x, pts[0].y);
+    uvCtx.lineTo(pts[1].x, pts[1].y);
+    uvCtx.lineTo(pts[2].x, pts[2].y);
+    uvCtx.closePath();
+    hasOutline = true;
+  }
+  if (hasOutline) {
     uvCtx.strokeStyle = "rgba(255,255,255,0.30)";
     uvCtx.lineWidth = 1;
     uvCtx.stroke();
@@ -1728,7 +1891,7 @@ function drawUVCanvas() {
     for (let c = 0; c < 3; c++) {
       const p = pts[c];
       const active = (uvDrag && uvDrag.type === "corner" && uvDrag.corner === c)
-        || (!uvDrag && uvHoverCorner === c);
+        || (!uvDrag && (uvHoverCorner === c || uvSelectedCorner === c));
       const r = active ? 9 : 7;
       if (active) {
         uvCtx.beginPath();
@@ -1811,6 +1974,8 @@ function updateUVInfo() {
   if (uvDrag) {
     if (uvDrag.type === "corner") txt += " · dragging corner";
     else if (uvDrag.type === "triangle") txt += " · sliding triangle";
+  } else if (uvSelectedCorner !== null && u) {
+    txt += ` · corner ${uvSelectedCorner} selected (arrows nudge it)`;
   }
   info.textContent = txt;
 }
@@ -1820,6 +1985,8 @@ function syncUVPanel() {
   if (!empty || !editor) return;
   const mesh = currentMesh();
   const tex = meshTexture(mesh);
+  if (selectedTri === null || !mesh.tris[selectedTri]) uvSelectedCorner = null;
+  updateUVHistoryButtons();
   if (!tex || !mesh.tris.length) {
     editor.classList.add("hidden");
     empty.classList.remove("hidden");
@@ -1853,6 +2020,7 @@ function syncUVPanel() {
 }
 
 function uvAfterEdit(msg) {
+  modelRevision++;
   markDirty();
   scheduleSave();
   updateCountsAndStatus();
@@ -1862,6 +2030,7 @@ function uvAfterEdit(msg) {
 }
 
 function uvDragChanged() {
+  modelRevision++;
   markDirty();
   scheduleSave();
   updateCountsAndStatus();
@@ -1872,11 +2041,15 @@ function uvDragChanged() {
 }
 
 function runUVTool(label, fn) {
+  finishUVInputHistory();
   const ctx = uvContext();
   if (!ctx) return;
   const indices = uvScopeIndices();
   if (indices === undefined) return;
+  const before = cloneUVTable(ctx.mesh.uvs);
   fn(ctx.mesh, ctx.tex, indices);
+  const entry = makeUVHistoryEntry(before, cloneUVTable(ctx.mesh.uvs));
+  if (entry) pushUVHistoryEntry(entry);
   uvAfterEdit(label);
 }
 
@@ -1958,19 +2131,23 @@ function bindUV() {
         if (!u || String(inp.value).trim() === "") return;
         const v = Number(inp.value);
         if (!Number.isFinite(v)) return;
+        if (!uvInputSession) uvInputSession = { meshIndex: project.current, before: cloneUVTable(mesh.uvs) };
         u[c * 2 + axis] = uvRawFromTexel(v);
         uvDragChanged();
       });
       inp.addEventListener("change", () => {
         const mesh = currentMesh();
         const u = selectedTri !== null && Array.isArray(mesh.uvs) ? mesh.uvs[selectedTri] : null;
-        if (!u) return;
+        if (!u) { uvInputSession = null; return; }
         const v = Number(inp.value);
         if (String(inp.value).trim() !== "" && Number.isFinite(v)) {
+          if (!uvInputSession) uvInputSession = { meshIndex: project.current, before: cloneUVTable(mesh.uvs) };
           u[c * 2 + axis] = uvRawFromTexel(v);
-          uvAfterEdit();
+          uvDragChanged();
         }
+        finishUVInputHistory();
         inp.value = fmtUV(u[c * 2 + axis]);
+        updateUVInfo();
       });
     }
   }
@@ -2043,6 +2220,42 @@ function bindUV() {
     updateUVInfo();
   });
   $("uv-fit-tri").addEventListener("click", () => fitSelectedView());
+  $("uv-undo").addEventListener("click", () => undoUV());
+  $("uv-redo").addEventListener("click", () => redoUV());
+
+  // Keyboard: nudging, undo/redo. Only while the UV tab is open and no text
+  // field is focused; arrows go to the viewport when the pointer is over it.
+  window.addEventListener("keydown", (e) => {
+    if (ui.tab !== "uv" || isTextInputTarget(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      if (e.shiftKey) redoUV(); else undoUV();
+      return;
+    }
+    if (mod && !e.altKey && (e.key === "y" || e.key === "Y")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) redoUV();
+      return;
+    }
+    if (mod) return;
+    const dirs = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+      ArrowUp: [0, -1], ArrowDown: [0, 1],
+    };
+    const d = dirs[e.key];
+    if (!d) return;
+    if (viewportHovered && document.activeElement !== canvas) return;
+    const mesh = currentMesh();
+    if (!meshTexture(mesh) || selectedTri === null || !hasUsableUVs(mesh)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const step = e.shiftKey ? 4 : (e.altKey ? 0.25 : 1);
+    nudgeUVSelection(d[0] * step, d[1] * step);
+  });
 
   // Canvas interactions.
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -2089,19 +2302,25 @@ function bindUV() {
     if (hit.type === "corner") {
       e.preventDefault();
       uvHoverCorner = hit.corner;
+      uvSelectedCorner = hit.corner;
+      uvInputSession = null;
       uvDrag = {
         type: "corner", pointerId: e.pointerId, tri: hit.tri, corner: hit.corner,
         startX: p.x, startY: p.y, moved: false,
+        beforeUvs: cloneUVTable(mesh.uvs),
       };
     } else if (hit.type === "triangle") {
       e.preventDefault();
       if (hit.tri !== selectedTri) setSelectedTri(hit.tri);
+      uvSelectedCorner = null;
+      uvInputSession = null;
       const u = mesh.uvs[hit.tri];
       uvHoverCorner = null;
       uvDrag = {
         type: "triangle", pointerId: e.pointerId, tri: hit.tri,
         startX: p.x, startY: p.y, startTexel: screenToUV(p.x, p.y),
         startRaw: u ? u.slice(0, 6) : [0, 0, 0, 0, 0, 0], moved: false,
+        beforeUvs: cloneUVTable(mesh.uvs),
       };
     } else {
       e.preventDefault();
@@ -2188,8 +2407,13 @@ function bindUV() {
     if (!d) return;
     uvDrag = null;
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    if (d.moved && d.beforeUvs) {
+      pushUVHistoryEntry(makeUVHistoryEntry(d.beforeUvs, cloneUVTable(currentMesh().uvs), project.current));
+    }
     if (!cancelled && d.type === "panPending" && !d.moved) {
       // A plain left click on empty canvas clears the triangle selection.
+      uvSelectedCorner = null;
+      uvInputSession = null;
       if (selectedTri !== null) {
         setSelectedTri(null);
         canvas.style.cursor = "crosshair";
@@ -2297,6 +2521,9 @@ function bindMeshCard() {
     project.current = Number(btn.dataset.mesh);
     selectedVertex = null;
     selectedTri = null;
+    uvSelectedCorner = null;
+    uvInputSession = null;
+    resetUVHistory();
     syncControlsFromState();
     syncMeshCard();
     rebuildMeshList();
@@ -2592,23 +2819,33 @@ function bindFiles() {
     const slot = nextFreeSlot();
     if (slot < 0) { alert("All 16 mesh slots are in use — delete a mesh or change a slot first."); return; }
     try {
-      const mesh = parseObj(await file.text());
+      const refTex = currentTexture();
+      const mesh = parseObj(await file.text(), "#ffb060", refTex ? { texture: refTex } : {});
       if (!mesh.verts.length || !mesh.tris.length) { alert("No vertices/triangles found in the OBJ file."); return; }
       mesh.name = uniqueName(file.name.replace(/\.[^.]+$/, "").slice(0, 24) || "obj");
       mesh.slot = slot;
+      const uvNote = hasUsableUVs(mesh)
+        ? (refTex
+          ? ` UVs mapped to "${refTex.name}" (${refTex.width}×${refTex.height}); assign that texture to use them.`
+          : " UVs mapped to 16×16 texel space; assign a 16×16 texture or re-project UVs if needed.")
+        : "";
       project.meshes.push(mesh);
       project.current = project.meshes.length - 1;
       selectedVertex = null; selectedTri = null;
       syncControlsFromState(); syncMeshCard();
       switchTab("verts");
       touch({ structural: true });
-      setTemporaryStatus(`Imported OBJ as slot ${slot} "${mesh.name}": ${mesh.verts.length} verts, ${mesh.tris.length} tris. Use "Fix winding" if faces are culled.`);
+      setTemporaryStatus(`Imported OBJ as slot ${slot} "${mesh.name}": ${mesh.verts.length} verts, ${mesh.tris.length} tris.${uvNote} Use "Fix winding" if faces are culled.`);
     } catch (err) {
       alert("Could not import OBJ: " + (err && err.message ? err.message : err));
     }
   });
   $("file-obj-export").addEventListener("click", () => {
-    downloadFile(safeFilename(currentMesh().name, ".obj"), exportObj(currentMesh()), "text/plain");
+    const mesh = currentMesh();
+    downloadFile(safeFilename(mesh.name, ".obj"), exportObj(mesh, meshTexture(mesh)), "text/plain");
+    setTemporaryStatus(hasUsableUVs(mesh)
+      ? `Exported OBJ with UVs for "${mesh.name}"${meshTexture(mesh) ? " (normalized to its texture size)" : " (16×16 reference)"}.`
+      : `Exported geometry-only OBJ for "${mesh.name}".`);
   });
   $("file-new").addEventListener("click", () => {
     if (!confirm("Replace the current project with a fresh cube project? Save first if you want to keep it.")) return;
@@ -3067,6 +3304,7 @@ function init() {
   bindTriangleTable();
   bindTextures();
   bindUV();
+  updateUVHistoryButtons();
   bindTools();
   bindFiles();
   bindTabs();

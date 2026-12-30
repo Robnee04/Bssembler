@@ -126,10 +126,6 @@
         state.suppressCompileRecord = false;
       }
     }
-    var bssEl = $('bssembly-code');
-    if (bssEl && window.updateLines && Array.isArray(window.bssemblyLines)) {
-      // The compiler listener updates in most flows; this is only a fallback.
-    }
   }
 
   function applyProjectRom(project) {

@@ -1,0 +1,11 @@
+; demo_animation.bs - deterministic frame animation for Test Lab previews, GIF capture, and regression.
+; Each frame clears the screen and draws a vertical bar that walks across the screen.
+oclk(1)
+var x = 0
+loc:frame
+clb()
+col(12)
+lft(x, 0, x, 255)
+inc(x)
+syn()
+jmp(to:frame)

@@ -1,5 +1,10 @@
 import { Parser } from "./parser.js";
 import { Codegen, Bssemblygen } from "./codegen.js";
+import {
+  initEditorIntelligence,
+  notifyEditorCompile,
+  notifyEditorAssembly,
+} from "./editor-intelligence.js";
 
 const parser = new Parser();
 
@@ -89,6 +94,14 @@ function compileBscript(code) {
         assemblyLineCount: displayLines.length,
       });
     }
+    notifyEditorCompile({
+      ok: true,
+      source: originalSource,
+      assembly: displayCode,
+      generator: bssemblygen,
+      sourceLineOffset: leadingLines,
+      lineMap: displayMap,
+    });
     return true;
   } catch (error) {
     console.log(error);
@@ -97,12 +110,20 @@ function compileBscript(code) {
     if(window.BssDebug && typeof window.BssDebug.clearCompileInfo === "function") {
       window.BssDebug.clearCompileInfo();
     }
+    notifyEditorCompile({
+      ok: false,
+      source: originalSource,
+      message: error && error.message ? error.message : String(error),
+      error,
+    });
     return false;
   }
 }
 
+initEditorIntelligence();
 compileBscript(bscriptElt.value);
 bssembly(bssemblyElt.value);
+notifyEditorAssembly(binary.value);
 readable(bssemblyElt.value); 
 updateLines(binaryLines, binary.value);
 document.getElementById("bscript-syntax").innerHTML = syntaxBscript(bscriptElt.value);
@@ -114,6 +135,7 @@ document.getElementById("bscript-compile-v2").addEventListener("click", () => {
   localStorage.setItem("bscript", bscriptElt.value);
   compileBscript(bscriptElt.value);
   bssembly(bssemblyElt.value);
+  notifyEditorAssembly(binary.value);
   readable(bssemblyElt.value);
 });
 
@@ -127,6 +149,7 @@ document.getElementById("debug-open").addEventListener("click", () => {
   const ok = compileBscript(bscriptElt.value);
   if(!ok) return;
   bssembly(bssemblyElt.value);
+  notifyEditorAssembly(binary.value);
   readable(bssemblyElt.value);
   if(window.BssDebug) window.BssDebug.openFromEditor();
 });
@@ -145,6 +168,7 @@ document.getElementById("binary-emulate-v2").addEventListener("click", () => {
   if(bssemblyElt.value != "") {
 	bssembly(bssemblyElt.value);
   }
+  notifyEditorAssembly(binary.value);
   readable(bssemblyElt.value);
   emulate(binary.value);
   document.getElementById("screen").focus({ preventScroll: true });

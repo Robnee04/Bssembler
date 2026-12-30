@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Bssembler Data Packer &amp; Manifest Studio - build strings, palettes, vertex/entity tables and ROM payloads for Bscript.">
+  <title>Data Packer &amp; Manifest Studio - Bssembler</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./data-core.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">DP</span>
+      <div class="brand-text">
+        <h1>Data Packer &amp; Manifest Studio</h1>
+        <p>Bssembler data tables, RAM/ROM layout planner and address patcher</p>
+      </div>
+    </div>
+    <nav class="top-actions" aria-label="Project actions">
+      <span id="autosave-state" class="pill" title="Saved in this browser under localStorage key bsDataPacker.project.v1">Autosave ready</span>
+      <button type="button" id="btn-undo" class="btn ghost" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+      <button type="button" id="btn-redo" class="btn ghost" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <button type="button" id="btn-new-project" class="btn ghost" title="Start a new empty project">New</button>
+      <button type="button" id="btn-demo-project" class="btn ghost" title="Load the built-in demo data pack">Demo</button>
+      <button type="button" id="btn-save-project" class="btn ghost" title="Download a .bspack.json project">Save .json</button>
+      <button type="button" id="btn-load-project" class="btn ghost" title="Open a .bspack.json project">Load</button>
+      <a class="btn ghost" href="../index.html">← Bssembler</a>
+      <a class="btn ghost" href="../documentation.html" target="_blank" rel="noopener">Docs ↗</a>
+    </nav>
+  </header>
+
+  <nav class="mode-bar" aria-label="Data Packer workspace" role="tablist">
+    <button type="button" class="mode-tab active" id="mode-tables" data-mode="tables" role="tab" aria-selected="true">
+      <span class="mode-title">Data Builder</span>
+      <span class="mode-tag">tables</span>
+      <span class="mode-desc">Create strings, palettes, vertex/entity records, lookup tables and raw bytes</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-planner" data-mode="planner" role="tab" aria-selected="false">
+      <span class="mode-title">Layout Planner</span>
+      <span class="mode-tag">RAM / ROM map</span>
+      <span class="mode-desc">Visualise RAM and ROM placement, alignment, overlaps and loader cost</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-export" data-mode="export" role="tab" aria-selected="false">
+      <span class="mode-title">Export &amp; Patch</span>
+      <span class="mode-tag">Bscript / ROM</span>
+      <span class="mode-desc">put16 loader snippet, BSROM, .bin, manifests, constants and source patching</span>
+    </button>
+  </nav>
+
+  <main>
+    <!-- ============================================================ TABLES -->
+    <section id="workspace-tables" class="workspace" aria-label="Data table builder">
+      <aside class="sidebar left" aria-label="Project and layout settings">
+        <section class="card">
+          <div class="card-head"><h2>Project</h2><span class="muted">.bspack.json</span></div>
+          <div class="card-body">
+            <label class="field">Title
+              <input type="text" id="project-title" maxlength="80" spellcheck="false" autocomplete="off">
+            </label>
+            <p class="hint">Projects autosave in this browser. Use Save .json / Load to keep or move a <code>.bspack.json</code> file.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>RAM &amp; ROM layout</h2></div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label>Data base
+                <input type="number" id="layout-data-base" min="0" max="65535" step="1" inputmode="numeric">
+              </label>
+              <label>Code reserve end
+                <input type="number" id="layout-code-reserve" min="0" max="65536" step="1" inputmode="numeric">
+              </label>
+              <label>Default alignment
+                <select id="layout-alignment"></select>
+              </label>
+              <label>RAM limit
+                <input type="number" id="layout-ram-limit" min="0" max="65536" step="1" inputmode="numeric">
+              </label>
+              <label>Default ROM bank
+                <input type="number" id="layout-rom-bank" min="0" max="255" step="1" inputmode="numeric">
+              </label>
+              <label>Default ROM offset
+                <input type="number" id="layout-rom-offset" min="0" max="65535" step="1" inputmode="numeric">
+              </label>
+            </div>
+            <p class="hint" id="layout-hint"></p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Add table</h2></div>
+          <div class="card-body">
+            <label class="field">Table type
+              <select id="table-add-type"></select>
+            </label>
+            <div class="button-row" style="margin-top:8px">
+              <button type="button" id="table-add" class="btn primary">+ Add table</button>
+              <button type="button" id="btn-export-shortcut" class="btn">Export →</button>
+            </div>
+            <p class="hint">Tables are placed in project order. Use the arrows in the table list to reorder them.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Tables and editor">
+        <div class="card">
+          <div class="card-head">
+            <h2>Tables</h2>
+            <span class="muted" id="table-count"></span>
+          </div>
+          <div class="card-body table-list-body">
+            <div id="table-list" class="table-list" role="listbox" aria-label="Data tables"></div>
+          </div>
+        </div>
+
+        <div class="card editor-card">
+          <div class="card-head">
+            <div class="editor-heading">
+              <h2 id="editor-title">Table editor</h2>
+              <span class="muted" id="editor-subtitle"></span>
+            </div>
+            <div class="button-row">
+              <button type="button" id="editor-dup" class="btn" title="Duplicate the selected table">Duplicate</button>
+              <button type="button" id="editor-del" class="btn danger" title="Delete the selected table">Delete</button>
+            </div>
+          </div>
+          <div class="card-body" id="editor-body">
+            <div id="table-editor"></div>
+            <p class="hint" id="editor-meta-hint"></p>
+            <p class="hint" id="editor-type-hint"></p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Layout summary and generated constants">
+        <section class="card">
+          <div class="card-head"><h2>Layout summary</h2></div>
+          <div class="card-body" id="layout-stats"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Checks</h2><span class="muted" id="check-count"></span></div>
+          <div class="card-body" id="check-list"></div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <h2>Constants preview</h2>
+            <button type="button" id="constants-copy" class="btn tiny">Copy</button>
+          </div>
+          <div class="card-body">
+            <textarea id="constants-preview" class="mini-code" readonly spellcheck="false" wrap="off" aria-label="Generated Bscript constants"></textarea>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- =========================================================== PLANNER -->
+    <section id="workspace-planner" class="workspace hidden" aria-label="Layout planner">
+      <section class="center planner-main" aria-label="Memory maps">
+        <div class="card">
+          <div class="card-head"><h2>RAM map</h2><span class="muted" id="ram-map-caption"></span></div>
+          <div class="card-body" id="ram-map"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>ROM bank map</h2><span class="muted" id="rom-map-caption"></span></div>
+          <div class="card-body" id="rom-map"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Table placement</h2><span class="muted">deterministic layout order</span></div>
+          <div class="card-body" id="planner-table"></div>
+        </div>
+      </section>
+      <aside class="sidebar right" aria-label="Planner diagnostics">
+        <section class="card">
+          <div class="card-head"><h2>Stats</h2></div>
+          <div class="card-body" id="planner-stats"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Checks</h2></div>
+          <div class="card-body" id="planner-checks"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Legend</h2></div>
+          <div class="card-body">
+            <ul class="map-legend">
+              <li><span class="legend-swatch seg-code"></span> Reserved code region (0 .. code reserve end)</li>
+              <li><span class="legend-swatch seg-ram"></span> RAM table</li>
+              <li><span class="legend-swatch seg-rom"></span> ROM table</li>
+              <li><span class="legend-swatch seg-free"></span> Free / unused space</li>
+              <li><span class="legend-swatch seg-over"></span> Overlap or out-of-limit region</li>
+            </ul>
+            <p class="hint">Each bar is linear across the full 64 KB address space (256 banks of 64 KB for ROM). Hover a block for its label, range and size.</p>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================================ EXPORT -->
+    <section id="workspace-export" class="workspace export-workspace hidden" aria-label="Export and source patching">
+      <aside class="sidebar left" aria-label="Patch source">
+        <section class="card">
+          <div class="card-head"><h2>Patch source</h2></div>
+          <div class="card-body">
+            <label class="field">Bscript source containing managed constants
+              <textarea id="patch-source" class="mini-code patch-input" spellcheck="false" wrap="off" placeholder="; Paste your Bscript source here. Managed constants such as&#10;; var TITLE_STR_ADDR:u16 = 3200u16&#10;; are updated in place without touching unrelated lines."></textarea>
+            </label>
+            <label class="check-label" style="margin-top:7px">
+              <input type="checkbox" id="patch-append" checked> Append missing managed constants
+            </label>
+            <div class="button-row wrap" style="margin-top:8px">
+              <button type="button" id="patch-run" class="btn primary">Patch source</button>
+              <button type="button" id="patch-load-snippet" class="btn" title="Load the current generated snippet into the source box">Load snippet</button>
+              <button type="button" id="patch-clear" class="btn">Clear</button>
+            </div>
+            <p class="hint">A marked block between <code>; &gt;&gt;&gt; BSSEMBLER DATA MANIFEST &gt;&gt;&gt;</code> and <code>; &lt;&lt;&lt; BSSEMBLER DATA MANIFEST &lt;&lt;&lt;</code> is replaced as a unit; otherwise typed <code>var NAME:u16 = valueu16</code> lines for managed names are updated in place.</p>
+            <div id="patch-summary" class="patch-summary"></div>
+            <div id="patch-diff" class="patch-diff"></div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Generated export output">
+        <div class="card export-card">
+          <div class="export-tabs" id="export-tabs" role="tablist" aria-label="Export format">
+            <button type="button" class="export-tab active" data-tab="snippet" role="tab" aria-selected="true">Bscript snippet</button>
+            <button type="button" class="export-tab" data-tab="constants" role="tab" aria-selected="false">Constants</button>
+            <button type="button" class="export-tab" data-tab="manifest-json" role="tab" aria-selected="false">Manifest JSON</button>
+            <button type="button" class="export-tab" data-tab="manifest-text" role="tab" aria-selected="false">Manifest text</button>
+            <button type="button" class="export-tab" data-tab="bsrom" role="tab" aria-selected="false">BSROM 1</button>
+            <button type="button" class="export-tab" data-tab="bin" role="tab" aria-selected="false">Binary .bin</button>
+            <button type="button" class="export-tab" data-tab="patched" role="tab" aria-selected="false">Patched source</button>
+          </div>
+          <div class="pixel-toolbar export-toolbar">
+            <div class="export-heading">
+              <h2 id="export-title">Generated output</h2>
+              <p class="hint" id="export-summary"></p>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="export-copy" class="btn">Copy text</button>
+              <button type="button" id="export-download" class="btn primary">Download</button>
+            </div>
+          </div>
+          <textarea id="export-text" class="export-text" readonly spellcheck="false" wrap="off" aria-label="Generated export output"></textarea>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Export diagnostics">
+        <section class="card">
+          <div class="card-head"><h2>Stats</h2></div>
+          <div class="card-body" id="export-stats"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Checks</h2></div>
+          <div class="card-body" id="export-checks"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Manifest</h2></div>
+          <div class="card-body" id="export-manifest"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <input type="file" id="file-project" accept=".bspack.json,.json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

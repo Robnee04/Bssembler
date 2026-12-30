@@ -1,0 +1,54 @@
+{
+  "format": "bsreplay",
+  "version": 1,
+  "name": "Key A press (built-in)",
+  "description": "Presses A for frames 1-2, releases at frame 3, and tracks mouse position at (0,0).",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "sourceName": "fixtures/key_input.bs",
+  "source": "; key_input.bs - deterministic keyboard replay fixture script.\n; Holds BTN(65) = A to paint two marker pixels while the key is down.\noclk(1)\ncol(4)\nvar held = 0\nvar mx = 0\nvar my = 0\nloc:loop\nbtn(65, held)\nneq(held, 0, to:draw)\njmp(to:skip)\nloc:draw\npnt(10, 10)\npnt(10, 11)\nloc:skip\nmpos(mx, my)\npnt(mx, my)\nsyn()\njmp(to:loop)\n",
+  "romText": "",
+  "settings": {
+    "frames": 4,
+    "maxInstructionsPerFrame": 50000,
+    "seed": 305441741,
+    "scale": 2,
+    "frameIntervalMs": 16
+  },
+  "events": [
+    {
+      "type": "keydown",
+      "atFrame": 1,
+      "tMs": null,
+      "which": 65,
+      "key": "A",
+      "code": "KeyA",
+      "seq": 0
+    },
+    {
+      "type": "keyup",
+      "atFrame": 3,
+      "tMs": null,
+      "which": 65,
+      "key": "A",
+      "code": "KeyA",
+      "seq": 1
+    }
+  ],
+  "notes": "",
+  "result": {
+    "framesRun": 4,
+    "halted": false,
+    "timedOut": false,
+    "budgetExceeded": false,
+    "binaryBytes": 46,
+    "bits": 368,
+    "cursor": 43,
+    "instructions": 36,
+    "screenHash": "3163c559f9ac816d",
+    "lit": 3,
+    "ramHash": "166d0135b8553b45",
+    "regsHash": "897128eaae697554",
+    "romHash": "fd3cc03d4997a80e",
+    "log": []
+  }
+}

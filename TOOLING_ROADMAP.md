@@ -11,15 +11,18 @@ Tracking ideas for tools that would strengthen the Bscript / Bssembly workflow.
 - **Mesh Builder** — visual mesh authoring for `MESHDEF`/`MESH`, with Bscript export.
 - **Sound Studio** — five-channel tracker and SFX bank for `WAVE`/`SNDC`, Web Audio preview, `.bssound.json` projects, standalone/reusable/ROM/data/snippet exports.
 - **Sprite & Tile Studio** — multi-frame sprite sheets with animations, PNG slicing, palette-indexed tilesets, tilemaps with entities/spawn, RAM/BSROM/raycaster exports, Bitmap Drawer/ROM Editor handoff.
+- **Data Packer & Manifest Studio** — string/table builders, layout planner, `put16`/BSROM/`.bin` exports, address manifest/constants and source patching.
+- **Test & Capture Lab** — deterministic regression runner, input recording/replay fixtures, RAM/register/ROM snapshots with diff/time travel, PNG and animated GIF capture.
+- **Projects workflow** — examples gallery, templates, recent files, multi-file `.bsproj.json` manifests, palette/source/ROM/assets bundling and LZ1 share links.
 - **Benchmarks** — emulator/raycaster performance benchmarks and probes.
 
 ## Stages
 
 Each category is a numbered stage so items can be referenced consistently (for example, “Stage 3: sprite/tileset/level tools”).
 
-### Stage 1 — Source-level debugger and profiler (status: mostly complete; highest impact)
+### Stage 1 — Source-level debugger and profiler (status: done — `debugger.js` + editor code-health meters)
 
-`HALT` and the emulator inspector exist, but there is no complete debugging workflow:
+`HALT`, the emulator inspector and the editor intelligence meters provide a complete debugging workflow:
 
 - [x] Breakpoints placed in Bscript / Bssembly, with pause and resume
 - [x] Step / step-over / run-to-cursor
@@ -27,9 +30,7 @@ Each category is a numbered stage so items can be referenced consistently (for e
 - [x] Named registers/variables instead of raw register numbers
 - [x] Watch values, memory watchpoints, and location/stack view
 - [x] Per-frame instruction hot spots and frame-time breakdown
-- [ ] Register-pressure and code-size display tied to source locations
-
-This would make the biggest difference for raycaster-sized programs.
+- [x] Register-pressure and code-size display tied to source locations
 
 ### Stage 2 — Sound and music editor (status: done — `soundEditor/`)
 
@@ -53,54 +54,56 @@ Implemented as **Sprite & Tile Studio**, a standalone collection editor for exis
 - [x] Raycaster-specific map and entity-table exporter
 - [x] Sprite sheet / atlas import and slicing
 
-### Stage 4 — Data, string, and table packer (status: planned)
+### Stage 4 — Data, string, and table packer (status: done — `dataPacker/`)
 
-A lot of Bscript authoring involves generating payload bytes and address constants:
+Implemented as **Data Packer & Manifest Studio**, a standalone editor for generating Bscript data payloads and address manifests (`examples/data_demo.bspack.json`, 498 headless checks):
 
-- [ ] String/table builder that emits `put16` blocks or ROM payloads with correct `u16` addresses
-- [ ] Vertex, palette, entity, and lookup-table generators
-- [ ] Automatic label/address manifest and Bscript constant definitions
-- [ ] Data layout planner that keeps tables clear of code and reports RAM usage
-- [ ] Address patching when code or data sizes change
+- [x] String/table builder that emits `put16` blocks or ROM payloads with correct `u16` addresses
+- [x] Vertex, palette, entity, and lookup-table generators
+- [x] Automatic label/address manifest and Bscript constant definitions
+- [x] Data layout planner that keeps tables clear of code and reports RAM usage
+- [x] Address patching when code or data sizes change
 
-### Stage 5 — Editor intelligence (status: planned)
+### Stage 5 — Editor intelligence (status: done — `editor-intelligence*.js/.css`)
 
-The compiler currently feels mostly textual:
+Implemented directly in the main editor (`editor-intelligence-core.js`, `editor-intelligence.js`, 960 headless checks):
 
-- [ ] Errors linked to source line and column
-- [ ] Inline documentation, signature help, and autocomplete for Bscript functions
-- [ ] Type warnings (`u8` vs `u16` operands, overflowing literals)
-- [ ] Register-pressure and code-size meter before compiling
-- [ ] Formatter and cleanup tools
-- [ ] Go-to-definition for labels and variables
+- [x] Errors linked to source line and column
+- [x] Inline documentation, signature help, and autocomplete for Bscript functions
+- [x] Type warnings (`u8` vs `u16` operands, overflowing literals)
+- [x] Register-pressure and code-size meter before compiling
+- [x] Formatter and cleanup tools
+- [x] Go-to-definition for labels and variables
 
-### Stage 6 — Testing, capture, and snapshots (status: planned)
+### Stage 6 — Testing, capture, and snapshots (status: done — `testLab/`)
 
-Useful once programs get larger:
+Implemented as **Test & Capture Lab**, a standalone deterministic harness around the real compiler and emulator (`testLab/README.md`, 298 headless checks, 9 bundled regression cases):
 
-- [ ] Input recording/replay for deterministic game testing
-- [ ] RAM/register/ROM snapshots with diffing
-- [ ] Time-travel stepping from snapshots
-- [ ] Automated example regression runner with expected screen hashes/logs
-- [ ] Screenshot / animated GIF capture from the emulator
-- [ ] Replay fixtures for input-heavy examples
+- [x] Input recording/replay for deterministic game testing
+- [x] RAM/register/ROM snapshots with diffing
+- [x] Time-travel stepping from snapshots
+- [x] Automated example regression runner with expected screen hashes/logs
+- [x] Screenshot / animated GIF capture from the emulator
+- [x] Replay fixtures for input-heavy examples
 
-### Stage 7 — Project and example workflow (status: planned)
+### Stage 7 — Project and example workflow (status: done — `project-workflow*.js/.css`, `examples/gallery.json`, `templates/`)
 
-- [ ] Examples gallery with thumbnails and one-click load
-- [ ] Templates for games, effects, sound, and ROM assets
-- [ ] Recent files and simple project folder / multi-file support
-- [ ] Shareable links or self-contained project export
-- [ ] Project manifest tying together source, ROM, palette, and asset files
+Implemented as the main page's **Projects** panel (293 headless checks):
+
+- [x] Examples gallery with thumbnails and one-click load
+- [x] Templates for games, effects, sound, and ROM assets
+- [x] Recent files and simple project folder / multi-file support
+- [x] Shareable links or self-contained project export
+- [x] Project manifest tying together source, ROM, palette, and asset files
 
 ## Stage order
 
-1. **Stage 1 — Source-level debugger and source mapping** — mostly done (`debugger.js`; remaining: register-pressure/code-size display)
-2. **Stage 2 — Sound and music editor** — done (`soundEditor/`; remaining: non-blocking SFX scheduler export)
+1. **Stage 1 — Source-level debugger and source mapping** — done (`debugger.js` + code-health register/code-size meter)
+2. **Stage 2 — Sound and music editor** — done (`soundEditor/`; optional future non-blocking SFX scheduler export)
 3. **Stage 3 — Sprite / tileset / tilemap tooling** — done (`spriteEditor/`; `examples/sprite_demo.bssprites.json`)
-4. **Stage 4 — Data packer and address manifest** — next recommended
-5. **Stage 5 — Editor intelligence and error mapping**
-6. **Stage 6 — Testing, capture, and project workflow**
-7. **Stage 7 — Project and example workflow**
+4. **Stage 4 — Data packer and address manifest** — done (`dataPacker/`; `examples/data_demo.bspack.json`)
+5. **Stage 5 — Editor intelligence and error mapping** — done (`editor-intelligence*.js/.css`)
+6. **Stage 6 — Testing, capture, and snapshots** — done (`testLab/`; `testLab/manifest.json`)
+7. **Stage 7 — Project and example workflow** — done (`project-workflow*.js/.css`, `examples/gallery.json`, `templates/`)
 
-The first three each unlock a whole category of programs rather than polishing existing tools.
+All seven roadmap stages are now implemented with headless test suites; they build on existing compiler/emulator behavior without adding opcodes or changing VM semantics.
