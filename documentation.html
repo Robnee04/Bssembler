@@ -495,6 +495,9 @@ jmp(to:frame)</code></pre>
         <div class="note">
           <strong>Working example:</strong> <code>examples/3d_mesh_demo.bs</code> builds a checker floor and spinning flat-shaded cubes, with HUD text drawn after <code>MSHOW</code>. Remember that mesh tables live in RAM: either place them after the program&rsquo;s code (after <code>EXT</code>) or write them with <code>put16</code>, and keep counts within the current RAM size.
         </div>
+        <div class="note">
+          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms), validates winding, indices and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code> lines to paste into an existing program. Projects can also be saved as <code>.bsmesh</code> or converted to/from <code>.obj</code>.
+        </div>
       </section>
 
       <section id="text-guide" class="doc-section">

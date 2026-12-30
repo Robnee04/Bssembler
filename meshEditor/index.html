@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mesh Builder - Bssembler</title>
+    <link rel="icon" type="image/x-icon" href="../favicon.ico">
+    <link rel="stylesheet" type="text/css" href="style.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark">3D</span>
+        <div>
+          <h1>Mesh Builder</h1>
+          <span class="sub">MESHDEF &middot; SCENE &middot; MESH &middot; MSHOW</span>
+        </div>
+      </div>
+      <nav class="top-actions">
+        <a class="btn" href="../index.html">&larr; Bssembler</a>
+        <a class="btn" href="../documentation.html#meshes" target="_blank" rel="noopener">3D mesh docs &nearr;</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <!-- Left column: model, primitives, tools, files -->
+      <aside class="panel left">
+        <section class="card">
+          <h2>Model <span class="badge">slots 0-15</span></h2>
+          <div id="mesh-list" class="mesh-list"></div>
+          <div class="field-grid compact">
+            <label>Name <input type="text" id="mesh-name" spellcheck="false" maxlength="24"></label>
+            <label>Slot <input type="number" id="mesh-slot" min="0" max="15" step="1"></label>
+          </div>
+          <div class="row wrap">
+            <label class="check"><input type="checkbox" id="mesh-visible" checked> Visible</label>
+            <button id="mesh-duplicate" title="Duplicate the current mesh">Duplicate</button>
+            <button id="mesh-delete" class="danger" title="Delete the current mesh">Delete</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Add primitive <span class="badge">new mesh</span></h2>
+          <div class="prim-grid">
+            <button data-prim="cube">Cube</button>
+            <button data-prim="grid">Floor grid</button>
+            <button data-prim="sphere">Sphere</button>
+            <button data-prim="cylinder">Cylinder</button>
+            <button data-prim="cone">Cone</button>
+            <button data-prim="pyramid">Pyramid</button>
+            <button data-prim="prism">Hex prism</button>
+          </div>
+          <details class="prim-opts">
+            <summary>Primitive options</summary>
+            <div class="field-grid compact three">
+              <label>Size <input type="number" id="opt-size" value="1" min="0.125" max="32" step="0.125"></label>
+              <label>Cells <input type="number" id="opt-cells" value="4" min="1" max="32" step="1"></label>
+              <label>Segs <input type="number" id="opt-segs" value="10" min="3" max="32" step="1"></label>
+              <label>Rings <input type="number" id="opt-rings" value="6" min="2" max="24" step="1"></label>
+              <label>Radius <input type="number" id="opt-radius" value="0.5" min="0.0625" max="16" step="0.0625"></label>
+              <label>Height <input type="number" id="opt-height" value="1" min="0.125" max="32" step="0.125"></label>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <h2>Mesh tools</h2>
+          <div class="row wrap">
+            <button id="tool-center" title="Move the bounding-box centre to the origin">Center</button>
+            <button id="tool-flip" title="Reverse the winding of every triangle">Flip winding</button>
+            <button id="tool-fix" title="Flip faces whose normal points toward the mesh centre">Fix winding</button>
+            <button id="tool-merge" title="Weld vertices with identical Q8.8 coordinates">Merge verts</button>
+            <button id="tool-half" title="Scale all vertices by 0.5">Scale &times;0.5</button>
+            <button id="tool-double" title="Scale all vertices by 2">Scale &times;2</button>
+          </div>
+          <div class="row">
+            <label class="inline">Custom scale
+              <input type="number" id="tool-scale-factor" value="1.5" step="0.1" min="0.01" max="1000">
+            </label>
+            <button id="tool-scale-apply">Apply</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>File</h2>
+          <div class="row wrap">
+            <button id="file-save">Save .bsmesh</button>
+            <button id="file-load">Load .bsmesh</button>
+            <button id="file-obj-import">Import OBJ</button>
+            <button id="file-obj-export">Export OBJ</button>
+            <button id="file-new">New project</button>
+          </div>
+          <input type="file" id="input-bsmesh" accept=".bsmesh,.json,application/json" hidden>
+          <input type="file" id="input-obj" accept=".obj,text/plain" hidden>
+        </section>
+      </aside>
+
+      <!-- Center column: preview + transforms -->
+      <section class="center">
+        <div class="viewport-card">
+          <div class="canvas-box" id="canvas-box">
+            <canvas id="view" width="512" height="512"></canvas>
+            <canvas id="overlay" width="512" height="512" tabindex="0" aria-label="3D preview viewport with camera controls"></canvas>
+            <div class="view-hint">Drag vertex: move &middot; Drag background / MMB / RMB / Alt+LMB: orbit &middot; Shift+drag: pan &middot; Wheel: dolly</div>
+          </div>
+          <div class="overlay-bar">
+            <label class="check"><input type="checkbox" id="ov-wire" checked> Wireframe</label>
+            <label class="check"><input type="checkbox" id="ov-culled" checked> Culled faces</label>
+            <label class="check"><input type="checkbox" id="ov-grid" checked> Grid</label>
+            <label class="check"><input type="checkbox" id="ov-axes" checked> Axes</label>
+            <label class="check"><input type="checkbox" id="ov-verts" checked> Vertices</label>
+            <label class="check"><input type="checkbox" id="ov-spin"> Spin</label>
+            <span class="right-buttons">
+              <button id="cam-frame" title="Fit the current mesh in the view (F)">Frame mesh <span class="mono">F</span></button>
+              <button id="cam-reset" title="Reset the preview camera (Home)">Reset camera <span class="mono">Home</span></button>
+            </span>
+          </div>
+          <details class="controls-help">
+            <summary>Camera &amp; keyboard controls</summary>
+            <div class="keys-grid">
+              <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move along view / strafe</div>
+              <div><kbd>Q</kbd> / <kbd>E</kbd> move down / up</div>
+              <div><kbd>&larr;</kbd><kbd>&rarr;</kbd> yaw &middot; <kbd>&uarr;</kbd><kbd>&darr;</kbd> pitch</div>
+              <div><kbd>Shift</kbd> fast &middot; <kbd>Alt</kbd> fine</div>
+              <div><kbd>[</kbd> / <kbd>]</kbd> or <kbd>-</kbd> / <kbd>=</kbd> FOV</div>
+              <div><kbd>F</kbd> frame current mesh &middot; <kbd>Home</kbd> reset camera</div>
+              <div>Wheel dolly &middot; <kbd>Shift</kbd>+wheel FOV</div>
+              <div>Drag empty space / MMB / RMB / <kbd>Alt</kbd>+LMB: orbit &middot; <kbd>Shift</kbd>+drag: pan</div>
+              <div>LMB on a vertex: select &amp; drag in the view plane</div>
+            </div>
+          </details>
+          <div id="status" class="status"></div>
+        </div>
+
+        <div class="controls-grid">
+          <fieldset class="ctrl-group">
+            <legend>Camera <span class="mono">SCENE</span></legend>
+            <div class="field-grid compact three">
+              <label>X <input type="number" id="cam-x" step="0.25"></label>
+              <label>Y <input type="number" id="cam-y" step="0.25"></label>
+              <label>Z <input type="number" id="cam-z" step="0.25"></label>
+            </div>
+            <div class="slider-row">
+              <label>Yaw <input type="range" id="cam-yaw" min="0" max="255" step="1"> <output id="cam-yaw-out">0</output></label>
+            </div>
+            <div class="slider-row">
+              <label>Pitch <input type="range" id="cam-pitch" min="-64" max="64" step="1"> <output id="cam-pitch-out">0</output></label>
+            </div>
+            <div class="slider-row">
+              <label>FOV <input type="range" id="cam-fov" min="20" max="140" step="1"> <output id="cam-fov-out">60</output></label>
+            </div>
+            <label class="inline">Sky color <input type="color" id="cam-bg"></label>
+          </fieldset>
+
+          <fieldset class="ctrl-group">
+            <legend>Object transform <span class="mono">MESH</span></legend>
+            <div class="field-grid compact three">
+              <label>X <input type="number" id="obj-x" step="0.25"></label>
+              <label>Y <input type="number" id="obj-y" step="0.25"></label>
+              <label>Z <input type="number" id="obj-z" step="0.25"></label>
+            </div>
+            <div class="slider-row">
+              <label>Yaw <input type="range" id="obj-yaw" min="0" max="255" step="1"> <output id="obj-yaw-out">0</output></label>
+            </div>
+            <div class="slider-row">
+              <label>Pitch <input type="range" id="obj-pitch" min="0" max="255" step="1"> <output id="obj-pitch-out">0</output></label>
+            </div>
+            <div class="slider-row">
+              <label>Roll <input type="range" id="obj-roll" min="0" max="255" step="1"> <output id="obj-roll-out">0</output></label>
+            </div>
+            <div class="slider-row">
+              <label>Scale <input type="range" id="obj-scale" min="0.0625" max="8" step="0.0625"> <output id="obj-scale-out">1&times;</output></label>
+            </div>
+          </fieldset>
+        </div>
+      </section>
+
+      <!-- Right column: tabs -->
+      <aside class="panel right">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="verts">Vertices <span id="tab-verts-count"></span></button>
+          <button class="tab" data-tab="tris">Triangles <span id="tab-tris-count"></span></button>
+          <button class="tab" data-tab="export">Export</button>
+          <button class="tab" data-tab="check">Check <span id="tab-check-badge" class="badge hidden"></span></button>
+        </div>
+
+        <div class="tab-body" id="tab-verts">
+          <div class="row">
+            <button id="vert-add">Add vertex</button>
+            <button id="vert-delete" class="danger">Delete selected</button>
+            <span class="hint-text">World units &middot; stored as Q8.8 (256 = 1)</span>
+          </div>
+          <div id="vert-list" class="table-wrap"></div>
+        </div>
+
+        <div class="tab-body hidden" id="tab-tris">
+          <div class="row">
+            <button id="tri-add">Add triangle</button>
+            <button id="tri-delete" class="danger">Delete selected</button>
+            <label class="inline">New color <input type="color" id="tri-new-color" value="#ffb060"></label>
+          </div>
+          <div id="tri-list" class="table-wrap"></div>
+        </div>
+
+        <div class="tab-body hidden" id="tab-export">
+          <div class="field-list">
+            <label class="check"><input type="checkbox" id="exp-all" checked> Export all meshes (else current mesh only)</label>
+            <label>Output
+              <select id="exp-mode">
+                <option value="standalone">Standalone runnable .bs program (addresses auto-computed)</option>
+                <option value="snippet">Data blob + meshdef snippet for an existing program</option>
+              </select>
+            </label>
+            <label id="snippet-addr-row" class="hidden">Data start address (RAM bytes)
+              <input type="number" id="snippet-addr" min="1" max="65535" step="1" value="512">
+            </label>
+          </div>
+          <div id="export-info" class="info-box"></div>
+          <textarea id="export-out" class="code-out" spellcheck="false" readonly wrap="off"></textarea>
+          <div class="row">
+            <button id="export-copy" class="primary">Copy</button>
+            <button id="export-download">Download</button>
+          </div>
+          <p class="hint-text" id="export-note"></p>
+        </div>
+
+        <div class="tab-body hidden" id="tab-check">
+          <div class="field-list">
+            <label class="inline">RAM height <span class="mono">ramh16(...)</span>
+              <input type="number" id="ram-height" min="1" max="256" step="1" value="128">
+            </label>
+            <div id="ram-info" class="info-box"></div>
+          </div>
+          <div id="check-list" class="issue-list"></div>
+          <details class="notes">
+            <summary>Data format reference</summary>
+            <ul>
+              <li>Vertex: 6 bytes, three signed 16-bit little-endian Q8.8 values (256 = 1 world unit).</li>
+              <li>Triangle: 9 bytes, little-endian <span class="mono">u16</span> indices v0, v1, v2, then R, G, B bytes.</li>
+              <li>Front faces are counter-clockwise viewed from outside; back faces are culled.</li>
+              <li><span class="mono">MESH</span> rotates roll (Z), then pitch (X), then yaw (Y); angles are byte angles (0-255 = one turn).</li>
+              <li>Flat shading uses the fixed light (-0.35, 0.80, -0.45); near plane is 0.0625.</li>
+              <li>The preview runs the same software rasterizer math as the emulator, in Q8.8 with the same light and culling.</li>
+            </ul>
+          </details>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
