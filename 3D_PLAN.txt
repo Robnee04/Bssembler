@@ -8,6 +8,15 @@ GOAL
 - Add a focused 3D rendering path; do not turn the project into a general
   product overhaul.
 
+STATUS
+- Milestones 1-4 are done: core MESH/SCENE/MSHOW rendering, textured
+  TEXMESHDEF/TEXPOLY follow-up, Mesh Builder, benchmark workloads, and the
+  minimal 30 fps arena demo.
+- Milestone 5 is next: expand the arena toward a simplified
+  Bomb-Omb-Battlefield-style level.
+- Textured mesh tooling is tracked in TEXTURED_MESH_PLAN.md and its checklist
+  is complete.
+
 CURRENT BENCHMARK / BASELINE
 - Visual benchmark: examples/3d_bench.bs
   - 162-vertex, 320-face flat-shaded icosphere.
@@ -20,6 +29,14 @@ CURRENT BENCHMARK / BASELINE
     triangles drawn.
   - Measured live: ~330 internal fps, ~52,000 visible tris/sec, ~2 ms CPU
     per frame. This is drawing/transform/culling throughput only.
+- Milestone 3 finite benchmark comparison (bench/index.html, 120 frames,
+  median of 5 runs, Chrome 150, 1024x1024 canvas):
+  - bench/scripts/3d_poly_bench.bs (fixed-frame 3d_bench copy): 177.3 ms,
+    1.478 ms/frame, ~677 internal fps.
+  - bench/scripts/3d_mesh_bench.bs (MESHDEF/SCENE/MESH/MSHOW, same 162-vert
+    / 320-face icosphere): 34.0 ms, 0.283 ms/frame, ~3,529 internal fps,
+    about 5.2x faster while adding perspective, clipping, z-buffer and
+    lighting. Both hashes are repeat-stable.
 - Existing renderer limitations exposed by this benchmark:
   - Orthographic only; no perspective projection opcode/helper.
   - No near-plane clipping for triangles crossing behind the camera.
@@ -40,8 +57,9 @@ DESIGN DIRECTION
   collision initially.
 
 IMPLEMENTATION PRIORITIES
-1. Core 3D renderer opcode (highest priority)
-   - Suggested shape: MESH / SCENE instruction.
+1. [done] Core 3D renderer opcode (highest priority)
+   - Implemented as MESHDEF / SCENE / MESH / MSHOW (opcodes 95-98), plus
+     TEXMESHDEF (opcode 103) and TEXPOLY textures in the textured follow-up.
    - Inputs: vertex buffer, face/index buffer with flat RGB/color index,
      object transform, camera/projection parameters, optional light/fog.
    - JS side per frame:
@@ -54,32 +72,41 @@ IMPLEMENTATION PRIORITIES
    - Keep existing POLY/LFT/PNT/TEX16/text/CLB/PXL behavior working.
    - Flush/sync carefully around Canvas2D HUD/text and PXL reads.
 
-2. Optional intermediate step
+2. [not needed / optional] Intermediate step
    - Add a simpler TRI/MESH2D opcode that batches pre-projected 2D
      triangles/colors in JS.
    - Cuts per-face Bscript and Canvas overhead, but still needs sorting and
      clipping. Treat as a stepping stone only.
+   - Superseded by the MESHDEF/SCENE/MESH/MSHOW path.
 
-3. Keep the 3D feature set small
-   - Flat-shaded triangles, one color per face.
-   - Simple directional lighting based on face normal and/or distance fog.
-   - Sky/background fill or gradient.
-   - Billboard quads/sprites for trees, coins, particles, distant objects.
-   - Palette/RGB colors; 1-bit textures later only if needed.
+3. [mostly done] Keep the 3D feature set small
+   - [done] Flat-shaded triangles, one color per face.
+   - [done] Simple directional lighting based on face normal (distance fog
+     remains optional/not implemented).
+   - [done] Sky/background fill via SCENE's clear color.
+   - [ ] Dedicated billboard quads/sprites for trees, coins, particles,
+     distant objects (existing examples draw pickups/HUD as 2D overlays).
+   - [done] Palette/RGB colors; TEXPOLY supports 1/2/4 bpp textures, and
+     TEXMESHDEF adds perspective-correct textured triangle meshes.
 
-4. Bscript game architecture
-   - Use 16-bit fixed-point math and precomputed sin/cos or transform tables.
-   - Bscript handles input, player physics, camera state, object AI, simple
-     collision, HUD, and issuing a small number of mesh draws per frame.
-   - Avoid per-vertex/per-face loops and per-frame sorting in Bscript.
-   - Static level mesh stored once; dynamic objects use separate transforms.
-   - Collision: grid/sector/heightfield for terrain and walls; spheres/AABBs
-     for actors and props. Do not use triangle-mesh collision.
-   - Cull at object/room/sector granularity; use LOD and distance limits.
-   - Store level/mesh data in RAM/ROM as compact byte tables; use RAMH16 up
-     to 64 KB if needed.
-   - Use SYN with FPS16(30) or FPS16(60) for stable presentation in a real
-     game; use un-SYNced loops only for raw benchmarks.
+4. [demonstrated] Bscript game architecture
+   - [done] Use 16-bit fixed-point math and precomputed sin/cos or transform
+     tables.
+   - [done] Bscript handles input, player physics, camera state, object AI,
+     simple collision, HUD, and issuing a small number of mesh draws per
+     frame (see examples/3d_arena_demo.bs).
+   - [done] Avoid per-vertex/per-face loops and per-frame sorting in Bscript.
+   - [done] Static level mesh stored once; dynamic objects use separate
+     transforms.
+   - [partial] Collision: grid/sector/heightfield for terrain and walls;
+     spheres/AABBs for actors and props. The arena demo uses arena bounds,
+     crate AABBs and jump/ground clamping; terrain heightfields and
+     sector/room collision remain future work.
+   - [ ] Cull at object/room/sector granularity; use LOD and distance limits.
+   - [done] Store level/mesh data in RAM/ROM as compact byte tables; use
+     RAMH16 up to 64 KB if needed.
+   - [done] Use SYN with FPS16(30) or FPS16(60) for stable presentation in a
+     real game; use un-SYNced loops only for raw benchmarks.
 
 MILESTONES
 1. [done] Prototype a perspective-projected room/cube/player using current
@@ -95,11 +122,28 @@ MILESTONES
      textures with perspective-correct UVs, Mesh Builder texture/UV tools
      and .bsrom export; see TEXTURED_MESH_PLAN.md and
      examples/3d_textured_mesh_demo.bs (+ .bsrom).
-3. [next] Port examples/3d_bench.bs or add a 3D bench workload to the new path
+3. [done] Port examples/3d_bench.bs or add a 3D bench workload to the new path
    and compare throughput; keep exact 2D pixel-hash tests passing.
-4. Build a minimal 30 fps 3D arena demo: floor/walls, player capsule, a few
-   moving/collidable objects, HUD.
-5. Expand toward a simplified Bomb-Omb-Battlefield-style level:
+   - bench/scripts/3d_poly_bench.bs: POLY-path baseline (162 vertices /
+     320 faces, 120 fixed frames, OUT stats per ~second).
+   - bench/scripts/3d_mesh_bench.bs: MESH/SCENE/MSHOW path using the same
+     162-vertex / 320-face icosphere and 120-frame finite loop for timing.
+   - Both registered in bench/benchmarks.json; existing 2D pixel-hash
+     benchmarks and probes remain unchanged.
+   - Result: 3d_mesh_bench 34.0 ms vs 3d_poly_bench 177.3 ms for 120 frames
+     (0.283 vs 1.478 ms/frame, ~5.2x); both canvas hashes repeat-stable.
+4. [done] Build a minimal 30 fps 3D arena demo: floor/walls, player capsule,
+   a few moving/collidable objects, HUD.
+   - examples/3d_arena_demo.bs: 16x16 tiled floor + perimeter walls, cyan
+     capsule player, three moving/collidable crates, WASD movement, orbit
+     camera, jump physics, crate/player collision, HUD, and FPS16(30) + SYN.
+   - Compiles cleanly to Bscript/Bssembly/binary (8,811 bytes total: 1,580
+     bytes of code + 7,231-byte data payload, ramh16(384)); verified in the
+     real emulator: 30 fps
+     target (34 fps reported), W/S movement, arrow orbit, jump arc (peak
+     234 Q8.8 units), wall clamp, and crate bounce at the 190-unit collision
+     threshold. 120 manually stepped frames took 0.5 ms/frame median CPU.
+5. [next] Expand toward a simplified Bomb-Omb-Battlefield-style level:
    flat-shaded low-poly terrain sectors, static props, billboard details,
    simple enemies/collectibles, and level triggers.
 
@@ -112,14 +156,19 @@ MODEL TARGETS
 
 RELATED FILES
 - emulator.js: VM, drawing routines, software-renderer integration target.
-- examples/3d_bench.bs: current visual 3D throughput benchmark.
+- examples/3d_bench.bs: original POLY-path visual 3D throughput benchmark.
+- examples/3d_mesh_demo.bs: flat-shaded MESHDEF/SCENE/MESH/MSHOW example.
 - examples/3d_textured_mesh_demo.bs (+ .bsrom): textured TEXMESHDEF example.
+- examples/3d_arena_demo.bs: minimal 30 fps third-person arena demo.
+- bench/scripts/3d_poly_bench.bs: benchmark workload for the POLY path.
+- bench/scripts/3d_mesh_bench.bs: benchmark workload for the MESH path.
 - TEXTURED_MESH_PLAN.md: textured mesh and Mesh Builder implementation plan.
 - bench/: benchmark runner and workloads.
 - 3D_PLAN.txt: this file.
 
 NEXT STEP
-- Milestone 3: add a MESH/SCENE benchmark workload (e.g. a large static
-  triangle grid plus animated transforms) to bench/scripts/ and compare
-  renderer throughput against examples/3d_bench.bs, then move on to the
-  minimal 30 fps arena demo (Milestone 4).
+- Milestone 5: expand examples/3d_arena_demo.bs toward a simplified
+  Bomb-Omb-Battlefield-style level with flat-shaded low-poly terrain
+  sectors, static props, billboard details, simple enemies/collectibles,
+  and level triggers. Optionally add object/room culling, distance limits,
+  heightfield/sector collision, and fog as the level grows.

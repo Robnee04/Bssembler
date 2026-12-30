@@ -387,6 +387,14 @@ Tasks:
 
 ---
 
+## 5b. Post-plan follow-ups (done)
+
+Stages 0-5 above are complete. Optional follow-ups completed afterward:
+
+- **OBJ UV support:** `parseObj` reads `vt` records and `f v/vt` / `f v/vt/vn` faces (negative indices and polygon triangulation included) into Q12.4 UV tables; `exportObj` writes `vt` records and `f v/vt` when the mesh has a usable UV table. UVs are normalized against the selected/assigned texture size, with a 16×16 fallback when no texture exists. The Mesh Builder import/export buttons and status messages expose this flow; `.bsmesh` v2 remains the full-project format with embedded textures.
+- **UV editor polish:** arrow keys nudge the selected corner (click a corner handle to select it) or the whole selected triangle by 1 texel, with Shift = 4 texels and Alt = ¼ texel; UV edits support Ctrl+Z / Ctrl+Y and Undo/Redo buttons, including drags, numeric edits and tool actions. Preview decode caching (reused across camera moves/spin, invalidated on model/texture edits) and batched UV wireframe strokes improve large-mesh responsiveness.
+- **Broader 3D roadmap:** Milestone 3 benchmark workloads (`bench/scripts/3d_poly_bench.bs`, `bench/scripts/3d_mesh_bench.bs`) compare the POLY and MESH paths over the same fixed 120-frame icosphere scene; Milestone 4 adds `examples/3d_arena_demo.bs`, a 30 fps third-person arena with floor/walls, capsule player, moving collidable crates and HUD. See `3D_PLAN.txt`.
+
 ## 6. Test plan / verification details
 
 ### Node-side checks (fast, no browser)

@@ -35,3 +35,30 @@ Focused drawing benchmarks added for polygon/line optimization:
 benchmark kind (around 0.8-1.0 ms/frame as a CPU/reference measurement), while
 `dda_short`, `dda_long`, `wall_columns` and `background_poly` remain component
 workloads.
+
+## 3D renderer workloads (Milestone 3)
+
+- `3d_poly_bench.bs` is a finite 120-frame copy of `examples/3d_bench.bs`:
+  the same 162-vertex / 320-face icosphere with per-frame Bscript Y/X rotation,
+  orthographic projection, backface culling and `POLY` fills. It exits after
+  120 frames so the standard `run` benchmark can time it with `flush` and
+  `hash` checks.
+- `3d_mesh_bench.bs` stores the same icosphere in `MESHDEF` vertex/triangle
+  tables and renders it for 120 frames through `SCENE` -> `MESH` -> `MSHOW`
+  with overclocked execution and no `SYN` (perspective projection, near
+  clipping, z-buffer and fixed directional lighting included).
+- Both use `kind: "run"`, 5 repeats, `flush: true` and `hash: true`; the
+  canvas hash is checked for repeat stability.
+
+Live bench-runner result (Chrome 150, 1024x1024 canvas, median of 5 runs):
+
+| workload | 120 frames (median) | CPU ms/frame | internal fps |
+| --- | ---: | ---: | ---: |
+| `3d_poly_bench` (POLY + Bscript transforms) | 177.3 ms | 1.478 | ~677 |
+| `3d_mesh_bench` (MESH/SCENE/MSHOW) | 34.0 ms | 0.283 | ~3,529 |
+
+The new renderer path is about **5.2x** faster for this scene despite adding
+perspective, near clipping, depth testing and lighting. These are un-SYNced
+CPU throughput numbers, not presented game frame rates; the arena example
+uses `FPS16(30) + SYN` and measured 0.5 ms/frame of CPU work (median of 120
+manually stepped frames) in the same build.

@@ -58,6 +58,17 @@
       "controls": "Automatic preview"
     },
     {
+      "id": "3d_arena_demo",
+      "title": "3D Arena Demo",
+      "category": "3D",
+      "difficulty": "Intermediate",
+      "file": "3d_arena_demo.bs",
+      "thumbnail": "thumbnails/3d_arena_demo.svg",
+      "description": "A 30 fps third-person arena: tiled floor, perimeter walls, a cyan capsule player and three moving collidable crates with HUD.",
+      "tags": ["mesh", "3d", "game", "input", "collision"],
+      "controls": "WASD move · Left/Right orbit · Space jump"
+    },
+    {
       "id": "texpoly_demo",
       "title": "TEXPOLY Stained Glass",
       "category": "3D",

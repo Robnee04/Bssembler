@@ -14,20 +14,20 @@ ramh16(384)
 font(5)
 
 ; --- mesh table addresses (patched after EXT) ---
-var AVADDR:u16 = 1548u16
-var ATADDR:u16 = 3426u16
-var PVADDR:u16 = 8178u16
-var PTADDR:u16 = 8286u16
-var CVADDR:u16 = 8574u16
-var CTADDR:u16 = 8622u16
+var AVADDR:u16 = 1580u16
+var ATADDR:u16 = 3458u16
+var PVADDR:u16 = 8210u16
+var PTADDR:u16 = 8318u16
+var CVADDR:u16 = 8606u16
+var CTADDR:u16 = 8654u16
 var AVCNT:u16 = 313u16
 var ATCNT:u16 = 528u16
 var PVCNT:u16 = 18u16
 var PTCNT:u16 = 32u16
 var CVCNT:u16 = 8u16
 var CTCNT:u16 = 12u16
-var S0ADDR:u16 = 8730u16
-var S1ADDR:u16 = 8748u16
+var S0ADDR:u16 = 8762u16
+var S1ADDR:u16 = 8780u16
 var S0LEN:u16 = 18u16
 var S1LEN:u16 = 31u16
 
@@ -230,7 +230,7 @@ cpy16(pz, qz)
 psh(3)
 jmp(to:check_hit)
 eql(hit, 1, to:px_blocked)
-cpy16(px, candx)
+cpy16(candx, px)
 loc:px_blocked
 
 ; --- move Z, clamp to arena, block by crates ---
@@ -251,7 +251,7 @@ cpy16(candz, qz)
 psh(3)
 jmp(to:check_hit)
 eql(hit, 1, to:pz_blocked)
-cpy16(pz, candz)
+cpy16(candz, pz)
 loc:pz_blocked
 
 ; --- jump edge + vertical physics ---
@@ -290,10 +290,10 @@ jmp(to:check_player)
 eql(hit, 1, to:c0_revert)
 jmp(to:c0_done)
 loc:c0_revert
-sub16(c0x, c0dx, c0x)
-sub16(c0z, c0dz, c0z)
 mlt16(c0dx, NEG1, c0dx)
+add16(c0x, c0dx, c0x)
 mlt16(c0dz, NEG1, c0dz)
+add16(c0z, c0dz, c0z)
 loc:c0_done
 add16(c1x, c1dx, c1x)
 add16(c1z, c1dz, c1z)
@@ -312,10 +312,10 @@ jmp(to:check_player)
 eql(hit, 1, to:c1_revert)
 jmp(to:c1_done)
 loc:c1_revert
-sub16(c1x, c1dx, c1x)
-sub16(c1z, c1dz, c1z)
 mlt16(c1dx, NEG1, c1dx)
+add16(c1x, c1dx, c1x)
 mlt16(c1dz, NEG1, c1dz)
+add16(c1z, c1dz, c1z)
 loc:c1_done
 add16(c2x, c2dx, c2x)
 add16(c2z, c2dz, c2z)
@@ -334,10 +334,10 @@ jmp(to:check_player)
 eql(hit, 1, to:c2_revert)
 jmp(to:c2_done)
 loc:c2_revert
-sub16(c2x, c2dx, c2x)
-sub16(c2z, c2dz, c2z)
 mlt16(c2dx, NEG1, c2dx)
+add16(c2x, c2dx, c2x)
 mlt16(c2dz, NEG1, c2dz)
+add16(c2z, c2dz, c2z)
 loc:c2_done
 
 ; --- third-person follow camera ---
@@ -437,7 +437,8 @@ jmp(to:frame)
 ; check_hit: qx,qz (biased Q8.8) vs the three crates -> hit = 0/1
 loc:check_hit
 hit = 0
-gth16(qx, c0x, to:ch_t0_xgt)
+gth16(qx, c0x, flag)
+eql(flag, 1, to:ch_t0_xgt)
 sub16(c0x, qx, cdx)
 jmp(to:ch_t0_xd)
 loc:ch_t0_xgt
@@ -445,7 +446,8 @@ sub16(qx, c0x, cdx)
 loc:ch_t0_xd
 lth16(cdx, COLL, flag)
 eql(flag, 0, to:ch_t0_next)
-gth16(qz, c0z, to:ch_t0_zgt)
+gth16(qz, c0z, flag)
+eql(flag, 1, to:ch_t0_zgt)
 sub16(c0z, qz, cdz)
 jmp(to:ch_t0_zd)
 loc:ch_t0_zgt
@@ -455,7 +457,8 @@ lth16(cdz, COLL, flag)
 eql(flag, 0, to:ch_t0_next)
 hit = 1
 loc:ch_t0_next
-gth16(qx, c1x, to:ch_t1_xgt)
+gth16(qx, c1x, flag)
+eql(flag, 1, to:ch_t1_xgt)
 sub16(c1x, qx, cdx)
 jmp(to:ch_t1_xd)
 loc:ch_t1_xgt
@@ -463,7 +466,8 @@ sub16(qx, c1x, cdx)
 loc:ch_t1_xd
 lth16(cdx, COLL, flag)
 eql(flag, 0, to:ch_t1_next)
-gth16(qz, c1z, to:ch_t1_zgt)
+gth16(qz, c1z, flag)
+eql(flag, 1, to:ch_t1_zgt)
 sub16(c1z, qz, cdz)
 jmp(to:ch_t1_zd)
 loc:ch_t1_zgt
@@ -473,7 +477,8 @@ lth16(cdz, COLL, flag)
 eql(flag, 0, to:ch_t1_next)
 hit = 1
 loc:ch_t1_next
-gth16(qx, c2x, to:ch_t2_xgt)
+gth16(qx, c2x, flag)
+eql(flag, 1, to:ch_t2_xgt)
 sub16(c2x, qx, cdx)
 jmp(to:ch_t2_xd)
 loc:ch_t2_xgt
@@ -481,7 +486,8 @@ sub16(qx, c2x, cdx)
 loc:ch_t2_xd
 lth16(cdx, COLL, flag)
 eql(flag, 0, to:ch_t2_next)
-gth16(qz, c2z, to:ch_t2_zgt)
+gth16(qz, c2z, flag)
+eql(flag, 1, to:ch_t2_zgt)
 sub16(c2z, qz, cdz)
 jmp(to:ch_t2_zd)
 loc:ch_t2_zgt
@@ -496,7 +502,8 @@ pop()
 ; check_player: qx,qz vs player px,pz -> hit = 0/1
 loc:check_player
 hit = 0
-gth16(qx, px, to:cp_t0_xgt)
+gth16(qx, px, flag)
+eql(flag, 1, to:cp_t0_xgt)
 sub16(px, qx, cdx)
 jmp(to:cp_t0_xd)
 loc:cp_t0_xgt
@@ -504,7 +511,8 @@ sub16(qx, px, cdx)
 loc:cp_t0_xd
 lth16(cdx, COLL, flag)
 eql(flag, 0, to:cp_t0_next)
-gth16(qz, pz, to:cp_t0_zgt)
+gth16(qz, pz, flag)
+eql(flag, 1, to:cp_t0_zgt)
 sub16(pz, qz, cdz)
 jmp(to:cp_t0_zd)
 loc:cp_t0_zgt
