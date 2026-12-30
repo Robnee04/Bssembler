@@ -1,0 +1,113 @@
+3D GAME PLAN - BSSEMBLER
+========================
+
+GOAL
+- Make simple, playable low-poly 3D games practical at 30 fps in Bssembler.
+- Keep existing Bscript/Bssembly behavior, opcodes, binaries, examples, and
+  2D drawing semantics compatible.
+- Add a focused 3D rendering path; do not turn the project into a general
+  product overhaul.
+
+CURRENT BENCHMARK / BASELINE
+- Visual benchmark: examples/3d_bench.bs
+  - 162-vertex, 320-face flat-shaded icosphere.
+  - Per frame: fixed-point Y/X rotation, orthographic projection, backface
+    culling, ~160 visible triangles drawn with POLY.
+  - Uses oclk(1), fps16(0), ramh16(256), and no SYN so measurement is not
+    gated by vsync/timer presentation. The screen intentionally flashes
+    because frames are not presented atomically.
+  - Logs two OUT values per ~second: internal rendered frames and visible
+    triangles drawn.
+  - Measured live: ~330 internal fps, ~52,000 visible tris/sec, ~2 ms CPU
+    per frame. This is drawing/transform/culling throughput only.
+- Existing renderer limitations exposed by this benchmark:
+  - Orthographic only; no perspective projection opcode/helper.
+  - No near-plane clipping for triangles crossing behind the camera.
+  - No z-buffer or built-in painter sorting; convex objects work via
+    backface culling alone, general scenes do not.
+  - No textured/lit triangle primitive; POLY is flat-filled only.
+  - Per-vertex and per-face work in Bscript is expensive for larger meshes.
+  - Triangle-mesh collision, camera collision, and complex scene sorting are
+    not practical in Bscript at game scale.
+
+DESIGN DIRECTION
+- Add a JS-backed 3D mesh renderer opcode and keep Bscript for gameplay.
+- Use a software z-buffered rasterizer at 256x256; the resolution is small
+  enough for a typed-array framebuffer to be fast and solves depth ordering,
+  overlaps, terrain, and near-plane clipping.
+- Prefer flat-shaded triangles with simple directional lighting and fog for
+  the first version. Skip textures, shadows, skeletal animation, and mesh
+  collision initially.
+
+IMPLEMENTATION PRIORITIES
+1. Core 3D renderer opcode (highest priority)
+   - Suggested shape: MESH / SCENE instruction.
+   - Inputs: vertex buffer, face/index buffer with flat RGB/color index,
+     object transform, camera/projection parameters, optional light/fog.
+   - JS side per frame:
+     a. Transform vertices (fixed-point/16-bit compatible).
+     b. Clip triangles against the near plane.
+     c. Perspective-project to 256x256 screen.
+     d. Backface-cull.
+     e. Rasterize into a 256x256 Uint32 framebuffer with a z-buffer.
+     f. Blit/present once per frame to the existing canvas.
+   - Keep existing POLY/LFT/PNT/TEX16/text/CLB/PXL behavior working.
+   - Flush/sync carefully around Canvas2D HUD/text and PXL reads.
+
+2. Optional intermediate step
+   - Add a simpler TRI/MESH2D opcode that batches pre-projected 2D
+     triangles/colors in JS.
+   - Cuts per-face Bscript and Canvas overhead, but still needs sorting and
+     clipping. Treat as a stepping stone only.
+
+3. Keep the 3D feature set small
+   - Flat-shaded triangles, one color per face.
+   - Simple directional lighting based on face normal and/or distance fog.
+   - Sky/background fill or gradient.
+   - Billboard quads/sprites for trees, coins, particles, distant objects.
+   - Palette/RGB colors; 1-bit textures later only if needed.
+
+4. Bscript game architecture
+   - Use 16-bit fixed-point math and precomputed sin/cos or transform tables.
+   - Bscript handles input, player physics, camera state, object AI, simple
+     collision, HUD, and issuing a small number of mesh draws per frame.
+   - Avoid per-vertex/per-face loops and per-frame sorting in Bscript.
+   - Static level mesh stored once; dynamic objects use separate transforms.
+   - Collision: grid/sector/heightfield for terrain and walls; spheres/AABBs
+     for actors and props. Do not use triangle-mesh collision.
+   - Cull at object/room/sector granularity; use LOD and distance limits.
+   - Store level/mesh data in RAM/ROM as compact byte tables; use RAMH16 up
+     to 64 KB if needed.
+   - Use SYN with FPS16(30) or FPS16(60) for stable presentation in a real
+     game; use un-SYNced loops only for raw benchmarks.
+
+MILESTONES
+1. Prototype a perspective-projected room/cube/player using current POLY to
+   validate gameplay, collision, camera, and HUD design.
+2. Implement MESH/SCENE + perspective + near clipping + backface culling +
+   software z-buffer + flat shading in emulator.js.
+3. Port examples/3d_bench.bs or add a 3D bench workload to the new path and
+   compare throughput; keep exact 2D pixel-hash tests passing.
+4. Build a minimal 30 fps 3D arena demo: floor/walls, player capsule, a few
+   moving/collidable objects, HUD.
+5. Expand toward a simplified Bomb-Omb-Battlefield-style level:
+   flat-shaded low-poly terrain sectors, static props, billboard details,
+   simple enemies/collectibles, and level triggers.
+
+MODEL TARGETS
+- Comfortable simple 3D game at 30 fps: roughly 500-1,000 visible flat
+  triangles/frame plus HUD and light gameplay.
+- Aggressive small-face scenes: ~1,000-2,000 visible triangles/frame.
+- Full faithful SM64-style level is out of scope until the dedicated
+  renderer exists; prioritize a recognizable stylized low-poly version.
+
+RELATED FILES
+- emulator.js: VM, drawing routines, software-renderer integration target.
+- examples/3d_bench.bs: current visual 3D throughput benchmark.
+- bench/: benchmark runner and workloads.
+- 3D_PLAN.txt: this file.
+
+NEXT STEP
+- Implement the MESH/SCENE 3D opcode with perspective projection, near-plane
+  clipping, backface culling, and a Uint32Array z-buffered rasterizer; keep
+  the existing 2D renderer and pixel-parity benchmarks intact.

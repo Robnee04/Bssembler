@@ -1,0 +1,1125 @@
+; 3d_prototype.bs
+;
+; Milestone 1 prototype from 3D_PLAN.txt: a perspective-projected room,
+; a cube player, five cube platforms, and a follow camera, drawn with the
+; existing POLY/LFT/TXT16 opcodes only (no new emulator opcodes, no z-buffer).
+;
+; Controls:
+;   WASD        : walk (camera-relative)
+;   Arrow keys  : look around (left/right yaw, up/down camera elevation)
+;   Space       : jump (get onto the cube platforms, then walk off)
+;
+; The camera is attached to the player's position and orbits with the arrow
+; keys. The room is a larger 12x12-unit cutaway diorama rendered as tiled
+; quads and wall segments, with per-polygon near/viewport rejection. Cubes
+; are sorted back-to-front by 3D view depth. Collision uses sliding AABB
+; tests horizontally plus simple vertical jump/landing physics.
+;
+; Data tables (tiles, walls, objects, colors, strings, scratch buffers) live
+; in the trailing payload after EXT and are patched to the compiled layout.
+
+oclk(1)
+fps16(30)
+ramh16(256)
+font(2)
+
+; --- 16-bit constants ---
+var NEG128:u16 = 65408u16     ; -128: removes payload byte bias
+var NEG127:u16 = 65409u16     ; -127: makes 8-bit sin/cos signed
+var NEG1:u16 = 65535u16       ; -1: negation via MLT16
+var C32767:u16 = 32767u16     ; sign test for 16-bit values
+var C7:u16 = 7u16             ; fixed-point shift count
+var CORR7:u16 = 65024u16      ; -512: signed >>7 correction
+var C128:u16 = 128u16         ; screen center / byte bias
+var C255:u16 = 255u16         ; screen max / clamp
+var MAXR:u16 = 320u16         ; projection numerator range guard (320*200 < 65536)
+var CAMD:u16 = 96u16          ; follow-camera orbit distance (12 world units)
+var FOCAL:u16 = 200u16        ; perspective focal length
+var SPEED:u16 = 2u16          ; player walk speed (0.25 world unit/frame)
+var K91:u16 = 91u16           ; diagonal normalize scale (91/128 ~= 1/sqrt(2))
+var K1:u16 = 1u16
+var K3:u16 = 3u16
+var K8:u16 = 8u16             ; near plane / target height / +8 pointer step
+var K12:u16 = 12u16           ; wall-quad payload byte skip
+var K512:u16 = 512u16         ; unsigned bias for camera-bound compares
+var K464:u16 = 464u16         ; 512 - 48 (room half extent)
+var K560:u16 = 560u16         ; 512 + 48
+var LTOP:u16 = 38u16
+var LBOT:u16 = 34u16
+
+; --- patched RAM table addresses ---
+var SKYBASE:u16 = 2735u16
+var HUDBASE:u16 = 2767u16
+var COLBASE:u16 = 2783u16
+var OBJBASE:u16 = 2822u16
+var QUADBASE:u16 = 2966u16
+var FACEBASE:u16 = 3806u16
+var SORTBASE:u16 = 3846u16
+var BUFBASE:u16 = 3858u16
+var STRTOP:u16 = 3882u16
+var STRBOT:u16 = 3920u16
+var PENTRY:u16 = 2942u16
+var XADDR:u16 = 3903u16
+var ZADDR:u16 = 3910u16
+
+; --- input / look / player state (bytes) ---
+var camA = 0                  ; camera yaw angle (0-255 = full turn)
+var camP = 28                 ; camera elevation angle (clamped 16..64)
+var kf = 0
+var kb = 0
+var kl = 0
+var kr = 0
+var kup = 0
+var kdn = 0
+var klf = 0
+var krt = 0
+var ksp = 0
+var olds = 0                  ; previous spacebar state for jump edge detect
+var grounded = 0
+var px = 128                  ; player x, biased byte (world+128)
+var pz = 128                  ; player z, biased byte
+var py = 0                    ; player feet height (internal units)
+var pvy = 0                   ; vertical velocity (signed byte)
+var oldpy = 0
+var candx = 0
+var candz = 0
+var dxb = 0
+var dzb = 0
+var remX = 0                  ; sub-unit movement accumulator remainder (0..127)
+var remZ = 0
+var tmp8 = 0
+var negb = 0
+var valid = 0
+var sx = 0
+var sy = 0
+
+; --- render / sort loop state (bytes) ---
+var cc = 0
+var ci = 0
+var oi = 0
+var si = 0
+var sj = 0
+var idxA = 0
+var idxB = 0
+var dA = 0
+var dB = 0
+var gl = 0
+var tb = 0
+var CR = 0
+var CG = 0
+var CB = 0
+var slot = 0
+var hit = 0
+var tx = 0
+var tz = 0
+var curObj = 0
+var oxb = 0
+var ozb = 0
+var chalf = 0
+var cheight = 0
+var cb = 0                    ; shared byte scratch (collision sum / cube baseY / HUD input)
+var signch = 0
+var valb = 0
+var tensb = 0
+var onesb = 0
+
+; --- 16-bit camera / look / movement ---
+var sinC:u16 = 0u16
+var cosC:u16 = 0u16
+var nsinC:u16 = 0u16
+var ncosC:u16 = 0u16
+var sp:u16 = 0u16
+var cp:u16 = 0u16
+var camX:u16 = 0u16
+var camZ:u16 = 0u16
+var ncamX:u16 = 0u16
+var ncamZ:u16 = 0u16
+var ncamY:u16 = 0u16
+var camXb:u16 = 0u16
+var camZb:u16 = 0u16
+var mvx:u16 = 0u16
+var mvz:u16 = 0u16
+
+; --- 16-bit projection scratch ---
+var wx:u16 = 0u16
+var wy:u16 = 0u16
+var wz:u16 = 0u16
+var xr:u16 = 0u16
+var hf:u16 = 0u16
+var vy:u16 = 0u16
+var vz:u16 = 0u16
+var t1:u16 = 0u16
+var t2:u16 = 0u16
+var cflag:u16 = 0u16
+
+; --- 16-bit render pointers / cube bounds ---
+var op:u16 = 0u16
+var ptr:u16 = 0u16
+var caddr:u16 = 0u16
+var oa:u16 = 0u16
+var owx:u16 = 0u16
+var owz:u16 = 0u16
+var half16:u16 = 0u16
+var nhalf16:u16 = 0u16
+
+; ============================================================
+; Main frame loop
+; ============================================================
+loc:frame
+
+; --- input ---
+btn(87, kf)                   ; W
+btn(83, kb)                   ; S
+btn(65, kl)                   ; A
+btn(68, kr)                   ; D
+btn(38, kup)                  ; arrow up
+btn(40, kdn)                  ; arrow down
+btn(37, klf)                  ; arrow left
+btn(39, krt)                  ; arrow right
+btn(32, ksp)                  ; space
+
+; --- arrow keys look around ---
+eql(klf, 0, to:no_look_l)
+add(camA, 2, camA)
+loc:no_look_l
+eql(krt, 0, to:no_look_r)
+add(camA, 254, camA)
+loc:no_look_r
+eql(kup, 0, to:no_look_u)
+gth(camP, 63, to:no_look_u)
+add(camP, 1, camP)
+loc:no_look_u
+eql(kdn, 0, to:no_look_d)
+lth(camP, 17, to:no_look_d)
+add(camP, 255, camP)
+loc:no_look_d
+
+; --- camera yaw trig + pitch trig ---
+sin(camA, tmp8)
+clr16(sinC)
+cpy(tmp8, sinC)
+add16(sinC, NEG127, sinC)
+cos(camA, tmp8)
+clr16(cosC)
+cpy(tmp8, cosC)
+add16(cosC, NEG127, cosC)
+mlt16(sinC, NEG1, nsinC)
+mlt16(cosC, NEG1, ncosC)
+sin(camP, tmp8)
+clr16(sp)
+cpy(tmp8, sp)
+add16(sp, NEG127, sp)
+cos(camP, tmp8)
+clr16(cp)
+cpy(tmp8, cp)
+add16(cp, NEG127, cp)
+
+; --- player movement relative to camera (WASD only) ---
+; forward=(-sin,-cos), right=(cos,-sin)
+clr16(mvx)
+clr16(mvz)
+eql(kf, 0, to:no_f)
+add16(mvx, nsinC, mvx)
+add16(mvz, ncosC, mvz)
+loc:no_f
+eql(kb, 0, to:no_b)
+add16(mvx, sinC, mvx)
+add16(mvz, cosC, mvz)
+loc:no_b
+eql(kr, 0, to:no_r)
+add16(mvx, cosC, mvx)
+add16(mvz, nsinC, mvz)
+loc:no_r
+eql(kl, 0, to:no_l)
+add16(mvx, ncosC, mvx)
+add16(mvz, sinC, mvz)
+loc:no_l
+; normalize diagonal input so corner movement is not faster
+or(kf, kb, tmp8)
+or(kl, kr, dA)
+and(tmp8, dA, tmp8)
+eql(tmp8, 0, to:no_diag_norm)
+mlt16(mvx, K91, mvx)
+gth16(mvx, C32767, negb)
+bsr16(mvx, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(mvx, cflag, mvx)
+mlt16(mvz, K91, mvz)
+gth16(mvz, C32767, negb)
+bsr16(mvz, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(mvz, cflag, mvz)
+loc:no_diag_norm
+; Q7 velocity delta = normalized direction * SPEED
+mlt16(mvx, SPEED, mvx)
+mlt16(mvz, SPEED, mvz)
+; X sub-unit accumulator: total = remainder + delta; step = floor(total/128)
+clr16(t1)
+cpy(remX, t1)
+add16(t1, mvx, t1)
+cpy(t1, tmp8)
+and(tmp8, 127, tmp8)
+cpy(tmp8, remX)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+cpy(t1, dxb)
+; Z sub-unit accumulator
+clr16(t1)
+cpy(remZ, t1)
+add16(t1, mvz, t1)
+cpy(t1, tmp8)
+and(tmp8, 127, tmp8)
+cpy(tmp8, remZ)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+cpy(t1, dzb)
+
+; --- horizontal move X axis, then Z axis (slides along walls/obstacles) ---
+add(px, dxb, candx)
+lth(candx, 84, to:skip_x)
+gth(candx, 172, to:skip_x)
+psh(3)
+jmp(to:check_collision)
+eql(hit, 1, to:skip_x)
+cpy(candx, px)
+loc:skip_x
+
+add(pz, dzb, candz)
+lth(candz, 84, to:skip_z)
+gth(candz, 172, to:skip_z)
+psh(3)
+jmp(to:check_collision)
+eql(hit, 1, to:skip_z)
+cpy(candz, pz)
+loc:skip_z
+
+; --- jump edge detect ---
+tmp8 = 0
+eql(ksp, 0, to:no_js_edge)
+eql(olds, 0, to:js_edge)
+jmp(to:no_js_edge)
+loc:js_edge
+tmp8 = 1
+loc:no_js_edge
+cpy(ksp, olds)
+eql(tmp8, 0, to:no_jump)
+eql(grounded, 0, to:no_jump)
+pvy = 5
+grounded = 0
+loc:no_jump
+
+; --- vertical integrate (jump=+5, gravity=-1 per frame) ---
+cpy(py, oldpy)
+add(py, pvy, py)
+add(pvy, 255, pvy)
+grounded = 0
+psh(3)
+jmp(to:check_landing)
+; floor landing / wrapper guard
+eql(py, 0, to:floor_land)
+gth(py, 127, to:floor_wrap)
+jmp(to:floor_done)
+loc:floor_wrap
+py = 0
+loc:floor_land
+pvy = 0
+grounded = 1
+loc:floor_done
+
+; --- write player cube x,z,baseY into object record 5 ---
+put16(px, PENTRY)
+cpy16(PENTRY, ptr)
+inc16(ptr)
+put16(pz, ptr)
+inc16(ptr)
+inc16(ptr)
+inc16(ptr)
+put16(py, ptr)
+
+; --- update live HUD coordinates ---
+cpy(px, cb)
+cpy16(XADDR, t1)
+psh(3)
+jmp(to:update_coord)
+cpy(pz, cb)
+cpy16(ZADDR, t1)
+psh(3)
+jmp(to:update_coord)
+
+; --- compute follow-camera position from updated player position ---
+; target = (player x, 8, player z), orbit by camA/camP at distance CAMD
+clr16(wx)
+cpy(px, wx)
+add16(wx, NEG128, wx)
+clr16(wz)
+cpy(pz, wz)
+add16(wz, NEG128, wz)
+; horizontal orbit radius Rh = (cp*CAMD)>>7
+mlt16(cp, CAMD, hf)
+bsr16(hf, C7)
+; camera height above target = (sp*CAMD)>>7; ncamY = -(8 + height)
+mlt16(sp, CAMD, t1)
+bsr16(t1, C7)
+add16(t1, K8, t1)
+mlt16(t1, NEG1, ncamY)
+; camera X = playerX + signed_shift7(sinC * Rh)
+mlt16(sinC, hf, t1)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+add16(wx, t1, camX)
+; camera Z = playerZ + signed_shift7(cosC * Rh)
+mlt16(cosC, hf, t1)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+add16(wz, t1, camZ)
+mlt16(camX, NEG1, ncamX)
+mlt16(camZ, NEG1, ncamZ)
+add16(camX, K512, camXb)
+add16(camZ, K512, camZb)
+
+; --- background sky bands ---
+clb()
+cpy16(SKYBASE, oa)
+cc = 0
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, oa)
+add16(oa, K8, oa)
+cc = 1
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, oa)
+add16(oa, K8, oa)
+cc = 2
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, oa)
+add16(oa, K8, oa)
+cc = 3
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, oa)
+
+; --- tiled floor + wall segments from QUADBASE ---
+cpy16(QUADBASE, ptr)
+gl = 0
+loc:quad_loop
+ret16(ptr, dA)                ; side
+inc16(ptr)
+ret16(ptr, dB)                ; color index
+inc16(ptr)
+eql(dA, 0, to:quad_visible)   ; floor: always draw
+eql(dA, 1, to:q_side_n)
+eql(dA, 2, to:q_side_e)
+eql(dA, 3, to:q_side_s)
+; side 4 = west wall, visible when camX > -48 <=> camXb > 464
+gth16(camXb, K464, tmp8)
+eql(tmp8, 0, to:quad_skip)
+jmp(to:quad_visible)
+loc:q_side_n
+gth16(camZb, K464, tmp8)
+eql(tmp8, 0, to:quad_skip)
+jmp(to:quad_visible)
+loc:q_side_e
+lth16(camXb, K560, tmp8)
+eql(tmp8, 0, to:quad_skip)
+jmp(to:quad_visible)
+loc:q_side_s
+lth16(camZb, K560, tmp8)
+eql(tmp8, 0, to:quad_skip)
+jmp(to:quad_visible)
+loc:quad_skip
+add16(ptr, K12, ptr)
+jmp(to:quad_next)
+
+loc:quad_visible
+valid = 1
+cpy16(BUFBASE, op)
+ci = 0
+loc:q_corner_loop
+ret16(ptr, tb)
+inc16(ptr)
+clr16(wx)
+cpy(tb, wx)
+add16(wx, NEG128, wx)
+ret16(ptr, tb)
+inc16(ptr)
+clr16(wy)
+cpy(tb, wy)
+add16(wy, NEG128, wy)
+ret16(ptr, tb)
+inc16(ptr)
+clr16(wz)
+cpy(tb, wz)
+add16(wz, NEG128, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+inc(ci)
+lth(ci, 4, to:q_corner_loop)
+eql(valid, 0, to:quad_next)
+cpy(dB, cc)
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, BUFBASE)
+loc:quad_next
+inc(gl)
+lth(gl, 60, to:quad_loop)
+
+
+; --- compute 3D view depth for the 6 objects ---
+si = 0
+loc:depth_loop
+; record = OBJBASE + si*24
+clr16(ptr)
+cpy(si, ptr)
+mlt16(ptr, K3, ptr)
+bsl16(ptr, K3)
+add16(OBJBASE, ptr, ptr)
+ret16(ptr, oxb)
+inc16(ptr)
+ret16(ptr, ozb)
+inc16(ptr)
+inc16(ptr)                    ; skip half (now at height)
+ret16(ptr, cheight)
+inc16(ptr)
+ret16(ptr, cb)                ; baseY
+bsr(cheight, tmp8)            ; center offset = height/2
+add(cb, tmp8, cb)             ; center y
+; dx,dz relative camera
+clr16(wx)
+cpy(oxb, wx)
+add16(wx, NEG128, wx)
+add16(wx, ncamX, wx)
+clr16(wz)
+cpy(ozb, wz)
+add16(wz, NEG128, wz)
+add16(wz, ncamZ, wz)
+; hf = -(dx*sinC + dz*cosC) >> 7
+mlt16(wx, sinC, t1)
+mlt16(wz, cosC, t2)
+add16(t1, t2, t1)
+mlt16(t1, NEG1, t1)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+cpy16(t1, hf)
+; dy = centerY + ncamY
+clr16(t2)
+cpy(cb, t2)
+add16(t2, ncamY, t2)
+; view depth = (hf*cp - dy*sp) >> 7
+mlt16(hf, cp, t1)
+mlt16(t2, sp, t2)
+mlt16(t2, NEG1, t2)
+add16(t1, t2, t1)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+; reset this sort slot to object si, then store its depth
+clr16(ptr)
+cpy(si, ptr)
+add16(ptr, ptr, ptr)
+add16(SORTBASE, ptr, ptr)
+put16(si, ptr)
+inc16(ptr)
+put16(t1, ptr)
+inc(si)
+lth(si, 6, to:depth_loop)
+
+; --- bubble sort 6 records by depth, farthest first ---
+si = 0
+loc:sort_outer
+sj = 0
+loc:sort_inner
+clr16(ptr)
+cpy(sj, ptr)
+add16(ptr, ptr, ptr)
+add16(SORTBASE, ptr, ptr)
+cpy16(ptr, t1)
+ret16(t1, idxA)
+inc16(t1)
+ret16(t1, dA)
+inc16(t1)
+ret16(t1, idxB)
+inc16(t1)
+ret16(t1, dB)
+lth(dA, dB, to:sort_swap)
+jmp(to:sort_noswap)
+loc:sort_swap
+put16(idxB, ptr)
+inc16(ptr)
+put16(dB, ptr)
+inc16(ptr)
+put16(idxA, ptr)
+inc16(ptr)
+put16(dA, ptr)
+loc:sort_noswap
+inc(sj)
+lth(sj, 5, to:sort_inner)
+inc(si)
+lth(si, 5, to:sort_outer)
+
+; --- draw sorted cubes, farthest first ---
+oi = 0
+loc:draw_objects
+clr16(ptr)
+cpy(oi, ptr)
+add16(ptr, ptr, ptr)
+add16(SORTBASE, ptr, ptr)
+ret16(ptr, curObj)
+psh(3)
+jmp(to:draw_cube)
+inc(oi)
+lth(oi, 6, to:draw_objects)
+
+; --- HUD bars and text ---
+cc = 10
+psh(3)
+jmp(to:setcolor)
+poly(0, 4, HUDBASE)
+cpy16(HUDBASE, oa)
+add16(oa, K8, oa)
+poly(0, 4, oa)
+cc = 11
+psh(3)
+jmp(to:setcolor)
+txt16(33, 4, STRTOP, LTOP)
+cc = 12
+psh(3)
+jmp(to:setcolor)
+txt16(43, 245, STRBOT, LBOT)
+
+syn()
+jmp(to:frame)
+
+; ============================================================
+; setcolor: cc = surface color index (0..12) -> rgb()
+; Preserves ptr; uses caddr as its own pointer.
+; ============================================================
+loc:setcolor
+clr16(caddr)
+cpy(cc, caddr)
+mlt16(caddr, K3, caddr)
+add16(COLBASE, caddr, caddr)
+ret16(caddr, CR)
+inc16(caddr)
+ret16(caddr, CG)
+inc16(caddr)
+ret16(caddr, CB)
+rgb(CR, CG, CB)
+pop()
+
+; ============================================================
+; project: wx,wy,wz signed world units -> sx,sy clamped bytes
+; Sets valid=0 (and sx=sy=0) when a vertex is behind the near plane
+; or outside the safe numerator range. Caller resets valid=1 before
+; projecting a polygon.
+; ============================================================
+loc:project
+add16(wx, ncamX, wx)
+add16(wy, ncamY, wy)
+add16(wz, ncamZ, wz)
+; xr = (dx*cosC - dz*sinC) >> 7
+mlt16(wx, cosC, t1)
+mlt16(wz, sinC, t2)
+mlt16(t2, NEG1, t2)
+add16(t1, t2, xr)
+gth16(xr, C32767, negb)
+bsr16(xr, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(xr, cflag, xr)
+; hf = -(dx*sinC + dz*cosC) >> 7
+mlt16(wx, sinC, t1)
+mlt16(wz, cosC, t2)
+add16(t1, t2, t1)
+mlt16(t1, NEG1, t1)
+gth16(t1, C32767, negb)
+bsr16(t1, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(t1, cflag, t1)
+cpy16(t1, hf)
+; vy = (hf*sp + dy*cp) >> 7
+mlt16(hf, sp, t1)
+mlt16(wy, cp, t2)
+add16(t1, t2, vy)
+gth16(vy, C32767, negb)
+bsr16(vy, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(vy, cflag, vy)
+; vz = (hf*cp - dy*sp) >> 7
+mlt16(hf, cp, t1)
+mlt16(wy, sp, t2)
+mlt16(t2, NEG1, t2)
+add16(t1, t2, vz)
+gth16(vz, C32767, negb)
+bsr16(vz, C7)
+clr16(cflag)
+cpy(negb, cflag)
+mlt16(cflag, CORR7, cflag)
+add16(vz, cflag, vz)
+; reject negative or too-near depth
+gth16(vz, C32767, tmp8)
+eql(tmp8, 1, to:proj_fail)
+lth16(vz, K8, tmp8)
+eql(tmp8, 1, to:proj_fail)
+; --- screen X ---
+gth16(xr, C32767, negb)
+cpy16(xr, t1)
+eql(negb, 0, to:proj_x_abs)
+mlt16(t1, NEG1, t1)
+loc:proj_x_abs
+gth16(t1, MAXR, tmp8)
+eql(tmp8, 1, to:proj_fail)
+mlt16(t1, FOCAL, t1)
+div16(t1, vz, hf)
+eql(negb, 0, to:proj_x_signed)
+mlt16(hf, NEG1, hf)
+loc:proj_x_signed
+add16(hf, C128, t1)
+gth16(t1, C32767, tmp8)
+eql(tmp8, 1, to:proj_x_zero)
+gth16(t1, C255, tmp8)
+eql(tmp8, 1, to:proj_x_max)
+cpy(t1, sx)
+jmp(to:proj_x_done)
+loc:proj_x_zero
+sx = 0
+jmp(to:proj_x_done)
+loc:proj_x_max
+sx = 255
+loc:proj_x_done
+; --- screen Y ---
+gth16(vy, C32767, negb)
+cpy16(vy, t1)
+eql(negb, 0, to:proj_y_abs)
+mlt16(t1, NEG1, t1)
+loc:proj_y_abs
+gth16(t1, MAXR, tmp8)
+eql(tmp8, 1, to:proj_fail)
+mlt16(t1, FOCAL, t1)
+div16(t1, vz, hf)
+eql(negb, 0, to:proj_y_signed)
+mlt16(hf, NEG1, hf)
+loc:proj_y_signed
+mlt16(hf, NEG1, hf)
+add16(hf, C128, t1)
+gth16(t1, C32767, tmp8)
+eql(tmp8, 1, to:proj_y_zero)
+gth16(t1, C255, tmp8)
+eql(tmp8, 1, to:proj_y_max)
+cpy(t1, sy)
+jmp(to:proj_done)
+loc:proj_y_zero
+sy = 0
+jmp(to:proj_done)
+loc:proj_y_max
+sy = 255
+jmp(to:proj_done)
+loc:proj_fail
+valid = 0
+sx = 0
+sy = 0
+loc:proj_done
+pop()
+
+; ============================================================
+; check_collision: candx,candz bytes -> hit = 0/1
+; Horizontal AABB test against the 5 obstacle cubes (records 0..4).
+; Sides only block when player feet py < cube height.
+; ============================================================
+loc:check_collision
+hit = 0
+si = 0
+loc:coll_loop
+clr16(ptr)
+cpy(si, ptr)
+mlt16(ptr, K3, ptr)
+bsl16(ptr, K3)
+add16(OBJBASE, ptr, ptr)
+ret16(ptr, oxb)
+inc16(ptr)
+ret16(ptr, ozb)
+inc16(ptr)
+ret16(ptr, chalf)
+inc16(ptr)
+ret16(ptr, cheight)
+lth(py, cheight, to:coll_vert_ok)
+jmp(to:coll_next)
+loc:coll_vert_ok
+add(chalf, 4, cb)             ; player half 4 + obstacle half
+gth(candx, oxb, to:coll_dx_gt)
+sub(oxb, candx, tx)
+jmp(to:coll_dx_done)
+loc:coll_dx_gt
+sub(candx, oxb, tx)
+loc:coll_dx_done
+lth(tx, cb, to:coll_check_z)
+jmp(to:coll_next)
+loc:coll_check_z
+gth(candz, ozb, to:coll_dz_gt)
+sub(ozb, candz, tz)
+jmp(to:coll_dz_done)
+loc:coll_dz_gt
+sub(candz, ozb, tz)
+loc:coll_dz_done
+lth(tz, cb, to:coll_hit)
+loc:coll_next
+inc(si)
+lth(si, 5, to:coll_loop)
+pop()
+loc:coll_hit
+hit = 1
+pop()
+
+; ============================================================
+; check_landing: land on a cube top when falling through its height
+; while horizontally overlapping (uses current px,pz, oldpy, py).
+; ============================================================
+loc:check_landing
+si = 0
+loc:land_loop
+clr16(ptr)
+cpy(si, ptr)
+mlt16(ptr, K3, ptr)
+bsl16(ptr, K3)
+add16(OBJBASE, ptr, ptr)
+ret16(ptr, oxb)
+inc16(ptr)
+ret16(ptr, ozb)
+inc16(ptr)
+ret16(ptr, chalf)
+inc16(ptr)
+ret16(ptr, cheight)
+lth(oldpy, cheight, to:land_next)
+gth(py, cheight, to:land_next)
+add(chalf, 4, cb)
+gth(px, oxb, to:land_dx_gt)
+sub(oxb, px, tx)
+jmp(to:land_dx_done)
+loc:land_dx_gt
+sub(px, oxb, tx)
+loc:land_dx_done
+lth(tx, cb, to:land_check_z)
+jmp(to:land_next)
+loc:land_check_z
+gth(pz, ozb, to:land_dz_gt)
+sub(ozb, pz, tz)
+jmp(to:land_dz_done)
+loc:land_dz_gt
+sub(pz, ozb, tz)
+loc:land_dz_done
+lth(tz, cb, to:land_hit)
+loc:land_next
+inc(si)
+lth(si, 5, to:land_loop)
+pop()
+loc:land_hit
+cpy(cheight, py)
+pvy = 0
+grounded = 1
+pop()
+
+; ============================================================
+; draw_cube: curObj (0..5) -> project 8 corners and draw visible faces
+; ============================================================
+loc:draw_cube
+clr16(ptr)
+cpy(curObj, ptr)
+mlt16(ptr, K3, ptr)
+bsl16(ptr, K3)
+add16(OBJBASE, ptr, ptr)
+ret16(ptr, oxb)
+inc16(ptr)
+ret16(ptr, ozb)
+inc16(ptr)
+ret16(ptr, chalf)
+inc16(ptr)
+ret16(ptr, cheight)
+inc16(ptr)
+ret16(ptr, cb)                ; cb = baseY
+inc16(ptr)
+cpy16(ptr, oa)                ; oa = face color base
+clr16(owx)
+cpy(oxb, owx)
+add16(owx, NEG128, owx)
+clr16(owz)
+cpy(ozb, owz)
+add16(owz, NEG128, owz)
+clr16(half16)
+cpy(chalf, half16)
+mlt16(half16, NEG1, nhalf16)
+
+; project all 8 corners into BUFBASE + 8
+clr16(op)
+cpy16(BUFBASE, op)
+add16(op, K8, op)
+valid = 1
+; corner 0: xL, baseY, zN
+add16(owx, nhalf16, wx)
+clr16(wy)
+cpy(cb, wy)
+add16(owz, nhalf16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 1: xR, baseY, zN
+add16(owx, half16, wx)
+clr16(wy)
+cpy(cb, wy)
+add16(owz, nhalf16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 2: xR, baseY, zS
+add16(owx, half16, wx)
+clr16(wy)
+cpy(cb, wy)
+add16(owz, half16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 3: xL, baseY, zS
+add16(owx, nhalf16, wx)
+clr16(wy)
+cpy(cb, wy)
+add16(owz, half16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 4: xL, top, zN
+add16(owx, nhalf16, wx)
+clr16(wy)
+cpy(cb, wy)
+clr16(t1)
+cpy(cheight, t1)
+add16(wy, t1, wy)
+add16(owz, nhalf16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 5: xR, top, zN
+add16(owx, half16, wx)
+clr16(wy)
+cpy(cb, wy)
+clr16(t1)
+cpy(cheight, t1)
+add16(wy, t1, wy)
+add16(owz, nhalf16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 6: xR, top, zS
+add16(owx, half16, wx)
+clr16(wy)
+cpy(cb, wy)
+clr16(t1)
+cpy(cheight, t1)
+add16(wy, t1, wy)
+add16(owz, half16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+; corner 7: xL, top, zS
+add16(owx, nhalf16, wx)
+clr16(wy)
+cpy(cb, wy)
+clr16(t1)
+cpy(cheight, t1)
+add16(wy, t1, wy)
+add16(owz, half16, wz)
+psh(3)
+jmp(to:project)
+put16(sx, op)
+inc16(op)
+put16(sy, op)
+inc16(op)
+
+eql(valid, 0, to:cube_done)
+
+; top face always visible (camera stays above every cube)
+slot = 0
+psh(3)
+jmp(to:emit_cube_face)
+
+; +X face visible if camX > ox + half
+clr16(t1)
+cpy16(owx, t1)
+add16(t1, K512, t1)
+add16(t1, half16, t1)
+gth16(camXb, t1, tmp8)
+eql(tmp8, 0, to:skip_px)
+slot = 1
+psh(3)
+jmp(to:emit_cube_face)
+loc:skip_px
+
+; -X face visible if camX < ox - half
+clr16(t1)
+cpy16(owx, t1)
+add16(t1, K512, t1)
+add16(t1, nhalf16, t1)
+lth16(camXb, t1, tmp8)
+eql(tmp8, 0, to:skip_nx)
+slot = 2
+psh(3)
+jmp(to:emit_cube_face)
+loc:skip_nx
+
+; +Z face visible if camZ > oz + half
+clr16(t1)
+cpy16(owz, t1)
+add16(t1, K512, t1)
+add16(t1, half16, t1)
+gth16(camZb, t1, tmp8)
+eql(tmp8, 0, to:skip_pz)
+slot = 3
+psh(3)
+jmp(to:emit_cube_face)
+loc:skip_pz
+
+; -Z face visible if camZ < oz - half
+clr16(t1)
+cpy16(owz, t1)
+add16(t1, K512, t1)
+add16(t1, nhalf16, t1)
+lth16(camZb, t1, tmp8)
+eql(tmp8, 0, to:skip_nz)
+slot = 4
+psh(3)
+jmp(to:emit_cube_face)
+loc:skip_nz
+loc:cube_done
+pop()
+
+; ============================================================
+; emit_cube_face: slot (0..4) -> build quad from CUBEP and poly
+; Uses oa = object color base; preserves oa.
+; ============================================================
+loc:emit_cube_face
+clr16(ptr)
+cpy(slot, ptr)
+bsl16(ptr, K3)
+add16(FACEBASE, ptr, ptr)
+clr16(op)
+cpy16(BUFBASE, op)
+add16(op, K8, op)
+clr16(caddr)
+cpy16(BUFBASE, caddr)
+ci = 0
+loc:ecf_loop
+ret16(ptr, tb)
+inc16(ptr)
+clr16(wx)
+cpy(tb, wx)
+bsl16(wx, K1)
+add16(op, wx, wx)
+ret16(wx, tb)
+put16(tb, caddr)
+inc16(wx)
+inc16(caddr)
+ret16(wx, tb)
+put16(tb, caddr)
+inc16(caddr)
+inc(ci)
+lth(ci, 4, to:ecf_loop)
+clr16(t1)
+cpy(slot, t1)
+mlt16(t1, K3, t1)
+add16(oa, t1, t1)
+ret16(t1, CR)
+inc16(t1)
+ret16(t1, CG)
+inc16(t1)
+ret16(t1, CB)
+rgb(CR, CG, CB)
+poly(0, 4, BUFBASE)
+pop()
+
+; ============================================================
+; update_coord: cb = biased position byte, t1 = HUD field address
+; Writes sign + tens + '.' + ones for position in world units
+; (world unit = 8 internal; tenths = internal*5/4).
+; ============================================================
+loc:update_coord
+gth(cb, 127, to:coord_pos)
+signch = 45
+sub(128, cb, valb)
+jmp(to:coord_abs_done)
+loc:coord_pos
+signch = 43
+sub(cb, 128, valb)
+loc:coord_abs_done
+mlt(valb, 5, valb)
+div(valb, 4, valb)
+div(valb, 10, tensb)
+mod(valb, 10, onesb)
+add(tensb, 48, tensb)
+add(onesb, 48, onesb)
+put16(signch, t1)
+inc16(t1)
+put16(tensb, t1)
+inc16(t1)
+inc16(t1)
+put16(onesb, t1)
+pop()
+
+
+ext()
+bmp(1, 8, 0, 0, 255, 0, 255, 64, 0, 64, 0, 64, 255, 64, 255, 128, 0, 128, 0, 128, 255, 128, 255, 192, 0, 192, 0, 192, 255, 192, 255, 255, 0, 255, 0, 0, 255, 0, 255, 15, 0, 15, 0, 240, 255, 240, 255, 255, 0, 255, 8, 12, 24, 12, 18, 34, 16, 24, 44, 20, 30, 54, 32, 44, 62, 42, 56, 76, 54, 62, 96, 45, 52, 82, 38, 45, 72, 58, 66, 102, 6, 8, 16, 150, 235, 255, 205, 225, 238, 98, 100, 5, 10, 0, 245, 178, 120, 205, 105, 88, 160, 78, 72, 224, 125, 95, 176, 90, 78, 0, 0, 0, 0, 158, 98, 5, 10, 0, 160, 238, 170, 78, 175, 138, 55, 130, 108, 95, 205, 158, 66, 150, 120, 0, 0, 0, 0, 98, 154, 5, 10, 0, 248, 232, 150, 205, 170, 72, 158, 130, 54, 230, 198, 92, 180, 148, 62, 0, 0, 0, 0, 156, 152, 6, 12, 0, 214, 190, 255, 158, 112, 232, 116, 80, 184, 188, 142, 252, 138, 95, 208, 0, 0, 0, 0, 128, 96, 8, 8, 0, 255, 190, 214, 225, 100, 152, 174, 68, 116, 246, 136, 180, 196, 84, 134, 0, 0, 0, 0, 128, 128, 4, 8, 0, 160, 240, 255, 82, 165, 235, 58, 115, 190, 105, 200, 248, 68, 140, 210, 0, 0, 0, 0, 0, 4, 80, 128, 80, 96, 128, 80, 96, 128, 96, 80, 128, 96, 0, 5, 96, 128, 80, 112, 128, 80, 112, 128, 96, 96, 128, 96, 0, 4, 112, 128, 80, 128, 128, 80, 128, 128, 96, 112, 128, 96, 0, 5, 128, 128, 80, 144, 128, 80, 144, 128, 96, 128, 128, 96, 0, 4, 144, 128, 80, 160, 128, 80, 160, 128, 96, 144, 128, 96, 0, 5, 160, 128, 80, 176, 128, 80, 176, 128, 96, 160, 128, 96, 0, 5, 80, 128, 96, 96, 128, 96, 96, 128, 112, 80, 128, 112, 0, 4, 96, 128, 96, 112, 128, 96, 112, 128, 112, 96, 128, 112, 0, 5, 112, 128, 96, 128, 128, 96, 128, 128, 112, 112, 128, 112, 0, 4, 128, 128, 96, 144, 128, 96, 144, 128, 112, 128, 128, 112, 0, 5, 144, 128, 96, 160, 128, 96, 160, 128, 112, 144, 128, 112, 0, 4, 160, 128, 96, 176, 128, 96, 176, 128, 112, 160, 128, 112, 0, 4, 80, 128, 112, 96, 128, 112, 96, 128, 128, 80, 128, 128, 0, 5, 96, 128, 112, 112, 128, 112, 112, 128, 128, 96, 128, 128, 0, 4, 112, 128, 112, 128, 128, 112, 128, 128, 128, 112, 128, 128, 0, 5, 128, 128, 112, 144, 128, 112, 144, 128, 128, 128, 128, 128, 0, 4, 144, 128, 112, 160, 128, 112, 160, 128, 128, 144, 128, 128, 0, 5, 160, 128, 112, 176, 128, 112, 176, 128, 128, 160, 128, 128, 0, 5, 80, 128, 128, 96, 128, 128, 96, 128, 144, 80, 128, 144, 0, 4, 96, 128, 128, 112, 128, 128, 112, 128, 144, 96, 128, 144, 0, 5, 112, 128, 128, 128, 128, 128, 128, 128, 144, 112, 128, 144, 0, 4, 128, 128, 128, 144, 128, 128, 144, 128, 144, 128, 128, 144, 0, 5, 144, 128, 128, 160, 128, 128, 160, 128, 144, 144, 128, 144, 0, 4, 160, 128, 128, 176, 128, 128, 176, 128, 144, 160, 128, 144, 0, 4, 80, 128, 144, 96, 128, 144, 96, 128, 160, 80, 128, 160, 0, 5, 96, 128, 144, 112, 128, 144, 112, 128, 160, 96, 128, 160, 0, 4, 112, 128, 144, 128, 128, 144, 128, 128, 160, 112, 128, 160, 0, 5, 128, 128, 144, 144, 128, 144, 144, 128, 160, 128, 128, 160, 0, 4, 144, 128, 144, 160, 128, 144, 160, 128, 160, 144, 128, 160, 0, 5, 160, 128, 144, 176, 128, 144, 176, 128, 160, 160, 128, 160, 0, 5, 80, 128, 160, 96, 128, 160, 96, 128, 176, 80, 128, 176, 0, 4, 96, 128, 160, 112, 128, 160, 112, 128, 176, 96, 128, 176, 0, 5, 112, 128, 160, 128, 128, 160, 128, 128, 176, 112, 128, 176, 0, 4, 128, 128, 160, 144, 128, 160, 144, 128, 176, 128, 128, 176, 0, 5, 144, 128, 160, 160, 128, 160, 160, 128, 176, 144, 128, 176, 0, 4, 160, 128, 160, 176, 128, 160, 176, 128, 176, 160, 128, 176, 1, 6, 80, 128, 80, 96, 128, 80, 96, 160, 80, 80, 160, 80, 1, 6, 96, 128, 80, 112, 128, 80, 112, 160, 80, 96, 160, 80, 1, 6, 112, 128, 80, 128, 128, 80, 128, 160, 80, 112, 160, 80, 1, 6, 128, 128, 80, 144, 128, 80, 144, 160, 80, 128, 160, 80, 1, 6, 144, 128, 80, 160, 128, 80, 160, 160, 80, 144, 160, 80, 1, 6, 160, 128, 80, 176, 128, 80, 176, 160, 80, 160, 160, 80, 2, 7, 176, 128, 80, 176, 128, 96, 176, 160, 96, 176, 160, 80, 2, 7, 176, 128, 96, 176, 128, 112, 176, 160, 112, 176, 160, 96, 2, 7, 176, 128, 112, 176, 128, 128, 176, 160, 128, 176, 160, 112, 2, 7, 176, 128, 128, 176, 128, 144, 176, 160, 144, 176, 160, 128, 2, 7, 176, 128, 144, 176, 128, 160, 176, 160, 160, 176, 160, 144, 2, 7, 176, 128, 160, 176, 128, 176, 176, 160, 176, 176, 160, 160, 3, 8, 80, 128, 176, 96, 128, 176, 96, 160, 176, 80, 160, 176, 3, 8, 96, 128, 176, 112, 128, 176, 112, 160, 176, 96, 160, 176, 3, 8, 112, 128, 176, 128, 128, 176, 128, 160, 176, 112, 160, 176, 3, 8, 128, 128, 176, 144, 128, 176, 144, 160, 176, 128, 160, 176, 3, 8, 144, 128, 176, 160, 128, 176, 160, 160, 176, 144, 160, 176, 3, 8, 160, 128, 176, 176, 128, 176, 176, 160, 176, 160, 160, 176, 4, 9, 80, 128, 80, 80, 128, 96, 80, 160, 96, 80, 160, 80, 4, 9, 80, 128, 96, 80, 128, 112, 80, 160, 112, 80, 160, 96, 4, 9, 80, 128, 112, 80, 128, 128, 80, 160, 128, 80, 160, 112, 4, 9, 80, 128, 128, 80, 128, 144, 80, 160, 144, 80, 160, 128, 4, 9, 80, 128, 144, 80, 128, 160, 80, 160, 160, 80, 160, 144, 4, 9, 80, 128, 160, 80, 128, 176, 80, 160, 176, 80, 160, 160, 4, 5, 6, 7, 0, 0, 0, 0, 1, 2, 6, 5, 0, 0, 0, 0, 0, 4, 7, 3, 0, 0, 0, 0, 3, 7, 6, 2, 0, 0, 0, 0, 0, 1, 5, 4, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 51, 68, 32, 82, 79, 79, 77, 32, 80, 82, 79, 84, 79, 84, 89, 80, 69, 32, 32, 88, 58, 43, 48, 46, 48, 32, 90, 58, 43, 48, 46, 48, 32, 51, 48, 70, 80, 83, 87, 65, 83, 68, 32, 77, 79, 86, 69, 32, 32, 65, 82, 82, 79, 87, 83, 32, 76, 79, 79, 75, 32, 32, 83, 80, 65, 67, 69, 32, 74, 85, 77, 80)
