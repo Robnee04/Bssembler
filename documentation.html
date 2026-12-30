@@ -437,7 +437,7 @@ polyat(0, 3, 512u16, ox, oy)</code></pre>
           Vertices live in RAM as 8-byte records: <code>x</code> and <code>y</code> are signed 16-bit little-endian values with 128 = 1 pixel (range -256 to 255.992), and <code>u</code> and <code>v</code> are unsigned 16-bit little-endian texel coordinates with 16 = 1 texel (range 0 to 4095.9375). Each triangle is three consecutive vertices (24 bytes); <code>triangleCount</code> can be 1-255, and either winding order is accepted. A quad is two triangles sharing a diagonal, usually in one <code>texpoly</code> call.
         </p>
         <p>
-          A ROM texture block starts with an 8-byte header at <code>texAddr</code> in the active bank: mode/bpp (<code>0</code> = 1bpp with 2 colors, <code>1</code> = 2bpp with 4 colors, <code>2</code> = 4bpp with 16 colors), <code>log2(width)</code> and <code>log2(height)</code> (1-8, so 2&times;2 through 256&times;256), one reserved byte, then 16-bit little-endian palette and pixel-data offsets relative to the block start. The palette is 2/4/16 RGB triples; packed pixel rows are byte-aligned and MSB-first, as in the <code>TEXPOLY</code> reference entry. A complete 256&times;256 4bpp block with palette is 32,816 bytes, while 2bpp and 1bpp modes use 16,396 and 8,198 bytes for a 256&times;256 image.
+          A ROM texture block starts with an 8-byte header at <code>texAddr</code> in the active bank: mode/bpp (<code>0</code> = 1bpp with 2 colors, <code>1</code> = 2bpp with 4 colors, <code>2</code> = 4bpp with 16 colors), <code>log2(width)</code> and <code>log2(height)</code> (1-8, so 2&times;2 through 256&times;256), one reserved byte, then 16-bit little-endian palette and pixel-data offsets relative to the block start. The palette is 2/4/16 RGB triples; packed pixel rows are byte-aligned and MSB-first, as in the <code>TEXPOLY</code> reference entry. A complete 256&times;256 block including its 8-byte header, palette, and pixel data is 32,824 bytes in 4bpp mode, 16,404 bytes in 2bpp mode, and 8,206 bytes in 1bpp mode.
         </p>
         <pre><code data-lang="bscript">; Example: a textured quad from a ROM block at bank 0 offset 0.
 ; Vertex x/y are Q9.7 (128 = 1 px); u/v are Q12.4 (16 = 1 texel).
@@ -457,7 +457,7 @@ texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code
           <code>TEX16</code> draws a 1-bit texture from RAM at any screen position. The <code>width * height</code> bits start at 16-bit RAM byte <code>address</code> and are read as one continuous row-major, MSB-first stream (bit <code>i</code> is bit <code>7 - (i % 8)</code> of <code>RAM[address + floor(i / 8)]</code>); rows are not padded to byte boundaries. 1 bits use the current drawing color and 0 bits are transparent, leaving existing screen pixels visible. Bits beyond the end of RAM read as 0. Zero width or height is ignored, and TEX16 is clipped at the right and bottom screen edges.
         </p>
         <div class="note">
-          <strong>Bitmap drawer:</strong> use the <a href="./bitmapDrawer/">Bitmap drawer</a> to design a bitmap and copy its <code>bmp(...)</code> Bscript line (or only its pixel-byte list). Its preview shows 0 bits as transparent gray, while <code>BMP</code> paints them opaque black. Its Bssembly output is not directly runnable as written (width/height operands are register references, and non-byte-aligned leftovers are mishandled).
+          <strong>Bitmap / asset editor:</strong> use the <a href="./bitmapDrawer/">Bitmap drawer</a> to design 1-bit <code>BMP</code>/<code>TEX16</code> bitmaps (continuous row-major MSB-first packing, with separate opaque-BMP and transparent-TEX16 previews), 16&times;16 4bpp <code>TXCOL</code> textures, and 1/2/4bpp power-of-two <code>TEXPOLY</code> textures up to 256&times;256. It imports PNGs and TEXPOLY <code>.bsrom</code> blocks, and exports Bscript/Bssembly snippets, packed byte lists, <code>.bin</code> files, and <code>.bsrom</code> blocks.
         </div>
 
         <h3 id="meshes">3D meshes</h3>
@@ -645,7 +645,7 @@ BANK 2 128
           <li>Legacy bit-text ROM files containing only <code>0</code>/<code>1</code> bits and whitespace (no comment lines) are still accepted. Import replaces the whole ROM image, loads the bits into bank 0, zeroes the other banks, and selects bank 0.</li>
         </ul>
         <p>
-          The standalone <a href="./romEditor/">ROM editor</a> can inspect or prepare bit data, but it does not read or write <code>BSROM 1</code> files. Its normal Export writes raw bit text, which the emulator&rsquo;s Import accepts only through the legacy bit-text path. Its <strong>Export RAW</strong> (<code>;name|size|bits</code>) format is only for the ROM editor&rsquo;s own Import.
+          The standalone <a href="./romEditor/">ROM editor</a> edits the full 16 MB banked ROM (256 banks &times; 64 KB): it imports, merges, and exports <code>BSROM 1</code> files (plus legacy bit-text files), imports raw bytes, provides paged hex/ASCII editing with selection, fill, search, copy/paste and undo/redo, scans and previews <code>TEXPOLY</code> textures (and inspects 176-byte <code>TXCOL</code> blocks), validates texture headers, and copies <code>romb</code>/<code>ipt16</code>/<code>xpt16</code> snippets.
         </p>
       </section>
 

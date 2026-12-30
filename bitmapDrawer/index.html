@@ -1,15 +1,641 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bitmap Drawer</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/p5.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/addons/p5.sound.min.js"></script>
-    <link rel="stylesheet" type="text/css" href="../style.css">
-  </head>
-  <body>
-    <script src="sketch.js"></script>
-  </body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Bitmap Drawer · Bssembler Asset Studio</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">▦</span>
+      <div class="brand-text">
+        <h1>Bitmap Drawer</h1>
+        <p>Bssembler pixel &amp; texture asset studio</p>
+      </div>
+    </div>
+    <nav class="top-actions" aria-label="Site links">
+      <span id="autosave-state" class="pill" title="Saved in this browser under localStorage key bsAssetEditor">Autosave ready</span>
+      <a class="btn ghost" href="../index.html">← Bssembler</a>
+      <a class="btn ghost" href="../documentation.html#op-bmp" target="_blank" rel="noopener">Docs</a>
+    </nav>
+  </header>
+
+  <nav class="mode-bar" aria-label="Graphics instruction mode">
+    <button type="button" class="mode-tab" id="mode-bmp" data-mode="bmp" role="tab" aria-selected="true">
+      <span class="mode-title">BMP / TEX16</span>
+      <span class="mode-tag">1 bpp</span>
+      <span class="mode-desc">Inline bitmap (opaque 0) or RAM 1-bit texture (clear 0) · 1..255 px</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-txcol" data-mode="txcol" role="tab" aria-selected="false">
+      <span class="mode-title">TXCOL</span>
+      <span class="mode-tag">16×16 · 4 bpp</span>
+      <span class="mode-desc">RAM wall-column texture · 16 RGB colors · 176-byte block</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-texpoly" data-mode="texpoly" role="tab" aria-selected="false">
+      <span class="mode-title">TEXPOLY texture</span>
+      <span class="mode-tag">ROM · 1/2/4 bpp</span>
+      <span class="mode-desc">Banked ROM texture block · power-of-two 2..256 px · tiled &amp; shaded</span>
+    </button>
+  </nav>
+
+  <main class="workspace">
+    <!-- LEFT COLUMN: settings, palette, tools, view/image -->
+    <aside class="col col-left" aria-label="Editor controls">
+      <section class="card">
+        <div class="card-head"><h2>Format &amp; Size</h2><span class="muted" id="format-badge">1 bpp</span></div>
+        <div class="card-body">
+          <div class="mode-only" data-for="bmp">
+            <div class="field-grid two">
+              <label>Width
+                <input type="number" id="bmp-width" min="1" max="255" step="1" value="20" inputmode="numeric">
+              </label>
+              <label>Height
+                <input type="number" id="bmp-height" min="1" max="255" step="1" value="20" inputmode="numeric">
+              </label>
+            </div>
+            <div class="field-row">
+              <button type="button" class="btn primary" id="bmp-apply-size">Apply size</button>
+              <select id="bmp-preset" aria-label="Size preset">
+                <option value="">Presets…</option>
+                <option value="8x8">8 × 8</option>
+                <option value="16x16">16 × 16</option>
+                <option value="20x20">20 × 20 (sample)</option>
+                <option value="32x24">32 × 24</option>
+                <option value="32x32">32 × 32</option>
+                <option value="48x32">48 × 32</option>
+                <option value="64x64">64 × 64</option>
+                <option value="128x64">128 × 64</option>
+                <option value="128x128">128 × 128</option>
+                <option value="255x255">255 × 255</option>
+              </select>
+            </div>
+            <p class="hint" id="bmp-size-info">1..255 × 1..255 px · continuous 1bpp bitstream · no per-row padding.</p>
+            <p class="hint">Resizing keeps the top-left overlap and zero-fills new pixels. <kbd>Ctrl</kbd>+<kbd>Z</kbd> restores.</p>
+          </div>
+          <div class="mode-only" data-for="txcol">
+            <p class="hint"><strong>Fixed 16 × 16 px, 4 bpp.</strong> Each pixel is a palette index 0-15. The exported RAM block is exactly <strong>176 bytes</strong>: 48 palette bytes (16 RGB triples) + 128 packed pixel bytes (high nibble = left pixel).</p>
+          </div>
+          <div class="mode-only" data-for="texpoly">
+            <div class="field-grid three">
+              <label>Width
+                <select id="tp-width">
+                  <option value="2">2</option><option value="4">4</option><option value="8">8</option>
+                  <option value="16">16</option><option value="32">32</option><option value="64">64</option>
+                  <option value="128">128</option><option value="256">256</option>
+                </select>
+              </label>
+              <label>Height
+                <select id="tp-height">
+                  <option value="2">2</option><option value="4">4</option><option value="8">8</option>
+                  <option value="16">16</option><option value="32">32</option><option value="64">64</option>
+                  <option value="128">128</option><option value="256">256</option>
+                </select>
+              </label>
+              <label>Depth
+                <select id="tp-bpp">
+                  <option value="1">1bpp · 2 colors</option>
+                  <option value="2">2bpp · 4 colors</option>
+                  <option value="4">4bpp · 16 colors</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint" id="tp-dims-info">Power-of-two sizes 2..256. Rows are byte-aligned and MSB-first.</p>
+            <p class="hint">Changing a selector resizes immediately; the top-left overlap is kept and new pixels become 0.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Color &amp; Palette</h2><span class="muted" id="color-mode-badge">1-bit</span></div>
+        <div class="card-body">
+          <div class="mode-only" data-for="bmp">
+            <div class="bit-row">
+              <span class="label-inline">Draw bit</span>
+              <div class="segmented" role="group" aria-label="1-bit drawing value">
+                <button type="button" class="seg-btn" id="bit-btn-0" data-bit="0" title="Draw 0 bits (opaque black in BMP, transparent in TEX16)">0</button>
+                <button type="button" class="seg-btn active" id="bit-btn-1" data-bit="1" title="Draw 1 bits (uses current drawing color)">1</button>
+              </div>
+              <button type="button" class="btn tiny" id="swap-bit-btn" title="Toggle draw bit (X)">⇄ X</button>
+            </div>
+            <div class="field-row">
+              <label class="inline-label">1-bit ink color (preview)
+                <input type="color" id="ink-color" value="#f2f5f9">
+              </label>
+              <span class="mono muted" id="ink-hex-label">#f2f5f9</span>
+            </div>
+            <p class="hint">Pixel values are only 0 and 1. In Bssembler, 1 bits take the emulator's current drawing color (<code>COL</code> / <code>RGB</code>); this swatch only styles the editor, previews, PNG export and sample snippets. Right-click draws the opposite bit.</p>
+          </div>
+          <div class="mode-only" data-for="txcol texpoly">
+            <div class="active-index" id="palette-active-display">Index 0</div>
+            <div class="field-row wrap">
+              <label class="inline-label">Preset
+                <select id="palette-preset">
+                  <option value="bssembler">Bssembler COL 0-15</option>
+                  <option value="grayscale">Grayscale ramp</option>
+                  <option value="rainbow">Rainbow ramp</option>
+                </select>
+              </label>
+              <button type="button" class="btn" id="apply-palette-preset">Apply preset</button>
+            </div>
+            <div id="palette-editor" class="palette-editor" aria-label="Palette entries"></div>
+            <p class="hint" id="palette-info"></p>
+            <p class="hint">Click an index/swatch to choose the drawing index. The color picker edits live; hex fields commit on <kbd>Enter</kbd> or blur. Palette colors are stored as RGB bytes (0-255) in the exported block.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Tools</h2><span class="muted" id="active-tool-label">Pencil</span></div>
+        <div class="card-body">
+          <div class="tool-grid" role="toolbar" aria-label="Drawing tools">
+            <button type="button" class="tool-btn active" data-tool="pencil" title="Pencil (B or P)">✎ Pencil</button>
+            <button type="button" class="tool-btn" data-tool="eraser" title="Eraser: writes 0 (E)">⌫ Eraser</button>
+            <button type="button" class="tool-btn" data-tool="line" title="Line (L)">╱ Line</button>
+            <button type="button" class="tool-btn" data-tool="rect" title="Rectangle outline (R)">▭ Rect</button>
+            <button type="button" class="tool-btn" data-tool="rectFill" title="Filled rectangle (Shift+R)">▬ Fill rect</button>
+            <button type="button" class="tool-btn" data-tool="ellipse" title="Ellipse outline (O)">◯ Ellipse</button>
+            <button type="button" class="tool-btn" data-tool="ellipseFill" title="Filled ellipse (Shift+O)">⬤ Fill ellipse</button>
+            <button type="button" class="tool-btn" data-tool="fill" title="Flood fill 4-connected (F)">▨ Fill</button>
+            <button type="button" class="tool-btn" data-tool="eyedropper" title="Pick pixel value / palette index (I)">⌖ Picker</button>
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn" id="btn-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button type="button" class="btn" id="btn-redo" title="Redo (Ctrl+Shift+Z / Ctrl+Y)">↷ Redo</button>
+            <button type="button" class="btn" id="btn-invert" title="Invert bit values or palette indices">◐ Invert</button>
+            <button type="button" class="btn danger" id="btn-clear" title="Clear to 0 (Delete)">✕ Clear</button>
+          </div>
+          <p class="hint">Drag to draw. Shape tools preview live and commit on release; <kbd>Esc</kbd> cancels an active stroke. Right-click draws the alternate value (opposite bit, or index 0).</p>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>View &amp; Image</h2></div>
+        <div class="card-body">
+          <div class="field-row wrap">
+            <label class="check-label"><input type="checkbox" id="toggle-grid" checked> Grid</label>
+            <div class="zoom-group">
+              <button type="button" class="btn tiny" id="zoom-out" title="Zoom out (-)">−</button>
+              <button type="button" class="btn tiny" id="zoom-fit" title="Fit to workspace (0)">Fit</button>
+              <button type="button" class="btn tiny" id="zoom-in" title="Zoom in (+)">+</button>
+              <span class="mono muted" id="zoom-label">– px/px</span>
+            </div>
+          </div>
+          <hr class="sep">
+          <div class="field-grid two">
+            <label>PNG import sizing
+              <select id="png-import-mode">
+                <option value="scale" selected>Scale to grid</option>
+                <option value="contain">Fit inside grid</option>
+                <option value="exact">Exact PNG size</option>
+              </select>
+            </label>
+            <label>Pixel mapping
+              <select id="png-quantize"></select>
+            </label>
+          </div>
+          <div class="field-row" id="threshold-row">
+            <label class="inline-label grow">Threshold <span class="mono" id="threshold-label">128</span>
+              <input type="range" id="threshold" min="0" max="255" step="1" value="128">
+            </label>
+          </div>
+          <div class="field-row wrap">
+            <input type="file" id="png-file" accept="image/png,image/*" hidden>
+            <button type="button" class="btn primary" id="png-import-btn">Import PNG…</button>
+            <span class="muted small">Alpha &lt; 128 maps to 0; palette modes use the current palette.</span>
+          </div>
+          <div id="png-import-msg" class="inline-note" role="status"></div>
+          <div class="field-row wrap" id="png-export-row">
+            <div class="btn-row mode-only" data-for="bmp">
+              <button type="button" class="btn" id="png-download-bmp" title="BMP-style PNG: 0 bits opaque black, 1 bits ink color">PNG · 0 = black</button>
+              <button type="button" class="btn" id="png-download-tex" title="TEX16-style PNG: 0 bits transparent, 1 bits ink color">PNG · 0 = transparent</button>
+            </div>
+            <div class="btn-row mode-only" data-for="txcol texpoly">
+              <button type="button" class="btn" id="png-download-full" title="Download unshaded exact-size PNG">PNG · full color</button>
+              <button type="button" class="btn" id="png-download-shaded" title="Palette PNG with current preview shade applied">PNG · shaded</button>
+            </div>
+            <button type="button" class="btn" id="png-copy" title="Copy PNG image to clipboard (transparent 1bpp or full-color palette)">Copy PNG</button>
+          </div>
+          <p class="hint">PNG export is exact grid resolution (not upscaled). Exact-size PNG import sets the grid dimensions where the format allows it (BMP 1..255; TEXPOLY power-of-two 2..256; TXCOL requires 16×16).</p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- CENTER COLUMN: canvas and previews -->
+    <section class="col col-center" aria-label="Canvas and preview">
+      <section class="card canvas-card">
+        <div class="canvas-head">
+          <div>
+            <h2 id="canvas-title">Bitmap canvas</h2>
+            <span class="muted" id="canvas-mode-detail"></span>
+          </div>
+          <span class="canvas-hint" id="canvas-hint">Left-drag draw · Right-drag alternate · X toggle bit</span>
+        </div>
+        <div id="canvas-viewport">
+          <canvas id="editor-canvas" class="editor-canvas" width="400" height="400" aria-label="Editable pixel grid"></canvas>
+        </div>
+        <div class="status-bar" aria-live="off">
+          <span id="status-cursor">x: –, y: –</span>
+          <span id="status-value">value: –</span>
+          <span id="status-draw">draw: –</span>
+          <span id="status-dims">–</span>
+        </div>
+      </section>
+
+      <section class="card preview-card">
+        <div class="card-head"><h2>Preview</h2><span class="muted" id="preview-badge"></span></div>
+        <div class="card-body">
+          <div class="preview-block mode-only" data-for="bmp">
+            <p class="hint">One payload, two instruction behaviours. <strong>BMP</strong> paints 0 bits as opaque black and overwrites its whole rectangle at <code>(0, 0)</code>; <strong>TEX16</strong> leaves 0 bits transparent so existing screen pixels show through.</p>
+            <div class="preview-pair">
+              <figure>
+                <figcaption>BMP · 0 = opaque black, 1 = ink</figcaption>
+                <canvas id="preview-bmp-opaque" class="preview-canvas"></canvas>
+              </figure>
+              <figure>
+                <figcaption>TEX16 · 0 = transparent (checker), 1 = ink</figcaption>
+                <canvas id="preview-bmp-transparent" class="preview-canvas"></canvas>
+              </figure>
+            </div>
+            <p class="hint">The editor draws 0 bits with a dark checker pattern and 1 bits with the ink color. Preview uses the same ink color.</p>
+          </div>
+
+          <div class="preview-block mode-only" data-for="txcol">
+            <p class="hint">TXCOL draws one stretched texture column <code>u</code> per call and ignores the current drawing color. Preview applies the exact per-channel shade formula <code>min(255, round(c × factor / 256))</code>.</p>
+            <div class="preview-controls">
+              <label class="slider-label">Shade
+                <input type="range" id="txcol-shade" min="0" max="7" step="1" value="0">
+                <output id="txcol-shade-label" class="mono">0</output>
+              </label>
+            </div>
+            <div class="preview-pair">
+              <figure>
+                <figcaption id="txcol-preview-caption">16×16 at shade 0</figcaption>
+                <canvas id="preview-txcol-canvas" class="preview-canvas"></canvas>
+              </figure>
+              <figure class="wide">
+                <figcaption>Shade ramp 0-7 (click to select)</figcaption>
+                <canvas id="preview-txcol-strip" class="preview-canvas strip-canvas"></canvas>
+              </figure>
+            </div>
+          </div>
+
+          <div class="preview-block mode-only" data-for="texpoly">
+            <p class="hint">TEXPOLY textures are opaque, read directly from the active ROM bank, and wrap UVs with a bitmask. Preview tiles the texture and applies the same shade formula as TXCOL.</p>
+            <div class="preview-controls">
+              <label class="slider-label">Shade
+                <input type="range" id="tp-shade" min="0" max="7" step="1" value="0">
+                <output id="tp-shade-label" class="mono">0</output>
+              </label>
+              <label class="inline-label">Tiling
+                <select id="tp-tile">
+                  <option value="1">1×1</option>
+                  <option value="2" selected>2×2</option>
+                  <option value="3">3×3</option>
+                </select>
+              </label>
+            </div>
+            <div class="preview-pair">
+              <figure>
+                <figcaption id="tp-preview-caption">Tiled preview</figcaption>
+                <canvas id="preview-tp-canvas" class="preview-canvas"></canvas>
+              </figure>
+              <figure class="wide">
+                <figcaption>Shade ramp 0-7 (click to select)</figcaption>
+                <canvas id="preview-tp-strip" class="preview-canvas strip-canvas"></canvas>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- RIGHT COLUMN: exports -->
+    <aside class="col col-right" id="exports-panel" aria-label="Exports">
+      <div class="exports-head">
+        <h2>Exports</h2>
+        <p class="muted" id="export-heading">BMP &amp; TEX16 output</p>
+      </div>
+
+      <!-- BMP / TEX16 exports -->
+      <div class="export-group mode-only" data-for="bmp">
+        <section class="card export-card">
+          <div class="card-head"><h3>BMP · Bscript line</h3></div>
+          <div class="card-body">
+            <textarea id="out-bmp-bscript" class="code-box" rows="4" readonly spellcheck="false" aria-label="BMP Bscript line"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-bmp-bscript">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-bmp-bscript" data-filename="bitmap-bmp.bs" data-mime="text/plain">⇩ Download .bs</button>
+            </div>
+            <p class="hint" id="bmp-bscript-note">Ready to paste into Bscript. Width/height are ordinary operands; trailing values must be numeric literals 0-255. Anchored at (0, 0).</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>Packed 1bpp payload · decimal</h3><span class="badge" id="payload-info">–</span></div>
+          <div class="card-body">
+            <textarea id="out-1bpp-dec" class="code-box" rows="4" readonly spellcheck="false" aria-label="Packed bytes decimal"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-1bpp-dec">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-1bpp-dec" data-filename="bitmap-bytes.txt">⇩ Download .txt</button>
+            </div>
+            <p class="hint">Shared by BMP &amp; TEX16: <code>ceil(w × h / 8)</code> bytes, continuous row-major bitstream, MSB first, <strong>no per-row padding</strong>. Unused low bits of the last byte are 0.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>Packed 1bpp payload · hex</h3></div>
+          <div class="card-body">
+            <textarea id="out-1bpp-hex" class="code-box" rows="4" readonly spellcheck="false" aria-label="Packed bytes hex"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-1bpp-hex">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-1bpp-hex" data-filename="bitmap-bytes.hex.txt">⇩ Download .txt</button>
+              <button type="button" class="btn" id="dl-1bpp-bin">⇩ Download .bin</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>BMP · Bssembly snippet</h3></div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label>Width register <input type="number" id="asm-wreg" min="0" max="255" step="1" value="250" inputmode="numeric"></label>
+              <label>Height register <input type="number" id="asm-hreg" min="0" max="255" step="1" value="251" inputmode="numeric"></label>
+            </div>
+            <p class="inline-warning" id="asm-reg-warning" hidden>Width and height must use two different registers.</p>
+            <textarea id="out-bmp-asm" class="code-box" rows="7" readonly spellcheck="false" aria-label="BMP Bssembly snippet"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-bmp-asm">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-bmp-asm" data-filename="bitmap-bmp.bssembly" data-mime="text/plain">⇩ Download</button>
+            </div>
+            <p class="hint">Hand-written Bssembly: <code>BMP</code> takes two register <em>numbers</em> that hold the byte dimensions, followed by inline pixel bytes. <code>SET</code> loads each immediate byte into the chosen registers. Pick registers 0-255 that are free in your program (defaults 250/251).</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEX16 · Bscript init &amp; usage</h3></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label>x <input type="number" id="tex16-x" min="0" max="255" step="1" value="8" inputmode="numeric"></label>
+              <label>y <input type="number" id="tex16-y" min="0" max="255" step="1" value="8" inputmode="numeric"></label>
+              <label>RAM address <input type="number" id="tex16-addr" min="0" max="65535" step="1" value="1024" inputmode="numeric"></label>
+            </div>
+            <label class="check-label"><input type="checkbox" id="tex16-include-init" checked> Include <code>put16</code> initializer (payloads ≤ 256 bytes)</label>
+            <div class="inline-note" id="tex16-addr-note"></div>
+            <textarea id="out-tex16-snippet" class="code-box" rows="9" readonly spellcheck="false" aria-label="TEX16 Bscript snippet"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tex16-snippet">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-tex16-snippet" data-filename="tex16-texture.bs" data-mime="text/plain">⇩ Download .bs</button>
+            </div>
+            <p class="hint"><code>tex16(x, y, w, h, addressu16)</code> reads one continuous 1bpp stream from RAM. Address must be a u16 literal (suffix <code>u16</code>) or u16 variable. 0 bits are transparent; 1 bits use the current drawing color. The initializer uses a u16 pointer + <code>inc16</code> and a byte variable so it compiles within Bscript's 256-register pool; larger payloads omit the initializer and rely on the raw bytes / .bin / BSROM outputs.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEX16 · raw payload in BSROM 1</h3></div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label>ROM bank <input type="number" id="tex16-bank" min="0" max="255" step="1" value="0" inputmode="numeric"></label>
+              <label>Bank offset <input type="number" id="tex16-offset" min="0" max="65535" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <div class="inline-note" id="tex16-rom-note"></div>
+            <textarea id="out-tex16-bsrom" class="code-box" rows="6" readonly spellcheck="false" aria-label="TEX16 BSROM file"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tex16-bsrom">⧉ Copy</button>
+              <button type="button" class="btn" id="dl-out-tex16-bsrom" data-download="out-tex16-bsrom" data-filename="tex16-payload.bsrom" data-mime="text/plain">⇩ Download .bsrom</button>
+            </div>
+            <p class="hint">Raw packed payload placed at the chosen bank/offset using the exact BSROM 1 sparse text format (<code>BSROM 1</code> + <code>BANK n len</code> + 76-column base64, trailing zero bytes trimmed). Copy it to RAM with <code>ipt16</code> or import it in the emulator ROM panel.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- TXCOL exports -->
+      <div class="export-group mode-only" data-for="txcol">
+        <section class="card export-card">
+          <div class="card-head"><h3>TXCOL · 176-byte block · hex</h3><span class="badge" id="txcol-block-info">176 bytes</span></div>
+          <div class="card-body">
+            <textarea id="out-txcol-hex" class="code-box" rows="11" readonly spellcheck="false" aria-label="TXCOL block hex"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-txcol-hex">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-txcol-hex" data-filename="txcol-block.hex.txt">⇩ Download .txt</button>
+              <button type="button" class="btn" id="dl-txcol-bin">⇩ Download .bin</button>
+            </div>
+            <p class="hint">Layout: bytes 0-47 = 16 palette RGB triples; bytes 48-175 = 16 rows × 8 bytes of 4bpp pixels, high nibble = left pixel. Total exactly 176 bytes.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TXCOL · 176-byte block · decimal</h3></div>
+          <div class="card-body">
+            <textarea id="out-txcol-dec" class="code-box" rows="11" readonly spellcheck="false" aria-label="TXCOL block decimal"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-txcol-dec">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-txcol-dec" data-filename="txcol-block.dec.txt">⇩ Download .txt</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TXCOL · Bscript init &amp; usage</h3></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label>RAM address <input type="number" id="txcol-addr" min="0" max="65535" step="1" value="1024" inputmode="numeric"></label>
+              <label>x <input type="number" id="txcol-x" min="0" max="255" step="1" value="40" inputmode="numeric"></label>
+              <label>y0 <input type="number" id="txcol-y0" min="0" max="255" step="1" value="32" inputmode="numeric"></label>
+              <label>y1 <input type="number" id="txcol-y1" min="0" max="255" step="1" value="95" inputmode="numeric"></label>
+              <label>w <input type="number" id="txcol-w" min="0" max="255" step="1" value="4" inputmode="numeric"></label>
+              <label>u (column 0-15) <input type="number" id="txcol-u" min="0" max="15" step="1" value="0" inputmode="numeric"></label>
+              <label>shade (0-7) <input type="number" id="txcol-out-shade" min="0" max="7" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <div class="inline-note" id="txcol-addr-note"></div>
+            <textarea id="out-txcol-snippet" class="code-box" rows="10" readonly spellcheck="false" aria-label="TXCOL Bscript snippet"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-txcol-snippet">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-txcol-snippet" data-filename="txcol-texture.bs" data-mime="text/plain">⇩ Download .bs</button>
+            </div>
+            <p class="hint">Writes all 176 bytes with <code>put16(value, ptr)</code> stepping a u16 pointer initialized from the u16-suffixed address literal, then shows <code>txcol(x, y0, y1, w, u, texAddr, shade)</code>. Using a pointer + <code>inc16</code> avoids 176 unique address constants (which would exhaust Bscript's 256-register pool). Address + 176 must fit 16-bit RAM.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TXCOL · BSROM 1 block</h3></div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label>ROM bank <input type="number" id="txcol-bank" min="0" max="255" step="1" value="0" inputmode="numeric"></label>
+              <label>Bank offset <input type="number" id="txcol-offset" min="0" max="65535" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <div class="inline-note" id="txcol-rom-note"></div>
+            <textarea id="out-txcol-bsrom" class="code-box" rows="8" readonly spellcheck="false" aria-label="TXCOL BSROM file"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-txcol-bsrom">⧉ Copy</button>
+              <button type="button" class="btn" id="dl-out-txcol-bsrom" data-download="out-txcol-bsrom" data-filename="txcol-block.bsrom" data-mime="text/plain">⇩ Download .bsrom</button>
+            </div>
+            <p class="hint">Optional: store the same 176-byte block in a ROM bank as BSROM 1, then copy it into RAM at runtime with <code>romb(bank)</code> + <code>ipt16(offsetu16, addrU16, 176u16)</code>.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- TEXPOLY exports -->
+      <div class="export-group mode-only" data-for="texpoly">
+        <section class="card export-card">
+          <div class="card-head"><h3>ROM placement &amp; block summary</h3></div>
+          <div class="card-body">
+            <div class="field-grid two">
+              <label>ROM bank (0-255) <input type="number" id="tp-bank" min="0" max="255" step="1" value="0" inputmode="numeric"></label>
+              <label>Bank offset (0-65535) <input type="number" id="tp-offset" min="0" max="65535" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <div class="inline-note" id="tp-placement-msg" role="status"></div>
+            <div id="tp-summary" class="stat-grid"></div>
+            <p class="hint">Default block layout: <code>paletteOffset = 8</code>, <code>dataOffset = 8 + colors × 3</code>, then row-aligned pixels. Offset + block size must fit within the 64 KB bank.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEXPOLY · complete block · hex</h3><span class="badge" id="tp-block-info">–</span></div>
+          <div class="card-body">
+            <textarea id="out-tp-hex" class="code-box" rows="9" readonly spellcheck="false" aria-label="TEXPOLY block hex"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tp-hex">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-tp-hex" data-filename="texpoly-block.hex.txt">⇩ Download .txt</button>
+              <button type="button" class="btn" id="dl-tp-bin">⇩ Download .bin</button>
+            </div>
+            <p class="hint">8-byte header + palette + packed pixels. Header: <code>mode</code> (0=1bpp, 1=2bpp, 2=4bpp), <code>log2(width)</code>, <code>log2(height)</code>, <code>0</code>, <code>paletteOffset</code> u16 LE, <code>dataOffset</code> u16 LE. Pixels: rows byte-aligned and MSB-first.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEXPOLY · block base64</h3></div>
+          <div class="card-body">
+            <textarea id="out-tp-b64" class="code-box" rows="6" readonly spellcheck="false" aria-label="TEXPOLY block base64"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tp-b64">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-tp-b64" data-filename="texpoly-block.b64.txt">⇩ Download .txt</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEXPOLY · BSROM 1 file</h3></div>
+          <div class="card-body">
+            <div class="inline-note" id="tp-bsrom-note"></div>
+            <textarea id="out-tp-bsrom" class="code-box" rows="9" readonly spellcheck="false" aria-label="TEXPOLY BSROM file"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tp-bsrom">⧉ Copy</button>
+              <button type="button" class="btn primary" id="dl-out-tp-bsrom" data-download="out-tp-bsrom" data-filename="texpoly_bank0_off0.bsrom" data-mime="text/plain">⇩ Download .bsrom</button>
+            </div>
+            <p class="hint">Exact BSROM 1 format: <code>BSROM 1</code> header, <code>BANK n len</code>, base64 wrapped at 76 columns, trailing zero bytes trimmed. Import this file in the emulator ROM panel before calling <code>texpoly(...)</code>.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEXPOLY · JSON manifest</h3></div>
+          <div class="card-body">
+            <textarea id="out-tp-json" class="code-box" rows="11" readonly spellcheck="false" aria-label="TEXPOLY JSON manifest"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tp-json">⧉ Copy</button>
+              <button type="button" class="btn" id="dl-out-tp-json" data-download="out-tp-json" data-filename="texpoly_manifest.json" data-mime="application/json">⇩ Download .json</button>
+            </div>
+            <p class="hint">Includes bank, offset, mode, bpp, width, height, paletteOffset, dataOffset, rowBytes, blockBytes and characterisation of the packing.</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>TEXPOLY · Bscript usage</h3></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label>Vertex RAM addr <input type="number" id="tp-vertex-addr" min="0" max="65535" step="1" value="2048" inputmode="numeric"></label>
+              <label>Triangles <input type="number" id="tp-tri-count" min="1" max="255" step="1" value="2" inputmode="numeric"></label>
+              <label>Shade (0-7) <input type="number" id="tp-usage-shade" min="0" max="7" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <textarea id="out-tp-snippet" class="code-box" rows="9" readonly spellcheck="false" aria-label="TEXPOLY Bscript usage snippet"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn copy-btn" data-copy="out-tp-snippet">⧉ Copy</button>
+              <button type="button" class="btn" data-download="out-tp-snippet" data-filename="texpoly-usage.bs" data-mime="text/plain">⇩ Download .bs</button>
+            </div>
+            <p class="hint">Selects the bank with <code>romb(bank)</code> and draws with <code>texpoly(triangleCount, vertexAddrU16, texAddrU16, shade)</code>. Vertex records live in RAM (8 bytes each: x i16 LE, y i16 LE, u u16 LE, v u16 LE; 128 = 1 px, 16 = 1 texel).</p>
+          </div>
+        </section>
+
+        <section class="card export-card">
+          <div class="card-head"><h3>Import .bsrom to edit a TEXPOLY block</h3></div>
+          <div class="card-body">
+            <div class="field-row wrap">
+              <input type="file" id="tp-bsrom-file" accept=".bsrom,.txt,text/plain" hidden>
+              <button type="button" class="btn" id="tp-bsrom-pick">Choose .bsrom…</button>
+              <button type="button" class="btn" id="tp-read-block">Read block at bank/offset</button>
+            </div>
+            <div class="inline-note" id="tp-import-banks"></div>
+            <div class="inline-note" id="tp-import-status" role="status"></div>
+            <p class="hint">The file is parsed in memory (nothing is uploaded). Valid blocks found in the file are listed as clickable chips (bank, offset, size, depth); clicking one reads it immediately. You can also type any bank &amp; offset above and click "Read block at bank/offset". Loading replaces the current grid and palette; valid headers are mode 0-2, log2 sizes 1-8. Non-default palette/data offsets are read correctly and re-exported in the canonical layout.</p>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <section class="card help-card" id="help">
+    <details open>
+      <summary>Help · instruction formats &amp; keyboard shortcuts</summary>
+      <div class="help-grid">
+        <article class="help-item">
+          <h4>BMP <span class="badge">1 bpp · inline</span></h4>
+          <p>Inline pixel bytes inside the instruction stream, always drawn at <code>(0, 0)</code>. Width/height are bytes 1-255 (Bscript operands or variables; in Bssembly they are the <em>numbers</em> of two registers holding the dimensions). Payload = <code>ceil(width × height / 8)</code> bytes, one continuous row-major MSB-first bitstream with <strong>no per-row padding</strong> (pixel <code>i</code> is bit <code>7 - (i % 8)</code> of byte <code>floor(i / 8)</code>). <strong>0 = opaque black</strong> overwriting the rectangle; 1 = current drawing color. Only unused low bits of the final byte are ignored.</p>
+        </article>
+        <article class="help-item">
+          <h4>TEX16 <span class="badge">1 bpp · RAM</span></h4>
+          <p><code>tex16(x, y, width, height, addressu16)</code> reads the same continuous row-major, MSB-first, <strong>no-row-padding</strong> bitstream from 16-bit RAM byte <code>address</code> (u16 literal like <code>1024u16</code> or u16 variable). <strong>0 = transparent</strong> (existing screen pixels show through); 1 = current drawing color. Clipped at the right/bottom screen edges; bits beyond RAM read 0.</p>
+        </article>
+        <article class="help-item">
+          <h4>TXCOL <span class="badge">16×16 · 4 bpp · RAM</span></h4>
+          <p><code>txcol(x, y0, y1, w, u, texAddru16, shade)</code> samples column <code>u</code> (clamped 0-15) and stretches it over inclusive <code>y0..y1</code> at width <code>w</code>. RAM block = exactly <strong>176 bytes</strong>: bytes 0-47 = 16 RGB palette triples; bytes 48-175 = 128 packed pixel bytes, 2 pixels/byte, <strong>high nibble = left pixel</strong>, row-major 16 rows × 8 bytes. Shade 0-7 uses exact factors <code>[256, 220, 184, 150, 118, 88, 62, 42]</code> with <code>min(255, round(channel × factor / 256))</code>. Opaque; ignores the current drawing color.</p>
+        </article>
+        <article class="help-item">
+          <h4>TEXPOLY <span class="badge">1/2/4 bpp · ROM</span></h4>
+          <p>Block lives in the active ROM bank (<code>romb(bank)</code>, 256 banks × 64 KB; reset returns to bank 0) at 16-bit offset <code>texAddr</code>. <strong>8-byte header</strong>: byte 0 mode (0=1bpp/2 colors, 1=2bpp/4, 2=4bpp/16), byte 1 <code>log2(width)</code>, byte 2 <code>log2(height)</code> (1-8 → 2..256), byte 3 reserved 0, bytes 4-5 paletteOffset u16 LE, bytes 6-7 dataOffset u16 LE (relative to block start). Palette = 2/4/16 RGB triples. Pixels: rows byte-aligned, MSB-first; 1bpp bit 7 = leftmost, 2bpp pixel 0 in bits 7-6, 4bpp high nibble = left. Default layout: paletteOffset 8, dataOffset 8 + colors×3. Opaque; shade 0-7 uses the same factors. <code>texpoly(triangleCount, vertexAddru16, texAddru16, shade)</code> reads vertices from RAM (8-byte records: x i16 LE, y i16 LE with 128 = 1 px; u u16 LE, v u16 LE with 16 = 1 texel) and wraps UVs by bitmask.</p>
+        </article>
+        <article class="help-item shortcuts">
+          <h4>Keyboard shortcuts</h4>
+          <ul class="shortcut-list">
+            <li><kbd>B</kbd> / <kbd>P</kbd> Pencil</li>
+            <li><kbd>E</kbd> Eraser (writes 0)</li>
+            <li><kbd>L</kbd> Line</li>
+            <li><kbd>R</kbd> Rectangle outline · <kbd>Shift</kbd>+<kbd>R</kbd> filled</li>
+            <li><kbd>O</kbd> Ellipse outline · <kbd>Shift</kbd>+<kbd>O</kbd> filled</li>
+            <li><kbd>F</kbd> Flood fill</li>
+            <li><kbd>I</kbd> Eyedropper</li>
+            <li><kbd>X</kbd> Toggle 1-bit draw value</li>
+            <li><kbd>[</kbd> / <kbd>]</kbd> Previous / next index (or bit)</li>
+            <li><kbd>G</kbd> Toggle grid</li>
+            <li><kbd>+</kbd> / <kbd>-</kbd> Zoom in / out · <kbd>0</kbd> Fit</li>
+            <li><kbd>Delete</kbd> / <kbd>Backspace</kbd> Clear grid</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd> Redo</li>
+            <li><kbd>Esc</kbd> Cancel the active stroke</li>
+          </ul>
+          <p class="hint">Shortcuts are ignored while typing in an input, select or textarea. Right-click on the canvas draws the alternate value (opposite bit in 1bpp mode, index 0 in palette modes).</p>
+        </article>
+        <article class="help-item">
+          <h4>Workflow notes</h4>
+          <ul class="tight-list">
+            <li>Everything runs offline in the browser: no CDN, no p5.js, no network requests. Copy buttons use the clipboard with a fallback; downloads use Blob URLs.</li>
+            <li>Mode, grids, palettes, tool settings and export fields autosave to <code>localStorage["bsAssetEditor"]</code>. No other localStorage keys are read or written.</li>
+            <li>Export order for TEXPOLY: design the tile → download the <code>.bsrom</code> → import it in the emulator ROM panel → use the generated <code>romb</code>/<code>texpoly</code> snippet with your RAM vertex table.</li>
+            <li>PNG import supports a 1bpp threshold or Floyd-Steinberg dither, or nearest-palette / luminance mapping for 2/4/16-color modes.</li>
+          </ul>
+        </article>
+      </div>
+    </details>
+  </section>
+
+  <footer class="footer">
+    <span>Bssembler · Bitmap Drawer asset studio</span>
+    <span>Offline vanilla HTML/CSS/JS · autosave key <code>bsAssetEditor</code></span>
+  </footer>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="./core.js"></script>
+<script src="./app.js"></script>
+</body>
 </html>

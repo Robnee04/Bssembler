@@ -60,7 +60,7 @@
           </section>
 
           <div class="editor-bottom-row">
-            <section class="app-card editor-card asm-card" id="bssembly-card" aria-labelledby="bssembly-heading">
+            <section class="app-card editor-card asm-card collapsed" id="bssembly-card" aria-labelledby="bssembly-heading">
               <div class="app-card-head">
                 <div class="app-card-title-group">
                   <h2 id="bssembly-heading">Bssembly</h2>
@@ -72,10 +72,10 @@
                   <button id="bssembly-save" class="app-btn app-btn-small hidden" type="button">Save</button>
                   <button id="bssembly-save-as" class="app-btn app-btn-small" type="button">Save As</button>
                   <button id="bssembly-download" class="app-btn app-btn-small" type="button">Download</button>
-                  <button class="app-btn app-btn-icon closer" type="button" data-target="bssembly-scroll" aria-expanded="true" aria-label="Collapse Bssembly panel" title="Collapse panel">▾</button>
+                  <button class="app-btn app-btn-icon closer collapsed" type="button" data-target="bssembly-scroll" aria-expanded="false" aria-label="Expand Bssembly panel" title="Expand panel">▾</button>
                 </div>
               </div>
-              <div class="scroll editor-scroll" id="bssembly-scroll">
+              <div class="scroll editor-scroll hidden" id="bssembly-scroll">
                 <div class="code-container" id="bssembly-container">
                   <div class="line-numbers" id="bssembly-lines" aria-hidden="true"></div>
                   <textarea class="code" id="bssembly-code" placeholder="Bssembly Code" spellcheck="false" wrap="soft" aria-label="Bssembly code"></textarea>
@@ -83,7 +83,7 @@
               </div>
             </section>
 
-            <section class="app-card editor-card binary-card" id="binary-card" aria-labelledby="binary-heading">
+            <section class="app-card editor-card binary-card collapsed" id="binary-card" aria-labelledby="binary-heading">
               <div class="app-card-head">
                 <div class="app-card-title-group">
                   <h2 id="binary-heading">Binary</h2>
@@ -94,10 +94,10 @@
                   <button id="binary-save" class="app-btn app-btn-small hidden" type="button">Save</button>
                   <button id="binary-save-as" class="app-btn app-btn-small" type="button">Save As</button>
                   <button id="binary-download" class="app-btn app-btn-small" type="button">Download</button>
-                  <button class="app-btn app-btn-icon closer" type="button" data-target="binary-scroll" aria-expanded="true" aria-label="Collapse Binary panel" title="Collapse panel">▾</button>
+                  <button class="app-btn app-btn-icon closer collapsed" type="button" data-target="binary-scroll" aria-expanded="false" aria-label="Expand Binary panel" title="Expand panel">▾</button>
                 </div>
               </div>
-              <div class="scroll editor-scroll" id="binary-scroll">
+              <div class="scroll editor-scroll hidden" id="binary-scroll">
                 <div class="code-container editor-dual" id="binary-container">
                   <div class="line-numbers" id="binary-lines" aria-hidden="true"></div>
                   <textarea class="code" id="binary-code" placeholder="Binary Output" spellcheck="false" wrap="off" aria-label="Binary bits"></textarea>

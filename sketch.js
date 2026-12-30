@@ -173,20 +173,25 @@ function setup() {
     document.getElementById("binary-save").classList.remove("hidden");
   }
 
+  const setCloserState = (closer, card, target, collapsed) => {
+    if(target) {
+      target.classList.toggle("hidden", collapsed);
+    }
+    closer.classList.toggle("collapsed", collapsed);
+    closer.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const label = card && card.querySelector("h2") ? card.querySelector("h2").textContent.trim() : "panel";
+    closer.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + label + " panel");
+    closer.title = collapsed ? "Expand panel" : "Collapse panel";
+    if(card) card.classList.toggle("collapsed", collapsed);
+  };
   for (const closer of document.querySelectorAll("#main .closer")) {
     const targetId = closer.dataset.target;
     const target = targetId ? document.getElementById(targetId) : null;
+    const card = closer.closest(".app-card");
+    setCloserState(closer, card, target, target ? target.classList.contains("hidden") : closer.classList.contains("collapsed"));
     closer.addEventListener("click", () => {
-      const card = closer.closest(".app-card");
-      let collapsed;
-      if(target) {
-        collapsed = target.classList.toggle("hidden");
-      } else {
-        collapsed = closer.classList.toggle("collapsed");
-      }
-      closer.classList.toggle("collapsed", collapsed);
-      closer.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      if(card) card.classList.toggle("collapsed", collapsed);
+      const collapsed = target ? !target.classList.contains("hidden") : !closer.classList.contains("collapsed");
+      setCloserState(closer, card, target, collapsed);
       updateEditorRowCollapseState();
       scheduleEditorFit();
     });

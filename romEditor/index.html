@@ -1,23 +1,371 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ROM Editor</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/p5.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/addons/p5.sound.min.js"></script>
-    <link rel="stylesheet" type="text/css" href="style.css">
-  </head>
-  <body>
-    <main id="main">
-    </main>
-    <button id="add-section">Add Section</button>
-    <button id="reset-sections">Reset</button><br/>
-    <button id="export">Export</button>
-    <button id="export-raw">Export RAW</button>
-    <button id="import">Import</button><br/>
-    <textarea id="result">result</textarea>
-    <script src="sketch.js" defer></script>
-  </body>
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Bssembler ROM Editor - edit the 16 MB banked ROM, BSROM 1 files and TEXPOLY / TXCOL textures offline.">
+  <title>ROM Editor — Bssembler</title>
+  <link rel="stylesheet" type="text/css" href="style.css">
+  <script src="rom-core.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">ROM</span>
+      <div class="brand-text">
+        <h1>ROM Editor</h1>
+        <p class="subtitle">Bssembler 16 MB banked ROM · 256 banks × 64 KB · BSROM 1 · TEXPOLY textures</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="dirty-badge" class="dirty-badge" hidden>● Modified</span>
+      <button type="button" id="btn-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+      <button type="button" id="btn-redo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <button type="button" id="btn-new-rom" class="danger" title="Start with an empty 16 MB ROM">New ROM</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ============================= LEFT COLUMN ============================= -->
+    <div class="col col-left">
+      <section class="panel" id="panel-rom" aria-labelledby="rom-heading">
+        <header class="panel-head">
+          <h2 id="rom-heading">ROM workspace</h2>
+          <span id="rom-summary" class="badge">0 banks · 0 B</span>
+        </header>
+        <div class="panel-body">
+          <div class="bank-nav" role="group" aria-label="Bank selector">
+            <button type="button" id="bank-prev" title="Previous bank (wraps)" aria-label="Previous bank">◀</button>
+            <label class="bank-label" for="bank-input">Bank</label>
+            <input type="number" id="bank-input" min="0" max="255" step="1" value="0" inputmode="numeric" aria-label="Bank number 0 to 255">
+            <span class="bank-of">/ 255</span>
+            <button type="button" id="bank-next" title="Next bank (wraps)" aria-label="Next bank">▶</button>
+            <button type="button" id="bank-go" class="primary">Go</button>
+          </div>
+          <p class="bank-abs mono" id="bank-abs">ROM 0x000000–0x00FFFF · bank 0 of 256</p>
+
+          <div class="stat-grid">
+            <div class="stat"><span class="stat-label">Status</span><strong id="bank-status" class="stat-val">Empty</strong></div>
+            <div class="stat"><span class="stat-label">Used bytes</span><strong id="bank-used" class="stat-val">0</strong></div>
+            <div class="stat stat-wide"><span class="stat-label">Trailing zeros (trimmed)</span><span id="bank-trailing" class="stat-val small">65,536 bytes after 0x0000</span></div>
+            <div class="stat"><span class="stat-label">CRC32</span><code id="bank-crc" class="stat-val">00000000</code></div>
+            <div class="stat"><span class="stat-label">FNV-1a</span><code id="bank-fnv" class="stat-val">00000000</code></div>
+            <div class="stat stat-wide"><span class="stat-label">Bank fill</span><div class="meter" role="img" aria-label="Bank fill"><span id="bank-meter"></span></div></div>
+          </div>
+
+          <h3 class="sub-heading">Bank overview <span class="dim">(16 × 16, click to switch)</span></h3>
+          <div id="bank-map" class="bank-map" role="group" aria-label="Bank overview map of all 256 banks"></div>
+
+          <h3 class="sub-heading">Non-empty banks <span id="nonempty-count" class="dim"></span></h3>
+          <div id="nonempty-list" class="bank-list" role="group" aria-label="Non-empty banks"></div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-files" aria-labelledby="files-heading">
+        <header class="panel-head">
+          <h2 id="files-heading">Files &amp; import / export</h2>
+        </header>
+        <div class="panel-body">
+          <h3 class="sub-heading">BSROM 1 text</h3>
+          <div class="btn-grid">
+            <button type="button" id="btn-import-bsrom" class="primary" title="Replace the whole ROM from a .bsrom file (or legacy 0/1 bit text)">Import .bsrom…</button>
+            <button type="button" id="btn-merge-bsrom" title="Overlay non-zero bytes from a .bsrom file onto the current ROM">Merge .bsrom…</button>
+            <button type="button" id="btn-export-bsrom" title="Download the full ROM as BSROM 1 text">Download .bsrom</button>
+            <button type="button" id="btn-copy-bsrom" title="Copy the full BSROM 1 text to the clipboard">Copy .bsrom text</button>
+            <button type="button" id="btn-export-bank-bsrom" title="Download only the current bank as BSROM 1 text">Download bank .bsrom</button>
+            <button type="button" id="btn-preview-bsrom" aria-expanded="false" aria-controls="bsrom-preview">Preview text</button>
+          </div>
+          <div id="bsrom-preview" class="preview-box" hidden>
+            <div class="row-between"><span class="hint" id="bsrom-preview-size"></span><span class="hint">read-only</span></div>
+            <textarea id="bsrom-output" readonly spellcheck="false" aria-label="BSROM text output"></textarea>
+            <div class="btn-grid">
+              <button type="button" id="btn-copy-bsrom-preview">Copy preview</button>
+              <button type="button" id="btn-download-bsrom-preview">Download preview</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <h3 class="sub-heading">Raw bytes</h3>
+          <div class="field-row">
+            <label for="raw-offset">Raw import offset</label>
+            <input type="text" id="raw-offset" value="0x0000" size="9" spellcheck="false" autocomplete="off" aria-label="Raw import offset in the current bank (hex or decimal)">
+            <span class="hint">bank-relative, hex (0x) or decimal</span>
+          </div>
+          <div class="btn-grid">
+            <button type="button" id="btn-import-raw">Import raw into bank…</button>
+            <button type="button" id="btn-export-bank-raw" title="Download bank bytes up to the last non-zero byte">Download bank .bin</button>
+            <button type="button" id="btn-export-sel-raw" data-needs-selection disabled>Download selection .bin</button>
+            <button type="button" id="btn-clear-bank" class="danger" title="Zero all 65,536 bytes of the current bank">Clear bank</button>
+          </div>
+          <p class="hint">Drag &amp; drop a file anywhere on the page: <code>.bsrom</code>/<code>.txt</code>/<code>.bits</code> text is imported as BSROM (or legacy bits); anything else is written raw into the current bank at the offset above after confirmation. Importing replaces the ROM; merging overlays only non-zero bytes.</p>
+          <div id="file-message" class="inline-msg" role="status" hidden></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================= CENTER COLUMN ============================= -->
+    <div class="col col-center">
+      <section class="panel" id="panel-hex" aria-labelledby="hex-heading">
+        <header class="panel-head">
+          <h2 id="hex-heading">Bank <span id="hex-bank-label">0</span> bytes</h2>
+          <span class="badge" id="hex-mode-badge">read / write</span>
+        </header>
+        <div class="panel-body">
+          <div class="hex-toolbar">
+            <div class="tool-group">
+              <label for="page-size">Page size</label>
+              <select id="page-size" aria-label="Bytes shown per page">
+                <option value="256">256 B</option>
+                <option value="512" selected>512 B</option>
+                <option value="1024">1 KB</option>
+                <option value="2048">2 KB</option>
+              </select>
+              <button type="button" id="page-first" title="First page" aria-label="First page">⏮</button>
+              <button type="button" id="page-prev" title="Previous page">◀ Prev</button>
+              <span id="page-label" class="page-label mono" aria-live="polite">0x0000–0x01FF · page 1 / 128</span>
+              <button type="button" id="page-next" title="Next page">Next ▶</button>
+              <button type="button" id="page-last" title="Last page" aria-label="Last page">⏭</button>
+            </div>
+
+            <form id="goto-form" class="inline-form" autocomplete="off">
+              <label for="goto-offset">Go to</label>
+              <input type="text" id="goto-offset" placeholder="0x0100 or 256" size="13" spellcheck="false" aria-label="Go to bank offset (hex or decimal)">
+              <button type="submit">Go</button>
+            </form>
+
+            <form id="search-form" class="inline-form" autocomplete="off">
+              <label for="search-input">Search</label>
+              <input type="text" id="search-input" placeholder="hex bytes or ASCII" size="18" spellcheck="false" aria-label="Search bytes">
+              <select id="search-mode" aria-label="Search mode">
+                <option value="hex">Hex</option>
+                <option value="ascii">ASCII</option>
+              </select>
+              <button type="submit" id="search-next" title="Find next match (Enter)">Find next</button>
+              <button type="button" id="search-prev" title="Find previous match">Find prev</button>
+            </form>
+            <label class="check"><input type="checkbox" id="search-wrap" checked> Wrap search</label>
+          </div>
+
+          <div id="selection-summary" class="selection-summary">No selection — click a byte or drag to select.</div>
+
+          <div class="hex-scroll" id="hex-scroll">
+            <div class="hex-grid" id="hex-grid" role="grid" aria-label="Hex view of current bank">
+              <div class="hex-head" aria-hidden="true">
+                <span class="row-off">Off</span>
+                <div class="hex-bytes" id="hex-head-bytes"></div>
+                <span class="ascii-bytes">ASCII</span>
+              </div>
+              <div id="hex-rows"></div>
+            </div>
+          </div>
+
+          <div class="edit-row">
+            <label for="edit-offset">Edit at</label>
+            <input type="text" id="edit-offset" value="0x0000" size="8" spellcheck="false" autocomplete="off" aria-label="Byte edit offset (hex or decimal)">
+            <label for="edit-hex">Hex</label>
+            <input type="text" id="edit-hex" size="3" maxlength="2" spellcheck="false" autocomplete="off" aria-label="Byte value in hex">
+            <label for="edit-ascii">ASCII</label>
+            <input type="text" id="edit-ascii" size="2" maxlength="1" spellcheck="false" autocomplete="off" aria-label="Byte value as ASCII character">
+            <button type="button" id="btn-apply-byte" class="primary">Apply byte</button>
+            <span class="hint">Double-click a byte or ASCII cell to edit inline; type 2 hex digits to commit and advance. Arrow keys move, Shift+arrows select, Enter edits, Ctrl+Z/Ctrl+Y undo/redo.</span>
+          </div>
+
+          <div class="ops">
+            <div class="op-row">
+              <label for="copy-format">Copy</label>
+              <select id="copy-format" aria-label="Copy format">
+                <option value="hex">Hex</option>
+                <option value="base64">Base64</option>
+                <option value="decimal">Decimal</option>
+                <option value="c">C array</option>
+                <option value="ascii">ASCII</option>
+              </select>
+              <button type="button" id="btn-copy-sel" data-needs-selection disabled>Copy selection</button>
+              <button type="button" id="btn-select-all">Select whole bank</button>
+              <button type="button" id="btn-clear-sel" data-needs-selection disabled>Clear selection</button>
+            </div>
+            <form id="fill-form" class="op-row" autocomplete="off">
+              <label for="fill-byte">Fill byte (hex)</label>
+              <input type="text" id="fill-byte" value="00" size="4" maxlength="4" spellcheck="false" aria-label="Fill byte in hex">
+              <button type="submit" id="btn-fill" data-needs-selection disabled>Fill selection</button>
+              <button type="button" id="btn-zero-sel" data-needs-selection disabled>Zero selection</button>
+            </form>
+            <div class="op-row">
+              <label for="paste-mode">Paste</label>
+              <select id="paste-mode" aria-label="Paste input format">
+                <option value="auto">Auto</option>
+                <option value="hex">Hex</option>
+                <option value="base64">Base64</option>
+                <option value="ascii">ASCII</option>
+              </select>
+              <input type="text" id="paste-input" class="grow" placeholder="Paste hex / Base64 / ASCII — written at selection start (or cursor)" spellcheck="false" autocomplete="off" aria-label="Bytes to paste">
+              <button type="button" id="btn-paste">Paste</button>
+            </div>
+          </div>
+
+          <div class="snippet-box">
+            <div class="op-row">
+              <label for="ram-addr">RAM address</label>
+              <input type="text" id="ram-addr" value="0x0400" size="8" spellcheck="false" autocomplete="off" aria-label="Destination or source RAM address">
+              <label for="snippet-mode">Snippet</label>
+              <select id="snippet-mode" aria-label="Bscript snippet type">
+                <option value="ipt16">IPT16 — ROM → RAM</option>
+                <option value="xpt16">XPT16 — RAM → ROM</option>
+              </select>
+              <button type="button" id="btn-copy-snippet">Copy snippet</button>
+              <span class="hint">Uses selection, or the whole 64 KB bank when nothing is selected.</span>
+            </div>
+            <pre id="snippet-output" class="code" tabindex="0" aria-label="Generated Bscript snippet"></pre>
+            <div id="snippet-warnings" class="warnings" hidden></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================= RIGHT COLUMN ============================= -->
+    <div class="col col-right">
+      <section class="panel" id="panel-texpoly" aria-labelledby="texpoly-heading">
+        <header class="panel-head">
+          <h2 id="texpoly-heading">TEXPOLY textures</h2>
+          <span id="scan-count" class="badge">0 found</span>
+        </header>
+        <div class="panel-body">
+          <div class="scan-controls">
+            <button type="button" id="btn-scan-bank" class="primary">Scan bank</button>
+            <button type="button" id="btn-scan-all">Scan all banks</button>
+            <label class="check" title="Accept any emulator-valid header with paletteOffset ≥ 8 and non-overlapping data"><input type="checkbox" id="scan-loose"> Loose filter</label>
+          </div>
+          <p class="hint">Tight filter: emulator-valid header with reserved byte 0, no mode high bits, paletteOffset 8–1024, dataOffset ≤ 2048, and palette before pixel data. Loose accepts any valid header with paletteOffset ≥ 8 and non-overlapping palette/data.</p>
+          <div id="scan-list" class="scan-list" role="listbox" aria-label="Detected TEXPOLY texture blocks"></div>
+
+          <div class="inspector" id="texpoly-inspector">
+            <div class="inspector-head">
+              <h3>Texture at offset</h3>
+              <form id="texpoly-offset-form" class="inline-form" autocomplete="off">
+                <input type="text" id="texpoly-offset" value="0x0000" size="8" spellcheck="false" aria-label="TEXPOLY block offset in the current bank">
+                <button type="submit">Inspect</button>
+              </form>
+            </div>
+            <div id="texpoly-status" class="verdict idle">Click bytes in the hex view, pick a scanned texture, or inspect an offset.</div>
+            <div class="inspector-grid">
+              <div class="preview-wrap">
+                <canvas id="texpoly-preview" width="256" height="256" aria-label="TEXPOLY texture preview"></canvas>
+                <div class="shade-row">
+                  <label for="texpoly-shade">Shade <span id="texpoly-shade-label">0</span></label>
+                  <input type="range" id="texpoly-shade" min="0" max="7" step="1" value="0" aria-label="TEXPOLY shade 0 to 7">
+                  <span id="texpoly-shade-factor" class="mono">×256/256</span>
+                </div>
+                <div class="preview-caption" id="texpoly-caption">No texture</div>
+              </div>
+              <div class="facts" id="texpoly-facts"></div>
+            </div>
+            <h4 class="mini-heading">Palette <span class="dim">(click a swatch to jump to its 3 bytes)</span></h4>
+            <div id="texpoly-palette" class="palette"></div>
+            <div id="texpoly-notes" class="notes" hidden></div>
+            <div class="inspector-actions">
+              <label for="texpoly-label">Label</label>
+              <input type="text" id="texpoly-label" placeholder="texture name" size="16" maxlength="48" autocomplete="off" disabled>
+              <button type="button" id="btn-texpoly-jump">Jump hex view</button>
+              <button type="button" id="btn-texpoly-extract" disabled>Extract block .bin</button>
+              <button type="button" id="btn-texpoly-copy-ipt" disabled>Copy IPT16 snippet</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-txcol" aria-labelledby="txcol-heading">
+        <header class="panel-head">
+          <h2 id="txcol-heading">TXCOL 16×16 block (176 B)</h2>
+        </header>
+        <div class="panel-body">
+          <p class="hint">TXCOL reads a 176-byte block from <strong>RAM</strong>: 48-byte RGB palette (16 × 3 bytes) + 128 bytes of 4bpp pixels (row-major, high nibble = left pixel). Store the same 176 bytes in ROM, copy them with <code>ipt16</code>, then draw with <code>txcol(x, y0, y1, w, u, texAddr, shade)</code>.</p>
+          <form id="txcol-offset-form" class="inline-form" autocomplete="off">
+            <label for="txcol-offset">Bank offset</label>
+            <input type="text" id="txcol-offset" value="0x0000" size="8" spellcheck="false" aria-label="TXCOL raw block offset in the current bank">
+            <button type="submit">Inspect</button>
+          </form>
+          <div id="txcol-status" class="verdict idle">Inspect a 176-byte raw block at any bank offset.</div>
+          <div class="inspector-grid">
+            <div class="preview-wrap">
+              <canvas id="txcol-preview" width="256" height="256" aria-label="TXCOL texture preview"></canvas>
+              <div class="shade-row">
+                <label for="txcol-shade">Shade <span id="txcol-shade-label">0</span></label>
+                <input type="range" id="txcol-shade" min="0" max="7" step="1" value="0" aria-label="TXCOL shade 0 to 7">
+                <span id="txcol-shade-factor" class="mono">×256/256</span>
+              </div>
+            </div>
+            <div class="facts" id="txcol-facts"></div>
+          </div>
+          <div id="txcol-notes" class="notes" hidden></div>
+          <h4 class="mini-heading">Palette <span class="dim">(click a swatch to jump to its 3 bytes)</span></h4>
+          <div id="txcol-palette" class="palette"></div>
+          <div class="inspector-actions">
+            <button type="button" id="btn-txcol-jump">Jump hex view</button>
+            <button type="button" id="btn-txcol-copy-ipt">Copy IPT16 snippet (176 B)</button>
+          </div>
+        </div>
+      </section>
+
+      <details class="panel help-panel" id="help-panel" open>
+        <summary id="help-heading">Help &amp; format reference</summary>
+        <div class="help-body">
+          <h4>Banked ROM &amp; BSROM 1</h4>
+          <p>ROM is one 16 MB image: <strong>256 banks × 65,536 bytes</strong>. <code>romb(bank)</code> selects the active bank (0–255). <code>ipt16(romOffset, ramAddress, length)</code> copies from the active bank to RAM; <code>xpt16(ramAddress, romOffset, length)</code> copies RAM back to ROM. All operands are u16; offsets wrap inside the 64 KB bank, and a length of 65536 cannot be encoded in one instruction (it wraps to 0), so split large copies. Default RAM is 4096 bytes — grow it with <code>ramh16(rows)</code> (32 bytes per row, max 2048 rows = 64 KB) or lower the RAM address.</p>
+          <p><code>.bsrom</code> is sparse text: <code>BSROM 1</code> header, optional <code>;</code> comment lines, then <code>BANK &lt;n&gt; &lt;length&gt;</code> (0–255, 0–65536) followed by Base64 data (whitespace ignored; wrapped at 76 columns on export). Only non-empty banks are written; trailing zero bytes are trimmed and omitted banks are zero. Legacy files containing only <code>0</code>/<code>1</code> bits and whitespace import into bank 0.</p>
+          <pre><code>BSROM 1
+; comment
+BANK 2 128
+AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v
+...</code></pre>
+          <h4>TEXPOLY block layout (in the active ROM bank)</h4>
+          <pre><code>byte 0     mode: 0 = 1bpp / 2 colors, 1 = 2bpp / 4 colors, 2 = 4bpp / 16 colors
+byte 1     log2(width)  1..8   (2..256 px)
+byte 2     log2(height) 1..8   (2..256 px)
+byte 3     reserved (write 0; ignored by the emulator)
+bytes 4-5  paletteOffset, u16 LE, relative to block start
+bytes 6-7  dataOffset,    u16 LE, relative to block start
+
+palette    2 / 4 / 16 RGB triples (3 bytes each) at block + paletteOffset
+pixels     row-major, every row byte-aligned, MSB-first, at block + dataOffset
+           1bpp: bit 7 of the byte is the left texel      rowBytes = width / 8
+           2bpp: pixel 0 in bits 7-6                     rowBytes = width / 4
+           4bpp: high nibble is the left texel           rowBytes = width / 2</code></pre>
+          <p>UVs wrap with a bitmask (<code>width-1</code>, <code>height-1</code>), so one texture tiles in any direction. <code>texpoly(triangleCount, vertexAddr, texAddr, shade)</code> samples directly from the active bank. Shade 0–7 multiplies palette channels by <code>[256, 220, 184, 150, 118, 88, 62, 42] / 256</code> and rounds. A malformed header or a block past the 64 KB bank boundary draws nothing. The emulator validates: <code>(byte0 &amp; 3) ≤ 2</code>, log2 sizes 1–8, and both palette and pixel data ending at or before byte 65,536 of the bank. Bytes beyond a bank's stored length (trimmed in storage) read as zero and are still valid.</p>
+          <h4>TXCOL block layout (176 bytes, RAM)</h4>
+          <pre><code>bytes 0..47    16 RGB palette entries (3 bytes each)
+bytes 48..175  16x16 pixels, 4bpp, row-major, 8 bytes per row
+               high nibble = left pixel, low nibble = right pixel
+uses the same shade factors 0..7 as TEXPOLY</code></pre>
+          <p><code>txcol(x, y0, y1, w, u, texAddr, shade)</code> draws a vertical strip from a RAM block; <code>texAddr</code> is a u16 RAM address. Copy a ROM block into RAM with IPT16 before calling it.</p>
+          <h4>Editing tips</h4>
+          <ul>
+            <li>Click a byte, drag, or Shift+click to select; selection can span pages and is bank-relative.</li>
+            <li>Double-click a hex or ASCII cell to edit inline; typing two hex digits on a focused byte commits and advances.</li>
+            <li>All edits are undoable (Ctrl+Z / Ctrl+Y). The ROM image is kept in memory only — download a <code>.bsrom</code> before leaving or reloading (the page warns on unload while modified).</li>
+            <li>The editor stores only small UI preferences (filter, labels, RAM address) under <code>localStorage["bsRomEditor.prefs"]</code>; it never touches the emulator's keys (<code>hdd</code>, <code>code</code>, <code>bscript</code>, …).</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </main>
+
+  <footer class="statusbar">
+    <span id="status-message" class="status-message" role="status" aria-live="polite">Ready. Import a .bsrom file, drop one on the page, or start editing bank 0.</span>
+    <span id="status-right" class="status-right mono"></span>
+  </footer>
+
+  <input type="file" id="file-bsrom-import" accept=".bsrom,.txt,.bits,text/plain" hidden>
+  <input type="file" id="file-bsrom-merge" accept=".bsrom,.txt,.bits,text/plain" hidden>
+  <input type="file" id="file-raw-import" hidden>
+
+  <div id="drop-overlay" class="drop-overlay" hidden aria-hidden="true">
+    <div class="drop-card">
+      <strong>Drop file to import</strong>
+      <span><code>.bsrom</code>, <code>.txt</code>, <code>.bits</code> → BSROM / legacy bit text; anything else → raw bytes into the current bank at the raw import offset.</span>
+    </div>
+  </div>
+</body>
 </html>
