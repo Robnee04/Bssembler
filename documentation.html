@@ -51,6 +51,7 @@
             <li><a href="#sound-guide">Sound</a></li>
             <li><a href="#timers-guide">Timers and machine control</a></li>
             <li><a href="#rom-guide">ROM banking and storage</a></li>
+            <li><a href="#debugging">Debugging</a></li>
           </ul>
         </div>
 
@@ -350,6 +351,22 @@ EXT</code></pre>
         <div class="note">
           <strong>Opcode numbers</strong> in the instruction reference are the decimal values of the first byte of each instruction. Deprecated opcodes keep their original numbers so existing binaries stay compatible; new opcodes are appended after them.
         </div>
+      </section>
+
+      <section id="debugging" class="doc-section">
+        <h2>Debugging</h2>
+        <p>
+          The <strong>Debug</strong> button next to <strong>Emulate</strong> compiles the current Bscript and opens a source-level debug workspace. The normal editor and emulator are unchanged when you are not debugging; the workspace appears only while Debug is active.
+        </p>
+        <ul>
+          <li><strong>Breakpoints:</strong> click a line&rsquo;s gutter in the Source pane to toggle a breakpoint. Breakpoints are saved between sessions. <code>HALT</code> always pauses like a breakpoint.</li>
+          <li><strong>Transport:</strong> <strong>Continue</strong> runs until a breakpoint, <code>HALT</code> or a manual <strong>Pause</strong>; <strong>Step</strong> executes one Bscript source line and stops before the next; <strong>Run to Cursor</strong> runs to the selected source line; <strong>Reset</strong> restarts and pauses at the first executable source line. The <strong>Display</strong> toggle hides the screen when debugging non-graphical code.</li>
+          <li><strong>Inspector:</strong> tabs show named variables and u16 pairs, custom watches (<code>name</code>, register <code>rN</code>, or RAM byte <code>@address</code>), all 256 registers, RAM bytes, the breakpoint list, and execution counts per source line.</li>
+          <li><strong>Listing drawer:</strong> Bssembly and Binary live in a collapsed drawer at the bottom of the Source pane so they stay available for debugging without taking space otherwise.</li>
+        </ul>
+        <p>
+          If the normal emulator pauses at <code>HALT</code>, an <strong>Open debugger</strong> button appears in its header; it attaches to the paused VM without resetting RAM, registers, screen or cursor. Breakpoint pauses leave the cursor on the unexecuted instruction, while <code>HALT</code> advances past itself and resumes from the following instruction.
+        </p>
       </section>
 
       <section id="drawing-guide" class="doc-section">

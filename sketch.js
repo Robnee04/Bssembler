@@ -246,99 +246,131 @@ function hex2bin(hex) {return (parseInt(hex, 16).toString(2)).padStart(8, '0');}
 
 function bssembly(code) {
   if(code == "") return;
-  code = code.replace(/;.*?$/gm, "");
-  code = code.replace(/^\n+/, "").replace(/\n+$/, "");
-  code = code.replace(/(?<=^|\s|\n|\(|,)(\d+)([a-zA-Z]\d+)(?=$|\s|\n|\)|,)/ig, (match, p1, p2) => {
-    // console.log(match);
-    if(p2 == "u16") {
-      let major = Math.floor(parseInt(p1)/256);
-      let minor = parseInt(p1)%256;
-      return major+" "+minor;
-    } else {
+
+  // Tokenize while retaining each token's Bssembly line number. The old
+  // whole-string replaceP passes collapsed comments/blank lines; doing the
+  // same work per line keeps the output identical while giving the debugger
+  // a reliable byte -> Bssembly-line -> Bscript-line map.
+  const items = [];
+  const rawLines = code.split("\n");
+  for(let lineId=0; lineId<rawLines.length; lineId++) {
+    let line = rawLines[lineId].replace(/;.*?$/, "");
+    line = line.replace(/(?<=^|\s|\n|\(|,)(\d+)([a-zA-Z]\d+)(?=$|\s|\n|\)|,)/ig, (match, p1, p2) => {
+      if(p2 == "u16") {
+        const major = Math.floor(parseInt(p1)/256);
+        const minor = parseInt(p1)%256;
+        return major+" "+minor;
+      }
       return p1;
+    });
+    const tokens = line.split(/\s/);
+    for(const token of tokens) {
+      if(token === "") continue;
+      items.push({ text: token, lineId });
     }
-  });
-  code = code.replaceP(/^\d+$/g, match => {
-    const bin = dec2bin(match);
-    return bin.padStart(Math.ceil(bin.length/8)*8, '0').match(/.{1,8}/g).join("\n");
-  });
-  code = code.replaceP(/^[A-Z][0-9A-Z]{1,6}$/gi, match => {
-    if(CMDs.indexOf(match.toUpperCase()) != -1) return dec2bin(CMDs.indexOf(match.toUpperCase())).padStart(8, '0');
-    else return match;
-  });
-  code = code.replaceP(/^0x(([0-9A-Z]{1,2})+)$/ig, (match, p1) => {
-    let res = "";
-    for(let str of p1.match(/.{1,2}/gi)) {
-      res += hex2bin(str).padStart(8, '0')+"\n";
+  }
+
+  const replaceToken = (item, text) => {
+    const parts = text.split("\n");
+    return parts.map(part => ({ text: part, lineId: item.lineId }));
+  };
+
+  // Number literals -> packed bytes.
+  let nextItems = [];
+  for(const item of items) {
+    if(item.text.length > 0 && /^\d+$/.test(item.text)) {
+      const bin = dec2bin(item.text);
+      const text = bin.padStart(Math.ceil(bin.length/8)*8, '0').match(/.{1,8}/g).join("\n");
+      nextItems.push(...replaceToken(item, text));
+    } else {
+      nextItems.push(item);
     }
-    return res.slice(0, -1);
-  });
-  code = code.replace(/\n+/g, "\n");
-  let arr = code.split(/\n/);
-  let locs = {};
+  }
+  items.length = 0;
+  items.push(...nextItems);
+
+  // Mnemonics -> opcode bytes.
+  for(const item of items) {
+    if(/^[A-Z][0-9A-Z]{1,6}$/i.test(item.text)) {
+      const index = CMDs.indexOf(item.text.toUpperCase());
+      if(index != -1) item.text = dec2bin(index).padStart(8, '0');
+    }
+  }
+
+  // 0x-prefixed byte runs -> packed bytes.
+  nextItems = [];
+  for(const item of items) {
+    const hexMatch = /^0x(([0-9A-Z]{1,2})+)$/i.exec(item.text);
+    if(hexMatch) {
+      let res = "";
+      for(const str of hexMatch[1].match(/.{1,2}/gi)) {
+        res += hex2bin(str).padStart(8, '0') + "\n";
+      }
+      nextItems.push(...replaceToken(item, res.slice(0, -1)));
+    } else {
+      nextItems.push(item);
+    }
+  }
+  items.length = 0;
+  items.push(...nextItems);
+
+  const arr = items;
+  const locs = {};
   for(let i=0; i<arr.length; i++) {
-    const match = arr[i].match(/^TO:(-*\d+)$/i);
+    const text = arr[i].text;
+    const match = text.match(/^TO:(-*\d+)$/i);
     if(match) {
-      let loc = dec2bin((match[1]-i)+32768).padStart(16, '0');
-      arr[i] = loc.slice(0, 8);
-      arr.splice(i+1, 0, loc.slice(8, 16));
-      console.log(arr[i])
-      console.log(arr[i+1])
+      const loc = dec2bin((match[1]-i)+32768).padStart(16, '0');
+      const lineId = arr[i].lineId;
+      arr[i] = { text: loc.slice(0, 8), lineId };
+      arr.splice(i+1, 0, { text: loc.slice(8, 16), lineId });
       i++;
-    } else if(arr[i].match(/^TO:(.*)$/i)) {
-      arr.splice(i+1, 0, "REMOVE");
+    } else if(text.match(/^TO:(.*)$/i)) {
+      arr.splice(i+1, 0, { text: "REMOVE", lineId: arr[i].lineId });
       i++;
     }
-    if(arr[i].match(/^LOC:(.*)$/i)) {
-      let found = arr[i].match(/^LOC:(.*)$/i);
+    if(arr[i] && arr[i].text.match(/^LOC:(.*)$/i)) {
+      const found = arr[i].text.match(/^LOC:(.*)$/i);
       locs[found[1]] = i;
       arr.splice(i, 1);
       i--;
     }
   }
-  // console.log(locs);
-  // old jump code
-  /*for(let i=0; i<arr.length; i++) {
-    arr[i].replace(/^LOC:(.+)$/gi, (match, anchor) => {
-      // console.log(i);
-      // "TO:"+anchor
-      for(let j=0; j<arr.length; j++) {
-        if(arr[j].match(new RegExp('TO:'+anchor+'$', 'i'))) {
-          if(arr[j+1] != "REMOVE") alert("compiler failed to compile jump instruction");
-          let diff = i-j;
-          let loc = dec2bin(diff+32768).padStart(16, '0');
-          // if(diff < 0) loc = dec2bin(-diff).padStart(16, '0');
-          arr[j] = loc.slice(0, 8);
-          arr[j+1] = loc.slice(8, 16);
-        }
-      }
-      arr.splice(i,1);
-      i--;
-    });
-  }*/
-  let locKeys = Object.keys(locs);
+
+  const locKeys = Object.keys(locs);
   for(const anchor of locKeys) {
-    let i = locs[anchor];
-    // console.log(anchor, i);
+    const i = locs[anchor];
+    const toRegex = new RegExp('TO:' + anchor + '$', 'i');
     for(let j=0; j<arr.length; j++) {
-      if(arr[j].match(new RegExp('TO:'+anchor+'$', 'i'))) {
-        if(arr[j+1] != "REMOVE") alert("compiler failed to compile jump instruction");
-        let diff = i-j;
-        let loc = dec2bin(diff+32768).padStart(16, '0');
-        // if(diff < 0) loc = dec2bin(-diff).padStart(16, '0');
-        arr[j] = loc.slice(0, 8);
-        arr[j+1] = loc.slice(8, 16);
+      if(arr[j] && arr[j].text.match(toRegex)) {
+        if(!arr[j+1] || arr[j+1].text !== "REMOVE") alert("compiler failed to compile jump instruction");
+        const lineId = arr[j].lineId;
+        const diff = i-j;
+        const loc = dec2bin(diff+32768).padStart(16, '0');
+        arr[j] = { text: loc.slice(0, 8), lineId };
+        if(arr[j+1]) {
+          arr[j+1] = { text: loc.slice(8, 16), lineId };
+        } else {
+          arr.splice(j+1, 0, { text: loc.slice(8, 16), lineId });
+        }
       }
     }
   }
-  // console.log(arr.slice(0));
-  // arr = arr.map((a, b)=> b+":"+a); //line numbers
-  arr = arr.filter((a)=> a !== "REMOVE");
-  code = arr.join("\n");
+
+  const kept = arr.filter(item => item.text !== "REMOVE");
+  const originLines = [];
+  for(const item of kept) {
+    if(/^[01]{8}$/.test(item.text)) {
+      originLines.push(item.lineId);
+    } else if(item.text !== "") {
+      originLines.push(null);
+    }
+  }
+  code = kept.map(item => item.text).join("\n");
   binary.value = code;
+  window.__bssAssemblerByteLineOrigins = originLines;
   updateLines(binaryLines, binary.value);
 }
-
 function readable(code) {
   if(code == "") return;
   code = code.replace(/;.*?$/gm, "");

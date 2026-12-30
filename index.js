@@ -18,10 +18,36 @@ const bssemblygen = new Bssemblygen();
 code = bssemblygen.parse(result);
 // console.log(code);
 
+function buildDebugSymbols(generator) {
+  const symbols = [];
+  const registries = generator.registries || [];
+  const varTypes = generator.varTypes || {};
+  const seen = new Set();
+  for(let i = 0; i < 256; i++) {
+    const raw = registries[i];
+    if(typeof raw !== "string") continue;
+    const name = raw.trim();
+    if(!name || name === "temp" || seen.has(name)) continue;
+    const type = varTypes[name];
+    if(type !== "u8" && type !== "u16") continue;
+    if(type === "u16") {
+      if(raw.endsWith(" ")) continue;
+      if(i === 0 || String(registries[i - 1]).trim() !== name) continue;
+    }
+    seen.add(name);
+    symbols.push({ name, type, index: i });
+  }
+  symbols.sort((a, b) => a.index - b.index || a.name.localeCompare(b.name));
+  return symbols;
+}
+
 function compileBscript(code) {
   document.getElementById("compiler-errors").innerText  = "";
-  code = code.replace(/;.*?$/gm, "");
-  code = code.replace(/^\n+/, "").replace(/\n+$/, "");
+  const originalSource = String(code ?? "");
+  let stripped = originalSource.replace(/;.*?$/gm, "");
+  const leadingMatch = stripped.match(/^\n*/);
+  const leadingLines = leadingMatch ? leadingMatch[0].length : 0;
+  code = stripped.replace(/^\n+/, "").replace(/\n+$/, "");
   code = code.replace(/(?<=^|\s|\n|\(|,)0x(([0-9A-Z]{1,2})+)(?=$|\s|\n|\)|,)/ig, (match, p1) => {
     let res = "";
     for(let str of p1.match(/.{1,4}/gi)) {
@@ -29,27 +55,49 @@ function compileBscript(code) {
     }
     return res.slice(0, -1);
   });
-  // code = code.replace(/(?<=^|\s|\n|\(|,)(\d+)([a-zA-Z]\d+)(?=$|\s|\n|\)|,)/ig, (match, p1, p2) => {
-  //   if(p2 == "u16") {
-  //     let major = Math.floor(parseInt(p1)/256);
-  //     let minor = parseInt(p1)%256;
-  //     return major+", "+minor;
-  //   } else {
-  //     return p1;
-  //   }
-  // });
-  // console.log(code);
   try {
     const AST = parser.parse(code);
     const bssemblyCode = bssemblygen.parse(AST);
-    bssemblyElt.value = bssemblyCode.replace(/(jmp)\n/ig, "$1 ");
+    const rawLines = bssemblyCode.split("\n");
+    const rawMap = (bssemblygen.sourceLineMap || []).slice();
+    const displayLines = [];
+    const displayMap = [];
+    for(let i = 0; i < rawLines.length; i++) {
+      let line = rawLines[i];
+      let sourceLine = rawMap[i] || 0;
+      // Match the original display normalization: (jmp)\n -> "$1 ".
+      while(/jmp$/i.test(line) && i + 1 < rawLines.length) {
+        i++;
+        line += " " + rawLines[i];
+        if(!sourceLine) sourceLine = rawMap[i] || 0;
+      }
+      displayLines.push(line);
+      displayMap.push(sourceLine ? sourceLine + leadingLines : 0);
+    }
+    const displayCode = displayLines.join("\n");
+    bssemblyElt.value = displayCode;
     updateLines(bssemblyLines, bssemblyElt.value);
     console.log(bssemblygen.registries);
     setBuildState("compiled");
+    if(window.BssDebug && typeof window.BssDebug.setCompileInfo === "function") {
+      window.BssDebug.setCompileInfo({
+        source: originalSource,
+        sourceLineOffset: leadingLines,
+        bssemblyLineMap: displayMap,
+        symbols: buildDebugSymbols(bssemblygen),
+        assembly: displayCode,
+        assemblyLineCount: displayLines.length,
+      });
+    }
+    return true;
   } catch (error) {
     console.log(error);
     document.getElementById("compiler-errors").innerText += error.message;
     setBuildState("error");
+    if(window.BssDebug && typeof window.BssDebug.clearCompileInfo === "function") {
+      window.BssDebug.clearCompileInfo();
+    }
+    return false;
   }
 }
 
@@ -69,7 +117,24 @@ document.getElementById("bscript-compile-v2").addEventListener("click", () => {
   readable(bssemblyElt.value);
 });
 
+document.getElementById("debug-open").addEventListener("click", () => {
+  if(!bscriptElt.value.trim()) {
+    document.getElementById("compiler-errors").innerText = "Nothing to debug: write some Bscript first.";
+    document.getElementById("compiler-errors").focus?.();
+    return;
+  }
+  localStorage.setItem("bscript", bscriptElt.value);
+  const ok = compileBscript(bscriptElt.value);
+  if(!ok) return;
+  bssembly(bssemblyElt.value);
+  readable(bssemblyElt.value);
+  if(window.BssDebug) window.BssDebug.openFromEditor();
+});
+
 document.getElementById("binary-emulate-v2").addEventListener("click", () => {
+  if(window.BssDebug && typeof window.BssDebug.exitDebugMode === "function") {
+    window.BssDebug.exitDebugMode();
+  }
   document.getElementById("log").innerText  = "";
   document.getElementById("popup").classList.toggle("hidden");
   document.getElementById("main").style.display = "none";

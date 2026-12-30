@@ -1682,3 +1682,597 @@ canvas {
 .cmnt {
   color: #999;
 }
+/* --------------------------------------------------------------------------
+   Source-level debugger workspace
+   -------------------------------------------------------------------------- */
+
+#debug-open-from-emulator {
+  flex: 0 0 auto;
+}
+
+#popup #debug-open-from-emulator.hidden {
+  display: none;
+}
+
+#emulator-transport,
+#debug-transport {
+  display: flex;
+}
+
+#debug-transport {
+  display: none;
+}
+
+#debug-source-card,
+#debug-inspector {
+  display: none;
+}
+
+#popup:not(.debug-mode) .debug-only {
+  display: none !important;
+}
+
+#popup.debug-mode #emulator-transport {
+  display: none;
+}
+
+#popup.debug-mode #debug-transport {
+  display: flex;
+}
+
+#popup.debug-mode .emu-workspace {
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr) minmax(290px, 340px);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "source stage right";
+}
+
+#popup.debug-mode #emu-rail-left,
+#popup.debug-mode #emu-rail-right,
+#popup.debug-mode .emu-side-tabs {
+  display: none !important;
+}
+
+#popup.debug-mode #debug-source-card {
+  display: flex;
+  grid-area: source;
+}
+
+#popup.debug-mode #debug-inspector {
+  display: flex;
+  grid-area: right;
+}
+
+#popup.debug-mode #emu-stage {
+  grid-area: stage;
+}
+
+#popup.debug-mode.debug-hide-display .emu-workspace {
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 360px);
+  grid-template-areas: "source right";
+}
+
+#popup.debug-mode.debug-hide-display #emu-stage {
+  display: none;
+}
+
+#popup.debug-mode #debug-toggle-display .emu-toggle-state {
+  background: #1f5131;
+  color: #c9f7d9;
+}
+
+#popup.debug-mode #debug-toggle-display .emu-toggle-state::after {
+  content: "On";
+}
+
+#popup.debug-mode #debug-toggle-display[aria-pressed="false"] .emu-toggle-state {
+  background: #1b222b;
+  color: #9babbd;
+}
+
+#popup.debug-mode #debug-toggle-display[aria-pressed="false"] .emu-toggle-state::after {
+  content: "Off";
+}
+
+.debug-source-card {
+  min-width: 0;
+  min-height: 0;
+}
+
+.debug-source-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0;
+  background: var(--emu-inset);
+  scrollbar-width: thin;
+  scrollbar-color: #4a5767 #1a212a;
+}
+
+.debug-source-line {
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  min-height: 21px;
+  color: #d5e1ee;
+  font: 12px/21px ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre;
+}
+
+.debug-source-line:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.debug-source-line.selected-line {
+  background: rgba(224, 162, 61, 0.10);
+}
+
+.debug-source-line.current-line {
+  background: rgba(93, 165, 255, 0.17);
+  box-shadow: inset 3px 0 0 var(--emu-accent);
+}
+
+.debug-source-line.current-line .debug-line-text {
+  color: #ffffff;
+}
+
+.debug-gutter-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.debug-gutter-btn::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.debug-source-line:hover .debug-gutter-btn::before {
+  background: #46586b;
+}
+
+.debug-source-line.has-breakpoint .debug-gutter-btn::before {
+  background: var(--emu-red);
+  box-shadow: 0 0 0 2px rgba(233, 106, 106, 0.22);
+}
+
+.debug-source-line.has-temp-breakpoint .debug-gutter-btn::before {
+  background: var(--emu-amber);
+  box-shadow: 0 0 0 2px rgba(224, 162, 61, 0.22);
+}
+
+.debug-gutter-btn:focus-visible {
+  outline: 2px solid #72b8ff;
+  outline-offset: -2px;
+}
+
+.debug-line-no {
+  flex: 0 0 46px;
+  padding: 0 10px 0 0;
+  color: #67798d;
+  text-align: right;
+  user-select: none;
+}
+
+.debug-line-text {
+  flex: 1 1 auto;
+  padding-right: 18px;
+}
+
+.debug-source-empty {
+  padding: 18px;
+  color: #8fa0b3;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-listing {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--emu-border);
+  background: #1d252e;
+}
+
+.debug-listing[open] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(40%, 260px);
+}
+
+.debug-listing-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  color: #aebdcc;
+  font: 700 10px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.debug-listing-summary::-webkit-details-marker {
+  display: none;
+}
+
+.debug-listing-summary::before {
+  content: "\25B8";
+  color: #8fa0b3;
+  font-size: 11px;
+}
+
+.debug-listing[open] .debug-listing-summary::before {
+  content: "\25BE";
+}
+
+.debug-listing-tabs {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.debug-mini-tab {
+  appearance: none;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #8fa0b3;
+  font: 700 10px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  cursor: pointer;
+}
+
+.debug-mini-tab:hover {
+  color: #dbe6f2;
+}
+
+.debug-mini-tab.active {
+  border-color: #3e4a59;
+  background: #2a3440;
+  color: #e7eef6;
+}
+
+.debug-listing-code {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 8px 10px 10px;
+  background: #151a20;
+  color: #cbd7e5;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre;
+  tab-size: 2;
+  scrollbar-width: thin;
+  scrollbar-color: #4a5767 #1a212a;
+}
+
+.debug-inspector {
+  min-width: 0;
+  min-height: 0;
+}
+
+.debug-inspector-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  background: #202832;
+  border-bottom: 1px solid var(--emu-border);
+}
+
+.debug-tab {
+  appearance: none;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #8fa0b3;
+  font: 600 10px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.debug-tab:hover {
+  color: #e5eef8;
+  background: #2a3440;
+}
+
+.debug-tab.active {
+  border-color: #4d8bd0;
+  background: #294b70;
+  color: #ffffff;
+}
+
+.debug-tab:focus-visible {
+  outline: 2px solid #72b8ff;
+  outline-offset: 1px;
+}
+
+.debug-inspector-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--emu-inset);
+}
+
+.debug-tab-panel {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #4a5767 #1a212a;
+}
+
+.debug-tab-panel.active {
+  display: flex;
+}
+
+.debug-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.debug-toolbar input[type="search"],
+.debug-toolbar input[type="text"] {
+  flex: 1 1 90px;
+  min-width: 0;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--emu-border);
+  border-radius: 5px;
+  background: #141a21;
+  color: var(--emu-text);
+  font: 11px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-toolbar input[type="search"]:focus,
+.debug-toolbar input[type="text"]:focus {
+  outline: 2px solid #72b8ff;
+  outline-offset: 1px;
+}
+
+.debug-toolbar .debug-muted {
+  margin-left: auto;
+}
+
+.debug-muted {
+  color: #8294a8;
+  font: 500 10px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.debug-label {
+  color: #9fb0c2;
+  font: 600 10px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.debug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.debug-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #d5e1ee;
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-row:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.debug-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #e7eff8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.debug-row-meta {
+  flex: 0 0 auto;
+  color: #71869c;
+  font-size: 10px;
+}
+
+.debug-row-value {
+  flex: 0 0 auto;
+  color: #9bc9ff;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.debug-row-remove {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #8294a8;
+  font: 700 12px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.debug-row-remove:hover {
+  border-color: #5a3a3a;
+  background: #3a2020;
+  color: #ffb3b3;
+}
+
+.debug-empty {
+  padding: 8px 4px;
+  color: #718296;
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-hint {
+  margin: 0;
+  color: #8294a8;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.debug-hint code {
+  color: #b7c8dc;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-register-grid {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 2px;
+  align-content: start;
+}
+
+.debug-register-cell {
+  padding: 2px 0;
+  border: 1px solid #2f3a46;
+  border-radius: 3px;
+  background: #1a2129;
+  color: #b8c7d7;
+  text-align: center;
+  font: 10px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-register-cell.named {
+  border-color: #3c5a78;
+  background: #1e2a37;
+  color: #dbe9f7;
+}
+
+.debug-memory-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-x: auto;
+  font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-memory-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 78px;
+  gap: 7px;
+  padding: 0 2px;
+  white-space: pre;
+}
+
+.debug-memory-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.debug-memory-addr {
+  color: #6f8297;
+}
+
+.debug-memory-hex {
+  color: #d4e0ec;
+}
+
+.debug-memory-ascii {
+  color: #95a8bb;
+}
+
+.debug-profile-row {
+  display: grid;
+  grid-template-columns: 42px 58px minmax(0, 1fr);
+  gap: 7px;
+  align-items: baseline;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.025);
+  font: 10px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.debug-profile-line {
+  color: #9bc9ff;
+  text-align: right;
+}
+
+.debug-profile-count {
+  color: #d7e3f0;
+  text-align: right;
+}
+
+.debug-profile-code {
+  min-width: 0;
+  overflow: hidden;
+  color: #9fb0c2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  #popup.debug-mode .emu-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
+    grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    grid-template-areas: "source right" "stage right";
+  }
+
+  #popup.debug-mode.debug-hide-display .emu-workspace {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "source right";
+  }
+}
+
+@media (max-width: 820px) {
+  #popup.debug-mode .emu-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    align-content: start;
+  }
+
+  #popup.debug-mode #debug-source-card {
+    flex: 0 0 auto;
+    height: 46vh;
+    min-height: 260px;
+  }
+
+  #popup.debug-mode #emu-stage {
+    flex: 0 0 auto;
+    min-height: 300px;
+  }
+
+  #popup.debug-mode #debug-inspector {
+    flex: 0 0 auto;
+    height: 46vh;
+    min-height: 260px;
+  }
+}

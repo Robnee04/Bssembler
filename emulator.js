@@ -500,6 +500,31 @@ const RUN_STATE_LABELS = {
 };
 let runState = "ready";
 let executionHalted = false;
+let debugOneShot = false;
+let debugHaltHit = false;
+let debugStats = { instructions: 0, lineCounts: Object.create(null) };
+const debugHooks = {
+  active: false,
+  stepping: false,
+  ignoreBreakpointPc: -1,
+  breakpointLines: new Set(),
+  getSourceLine: null,
+  onPause: null,
+  onStateChange: null,
+  onReset: null,
+};
+function resetDebugStats() {
+  debugStats = { instructions: 0, lineCounts: Object.create(null) };
+}
+function debugSourceLineAt(pc) {
+  if(!debugHooks.getSourceLine) return 0;
+  const line = debugHooks.getSourceLine(pc);
+  return line > 0 ? line : 0;
+}
+function notifyDebugPause(reason, pc, line) {
+  if(line === undefined) line = debugSourceLineAt(pc);
+  if(debugHooks.onPause) debugHooks.onPause(reason, pc, line);
+}
 let screenColor = localStorage.getItem("screenColor") ?? "#ffffff";
 document.getElementById("screen-color").value = screenColor;
 let popupElt = document.getElementById("popup");
@@ -578,6 +603,9 @@ function setRunState(state) {
     statusStateElt.dataset.state = state;
   }
   if(popupElt) popupElt.dataset.runState = state;
+  if(typeof debugHooks !== "undefined" && debugHooks.onStateChange) {
+    debugHooks.onStateChange(state);
+  }
 }
 
 function normalizeTargetFps(value) {
@@ -1197,6 +1225,11 @@ function emulate(str) {
   clearTimeout(exeTimeout);
   toSync = false;
   executionHalted = false;
+  debugOneShot = false;
+  debugHaltHit = false;
+  debugHooks.stepping = false;
+  debugHooks.ignoreBreakpointPc = -1;
+  resetDebugStats();
   // Restore the user's panel defaults. Programs can override these live with
   // OCLK, FPS16 and RAMH16, but a reset starts from the panel settings again.
   applyOverclock(userOverclocked, false);
@@ -1225,6 +1258,7 @@ function emulate(str) {
   logElt.innerText = "";
   prevLog = "";
   setRunState("ready");
+  if(debugHooks.onReset) debugHooks.onReset(cursor);
   // nextExecute(1); don't auto execute
 }
 
@@ -1312,6 +1346,7 @@ function executionSliceBudgetMs() {
 
 function execute() {
   executionHalted = false;
+  debugHaltHit = false;
   let time = performance.now();
   let delta = time-emulatorTime;
   emulatorTime = time;
@@ -1321,9 +1356,28 @@ function execute() {
   if(cursor >= width*height/8) {
     executionHalted = true;
     setRunState("halted");
+    notifyDebugPause("exit", cursor);
     return;
   }
+  if(debugHooks.active && !debugHooks.stepping && debugHooks.getSourceLine) {
+    if(cursor === debugHooks.ignoreBreakpointPc) {
+      debugHooks.ignoreBreakpointPc = -1;
+    } else {
+      const dbgLine = debugSourceLineAt(cursor);
+      if(dbgLine > 0 && debugHooks.breakpointLines.has(dbgLine)) {
+        pauseAtDebug("breakpoint", cursor, dbgLine);
+        return;
+      }
+    }
+  }
   let command = readByteNum(cursor);
+  if(debugHooks.active) {
+    debugStats.instructions++;
+    const statLine = debugSourceLineAt(cursor);
+    if(statLine > 0) {
+      debugStats.lineCounts[statLine] = (debugStats.lineCounts[statLine] || 0) + 1;
+    }
+  }
   if(loops == 0) {
     if(!overclocked || time - lastCursorUiTime >= 250 || lastCursorUiTime === 0) {
       lastCursorUiTime = time;
@@ -1335,6 +1389,7 @@ function execute() {
     case 0://EXT
       executionHalted = true;
       setRunState("halted");
+      notifyDebugPause("exit", cursor);
       return;
     case 1://SET
       writePointerNum(cursor+1, readByteNum(cursor+2), false);
@@ -1401,8 +1456,10 @@ function execute() {
       cursor+=2;
       break;
     case 12://DLY
-      nextExecutePrecise(readPointerNum(cursor+1)*10);
+      const dlyTime = readPointerNum(cursor+1)*10;
       cursor+=2;
+      if(debugOneShot) break;
+      nextExecutePrecise(dlyTime);
       return;
       break;
     case 13://IPT
@@ -1561,9 +1618,9 @@ function execute() {
       cursor+=2;
       break;
     case 33://SYN
-      //TODO: add TEX
-      toSync = true;
       cursor+=1;
+      if(debugOneShot) break;
+      toSync = true;
       return;
       break;
     case 34://COL
@@ -2020,9 +2077,10 @@ function execute() {
       );
       cursor+=5;
     break;
-    case OP_HALT://HALT
+    case OP_HALT: {
       // Debug breakpoint: leave the cursor on the next instruction so Step or
       // Resume continues from here. Unlike EXT, execution stays resumable.
+      const haltPc = cursor;
       cursor+=1;
       toSync = false;
       clearTimeout(exeTimeout);
@@ -2030,14 +2088,210 @@ function execute() {
       if(cursorElt) cursorElt.textContent = cursor;
       if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
       setRunState("paused");
+      debugHaltHit = true;
+      notifyDebugPause("halt", haltPc);
       return;
+    }
   }
-  if(!overclocked) break;
+  if(!overclocked || debugOneShot) break;
   loops++;
   if((loops & (EXEC_SLICE_TIME_CHECK_INTERVAL - 1)) === 0 && performance.now() - time >= sliceBudgetMs) break;
   }
-  nextExecute(0);
+  if(!debugOneShot) nextExecute(0);
 }
+
+function pauseAtDebug(reason, pc, line) {
+  clearTimeout(exeTimeout);
+  toSync = false;
+  debugHooks.stepping = false;
+  debugOneShot = false;
+  stopBtnElt.innerText = "Resume";
+  if(cursorElt) cursorElt.textContent = cursor;
+  if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+  setRunState("paused");
+  if(reason === "breakpoint") debugHooks.ignoreBreakpointPc = cursor;
+  notifyDebugPause(reason, pc, line);
+}
+
+function debugPauseNow() {
+  if(!debugHooks.active) return;
+  clearTimeout(exeTimeout);
+  toSync = false;
+  if(executionHalted) return;
+  debugHooks.stepping = false;
+  debugOneShot = false;
+  debugHooks.ignoreBreakpointPc = -1;
+  stopBtnElt.innerText = "Resume";
+  if(cursorElt) cursorElt.textContent = cursor;
+  if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+  setRunState("paused");
+  notifyDebugPause("pause", cursor);
+}
+
+function debugContinue() {
+  if(!debugHooks.active) return false;
+  if(runState === "running") {
+    debugPauseNow();
+    return true;
+  }
+  if(executionHalted) return false;
+  clearTimeout(exeTimeout);
+  toSync = false;
+  debugHooks.stepping = false;
+  debugOneShot = false;
+  stopBtnElt.innerText = "Stop";
+  setRunState("running");
+  nextExecute(0);
+  return true;
+}
+
+function debugResetToEntry(binaryText) {
+  if(!debugHooks.active) return;
+  emulate(binaryText);
+  debugHooks.stepping = true;
+  debugHooks.ignoreBreakpointPc = -1;
+  let guard = 0;
+  while(!executionHalted && guard < 100000) {
+    const line = debugSourceLineAt(cursor);
+    if(line > 0) break;
+    const before = cursor;
+    debugOneShot = true;
+    execute();
+    clearTimeout(exeTimeout);
+    toSync = false;
+    debugOneShot = false;
+    guard++;
+    if(debugHaltHit || executionHalted) break;
+    if(cursor === before) break;
+  }
+  debugHooks.stepping = false;
+  debugOneShot = false;
+  clearTimeout(exeTimeout);
+  toSync = false;
+  stopBtnElt.innerText = "Resume";
+  if(cursorElt) cursorElt.textContent = cursor;
+  if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+  if(executionHalted) {
+    if(runState !== "halted") setRunState("halted");
+    notifyDebugPause("exit", cursor);
+  } else if(!debugHaltHit) {
+    setRunState("paused");
+    debugHooks.ignoreBreakpointPc = -1;
+    notifyDebugPause("entry", cursor);
+  }
+}
+
+function debugStepSourceLine() {
+  if(!debugHooks.active) return false;
+  if(executionHalted) return false;
+  clearTimeout(exeTimeout);
+  toSync = false;
+  debugHooks.stepping = true;
+  debugHooks.ignoreBreakpointPc = -1;
+  const startLine = debugSourceLineAt(cursor);
+  let guard = 0;
+  while(!executionHalted && guard < 1000000) {
+    const line = debugSourceLineAt(cursor);
+    if(startLine > 0) {
+      if(line > 0 && line !== startLine) break;
+    } else if(line > 0) {
+      break;
+    }
+    const before = cursor;
+    debugOneShot = true;
+    execute();
+    clearTimeout(exeTimeout);
+    toSync = false;
+    debugOneShot = false;
+    guard++;
+    if(debugHaltHit || executionHalted) break;
+    if(cursor === before) break;
+  }
+  debugHooks.stepping = false;
+  debugOneShot = false;
+  clearTimeout(exeTimeout);
+  toSync = false;
+  if(debugHaltHit) {
+    debugHooks.ignoreBreakpointPc = -1;
+    return true;
+  }
+  if(executionHalted) {
+    if(runState !== "halted") setRunState("halted");
+    return false;
+  }
+  stopBtnElt.innerText = "Resume";
+  if(cursorElt) cursorElt.textContent = cursor;
+  if(commandElt) commandElt.textContent = CMDs[readByteNum(cursor)] ?? "EXT";
+  setRunState("paused");
+  debugHooks.ignoreBreakpointPc = cursor;
+  notifyDebugPause("step", cursor);
+  return true;
+}
+
+window.BssVmDebug = {
+  setActive(active) {
+    debugHooks.active = !!active;
+    if(!debugHooks.active) {
+      debugHooks.stepping = false;
+      debugOneShot = false;
+      debugHooks.ignoreBreakpointPc = -1;
+    }
+  },
+  isActive() {
+    return debugHooks.active;
+  },
+  setSourceLineResolver(fn) {
+    debugHooks.getSourceLine = typeof fn === "function" ? fn : null;
+  },
+  setBreakpoints(lines) {
+    debugHooks.breakpointLines = new Set(lines || []);
+  },
+  setCallbacks(callbacks) {
+    if(!callbacks) return;
+    if("onPause" in callbacks) debugHooks.onPause = callbacks.onPause;
+    if("onStateChange" in callbacks) debugHooks.onStateChange = callbacks.onStateChange;
+    if("onReset" in callbacks) debugHooks.onReset = callbacks.onReset;
+  },
+  getSourceLineAt(pc) {
+    return debugSourceLineAt(pc);
+  },
+  getCursor() {
+    return cursor;
+  },
+  getRunState() {
+    return runState;
+  },
+  getRegister(index) {
+    return readByteNum(index, false);
+  },
+  getMemoryByte(address) {
+    return readByteNum(address, true);
+  },
+  getRamByteCount() {
+    return (width * height) >> 3;
+  },
+  getStats() {
+    return {
+      instructions: debugStats.instructions,
+      lineCounts: Object.assign({}, debugStats.lineCounts),
+    };
+  },
+  resetStats() {
+    resetDebugStats();
+  },
+  resetToEntry(binaryText) {
+    debugResetToEntry(binaryText);
+  },
+  continueExecution() {
+    return debugContinue();
+  },
+  pauseNow() {
+    debugPauseNow();
+  },
+  stepSourceLine() {
+    return debugStepSourceLine();
+  },
+};
 
 function readByte(cpos, inMemory=true) {
   let byte = "";

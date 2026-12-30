@@ -31,12 +31,14 @@ export class Parser {
   }
 
   Statement() {
+    const line = this.lookahead && this.lookahead.line ? this.lookahead.line : 0;
     const expression = this.Expression();//this.Expression();
     if(this.lookahead?.type === ';') this.eat(';');
     if(expression.type === 'Identifier') expression.type = 'Bssembly';
     return {
       type: 'Statement',
-      expression
+      expression,
+      line
     }
   }
 
@@ -70,7 +72,8 @@ export class Parser {
     return {
       type: 'FunctionCall',
       name: token.value,
-      args
+      args,
+      line: token.line
     };
   }
 
@@ -97,7 +100,8 @@ export class Parser {
       type: 'VariableAssignment',
       left,
       right,
-      varType
+      varType,
+      line: left.line
     };
   }
 
@@ -108,7 +112,8 @@ export class Parser {
     return {
       type: 'Assignment',
       left,
-      right
+      right,
+      line: left.line
     };
   }
 
@@ -120,7 +125,8 @@ export class Parser {
       type: 'BinaryAssignment',
       operator,
       left,
-      right
+      right,
+      line: left.line
     };
   }
 
@@ -133,7 +139,8 @@ export class Parser {
     return { 
       type: 'Location',
       left,
-      right
+      right,
+      line: left.line
     };
   }
 

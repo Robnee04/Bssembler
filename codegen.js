@@ -109,6 +109,8 @@ export class Bssemblygen {
     this.storedVars = {};//TODO: RAM storing variables
     this.constants = {};
     this.constSets = "";
+    this.sourceLineMap = [];
+    this.outputSourceLines = [];
   }
 
   parse(node) {
@@ -118,7 +120,13 @@ export class Bssemblygen {
     this.storedVars = {};//TODO: RAM storing variables
     this.varTypes = {};
     this.constants = {};
+    this.sourceLineMap = [];
+    this.outputSourceLines = [];
     this.output = this.generate(node);
+    const prefixLines = this.constSets
+      ? this.constSets.replace(/\n$/, '').split('\n').map(() => 0)
+      : [];
+    this.sourceLineMap = prefixLines.concat(this.outputSourceLines);
     return this.constSets+this.output;
   }
 
@@ -158,7 +166,19 @@ export class Bssemblygen {
   }
 
   Program(node) {
-    return node.body.map(child => this.generate(child)).join('\n');
+    const lines = [];
+    const sourceLines = [];
+    for(const child of node.body) {
+      const out = this.generate(child);
+      const sourceLine = child.line || (child.expression && child.expression.line) || 0;
+      const childLines = String(out).split('\n');
+      for(const line of childLines) {
+        lines.push(line);
+        sourceLines.push(sourceLine);
+      }
+    }
+    this.outputSourceLines = sourceLines;
+    return lines.join('\n');
   }
 
   Statement(node) {

@@ -7,6 +7,7 @@
     <script src="bitmap_font.js" defer></script>
     <script src="emulator.js" defer></script>
     <script src="bresenham.js" defer></script>
+    <script src="debugger.js" defer></script>
     <!-- <script src="tokenizer.js" defer></script>
     <script src="parser.js" defer></script>
     <script src="codegen.js" defer></script> -->
@@ -27,6 +28,7 @@
         </div>
         <div class="app-topbar-actions">
           <a class="app-btn app-link-btn" href="./documentation.html" target="_blank" rel="noopener">Documentation <span aria-hidden="true">↗</span></a>
+          <button id="debug-open" class="app-btn" type="button" title="Compile and open the source-level debugger">Debug</button>
           <button id="binary-emulate-v2" class="app-btn app-btn-primary" type="button" title="Compile and open the emulator">Emulate</button>
         </div>
       </header>
@@ -252,17 +254,27 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
         <div class="emu-topbar-left">
           <button id="popup-close" type="button" title="Return to editor"><span aria-hidden="true">←</span> Editor</button>
           <div class="emu-title-group">
-            <span class="emu-title">Emulator</span>
+            <span class="emu-title" id="emu-title">Emulator</span>
             <span id="run-state" class="emu-state-pill" data-state="ready">Ready</span>
+            <button id="debug-open-from-emulator" class="emu-btn emu-btn-small hidden" type="button" title="Attach the debugger to the paused VM">Open debugger</button>
           </div>
         </div>
-        <div class="emu-transport" role="group" aria-label="Execution controls">
+        <div id="emulator-transport" class="emu-transport" role="group" aria-label="Execution controls">
           <button id="emulate-execute" class="emu-btn emu-btn-primary" type="button">Execute</button>
           <button id="emulate-stop" class="emu-btn" type="button">Stop</button>
           <button id="emulate-step" class="emu-btn" type="button">Step</button>
           <button id="emulate-reset" class="emu-btn" type="button">Reset</button>
           <span class="emu-toolbar-sep" aria-hidden="true"></span>
           <button id="emulate-overclock" class="emu-btn emu-toggle" type="button" aria-pressed="false" title="Run up to 10,000 instructions per tick">Overclock<span class="emu-toggle-state" aria-hidden="true"></span></button>
+        </div>
+        <div id="debug-transport" class="emu-transport" role="group" aria-label="Debug controls">
+          <button id="debug-continue" class="emu-btn emu-btn-primary" type="button" title="Continue until a breakpoint, HALT or manual pause">Continue</button>
+          <button id="debug-step" class="emu-btn" type="button" title="Step one Bscript source line">Step</button>
+          <button id="debug-step-over" class="emu-btn" type="button" title="Step over one source line (same as Step in Bscript)">Step Over</button>
+          <button id="debug-run-cursor" class="emu-btn" type="button" title="Run to the selected source line">Run to Cursor</button>
+          <button id="debug-reset" class="emu-btn" type="button" title="Restart and pause at the first source line">Reset</button>
+          <span class="emu-toolbar-sep" aria-hidden="true"></span>
+          <button id="debug-toggle-display" class="emu-btn emu-toggle" type="button" aria-pressed="true" title="Show or hide the emulator display">Display<span class="emu-toggle-state" aria-hidden="true"></span></button>
         </div>
       </header>
 
@@ -319,6 +331,87 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
               <input id="rom-file" type="file" accept=".bsrom,text/plain" style="display:none">
             </div>
           </section>
+        </aside>
+
+        <section id="debug-source-card" class="emu-card debug-source-card" aria-labelledby="debug-source-heading">
+          <div class="emu-card-head">
+            <h2 id="debug-source-heading">Source</h2>
+            <span class="emu-badge" id="debug-source-position">Line —</span>
+          </div>
+          <div id="debug-source-scroll" class="debug-source-scroll" aria-label="Bscript source with breakpoint gutter"></div>
+          <details id="debug-listing" class="debug-listing">
+            <summary class="debug-listing-summary">
+              <span class="debug-listing-title">Listing</span>
+              <span class="debug-listing-tabs">
+                <button type="button" id="debug-listing-bssembly" class="debug-mini-tab active" data-listing-tab="bssembly" aria-pressed="true">Bssembly</button>
+                <button type="button" id="debug-listing-binary" class="debug-mini-tab" data-listing-tab="binary" aria-pressed="false">Binary</button>
+              </span>
+            </summary>
+            <pre id="debug-listing-code" class="debug-listing-code" tabindex="0"></pre>
+          </details>
+        </section>
+
+        <aside id="debug-inspector" class="emu-card debug-inspector" aria-label="Debug inspector">
+          <div class="emu-card-head">
+            <h2>Inspector</h2>
+            <span id="debug-reason" class="emu-badge">Paused</span>
+          </div>
+          <div class="debug-inspector-tabs" role="tablist" aria-label="Inspector panels">
+            <button type="button" class="debug-tab active" role="tab" data-debug-tab="variables" aria-selected="true">Variables</button>
+            <button type="button" class="debug-tab" role="tab" data-debug-tab="watches" aria-selected="false">Watches</button>
+            <button type="button" class="debug-tab" role="tab" data-debug-tab="registers" aria-selected="false">Registers</button>
+            <button type="button" class="debug-tab" role="tab" data-debug-tab="memory" aria-selected="false">Memory</button>
+            <button type="button" class="debug-tab" role="tab" data-debug-tab="breakpoints" aria-selected="false">Breakpoints</button>
+            <button type="button" class="debug-tab" role="tab" data-debug-tab="profile" aria-selected="false">Profile</button>
+          </div>
+          <div class="debug-inspector-body">
+            <section class="debug-tab-panel active" data-debug-panel="variables" role="tabpanel">
+              <div class="debug-toolbar">
+                <input id="debug-variable-filter" type="search" placeholder="Filter variables" aria-label="Filter variables">
+                <span id="debug-variable-count" class="debug-muted"></span>
+              </div>
+              <div id="debug-variables-list" class="debug-list"></div>
+            </section>
+            <section class="debug-tab-panel" data-debug-panel="watches" role="tabpanel">
+              <form id="debug-watch-form" class="debug-toolbar">
+                <input id="debug-watch-input" type="text" placeholder="variable, r12, @2048" aria-label="Watch expression">
+                <button type="submit" class="emu-btn emu-btn-small">Add</button>
+              </form>
+              <div id="debug-watch-list" class="debug-list"></div>
+              <p class="debug-hint">Watches accept declared variables, registers as <code>rN</code>, or RAM bytes as <code>@address</code>.</p>
+            </section>
+            <section class="debug-tab-panel" data-debug-panel="registers" role="tabpanel">
+              <div class="debug-toolbar"><span class="debug-muted">256 8-bit registers · hover for names</span></div>
+              <div id="debug-registers-grid" class="debug-register-grid"></div>
+            </section>
+            <section class="debug-tab-panel" data-debug-panel="memory" role="tabpanel">
+              <div class="debug-toolbar">
+                <label for="debug-memory-address" class="debug-label">RAM address</label>
+                <input id="debug-memory-address" type="text" value="0" aria-label="RAM address">
+                <button id="debug-memory-go" type="button" class="emu-btn emu-btn-small">Go</button>
+              </div>
+              <div class="debug-toolbar">
+                <button id="debug-memory-prev" type="button" class="emu-btn emu-btn-small">Prev</button>
+                <span id="debug-memory-range" class="debug-muted"></span>
+                <button id="debug-memory-next" type="button" class="emu-btn emu-btn-small">Next</button>
+              </div>
+              <div id="debug-memory-view" class="debug-memory-view"></div>
+            </section>
+            <section class="debug-tab-panel" data-debug-panel="breakpoints" role="tabpanel">
+              <div class="debug-toolbar">
+                <span id="debug-breakpoint-count" class="debug-muted">0 breakpoints</span>
+                <button id="debug-breakpoints-clear" type="button" class="emu-btn emu-btn-small">Clear all</button>
+              </div>
+              <div id="debug-breakpoints-list" class="debug-list"></div>
+            </section>
+            <section class="debug-tab-panel" data-debug-panel="profile" role="tabpanel">
+              <div class="debug-toolbar">
+                <span id="debug-profile-total" class="debug-muted">0 instructions</span>
+                <button id="debug-profile-reset" type="button" class="emu-btn emu-btn-small">Reset counters</button>
+              </div>
+              <div id="debug-profile-list" class="debug-list"></div>
+            </section>
+          </div>
         </aside>
 
         <div id="emu-side-tabs" class="emu-side-tabs" role="tablist" aria-label="Side panels">
@@ -403,6 +496,10 @@ RAMH16 - set RAM height &lt;rows16&gt; (1-2048, 32 bytes per row)</pre>
         <span class="emu-status-item">RAM <strong id="status-ram">128 rows · 4 KB</strong></span>
         <span class="emu-status-sep" aria-hidden="true">·</span>
         <span class="emu-status-item">ROM bank <strong id="status-rom-bank">0</strong></span>
+        <span class="emu-status-sep debug-only" aria-hidden="true">·</span>
+        <span class="emu-status-item debug-only">Line <strong id="debug-status-line">—</strong></span>
+        <span class="emu-status-sep debug-only" aria-hidden="true">·</span>
+        <span class="emu-status-item debug-only">Debug <strong id="debug-status-reason">—</strong></span>
       </footer>
 
       <div id="memory-modal" class="memory-modal hidden" role="dialog" aria-modal="true" aria-labelledby="memory-modal-title">
