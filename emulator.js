@@ -325,6 +325,9 @@ setRunState("ready");
 let cursorElt = document.getElementById("cursor-pos");
 let commandElt = document.getElementById("command");
 let lastTime = performance.now();
+let fpsWindowStart = lastTime;
+let fpsWindowFrames = 0;
+let lastCursorUiTime = 0;
 let prevLog = "";
 let stacks = 0;
 let colors = [
@@ -887,8 +890,14 @@ function render() {
   renderTimeout = 0;
   let time = performance.now();
   frameCounter = (frameCounter + 1) & 0xFFFF;
-  fpsElt.innerText = Math.floor(1000/(time-lastTime));
   lastTime = time;
+  fpsWindowFrames++;
+  const fpsElapsed = time - fpsWindowStart;
+  if (fpsElapsed >= 1000) {
+    fpsElt.textContent = Math.min(999, Math.round(fpsWindowFrames * 1000 / fpsElapsed));
+    fpsWindowStart = time;
+    fpsWindowFrames = 0;
+  }
   scheduleNextRender();
   renderRegisters();
   if(memoryWindow && memoryWindow.closed) detachMemoryWindow(false);
@@ -918,9 +927,12 @@ function emulate(str) {
   markMemoryDirty();
   setRomBank(0);
   cursor = 0;
-  if(cursorElt) cursorElt.innerText = "0";
-  if(commandElt) commandElt.innerText = "0";
+  if(cursorElt) cursorElt.textContent = "0";
+  if(commandElt) commandElt.textContent = "0";
   timerStartTime = performance.now();
+  fpsWindowStart = timerStartTime;
+  fpsWindowFrames = 0;
+  lastCursorUiTime = 0;
   frameCounter = 0;
   setFontMode(0);
   stopBtnElt.innerText = "Stop";
@@ -947,8 +959,11 @@ function execute() {
   }
   let command = bin2dec(readByte(cursor));
   if(loops == 0) {
-    cursorElt.innerText = cursor;
-    commandElt.innerText = CMDs[command] ?? "EXT";
+    if(!overclocked || time - lastCursorUiTime >= 250 || lastCursorUiTime === 0) {
+      lastCursorUiTime = time;
+      cursorElt.textContent = cursor;
+      commandElt.textContent = CMDs[command] ?? "EXT";
+    }
   }
   switch(command) {
     case 0://EXT

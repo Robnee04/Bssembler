@@ -1420,8 +1420,40 @@ canvas {
 }
 
 .emu-status-item strong {
+  display: inline-block;
   color: #eef4fa;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+/* Fixed-width status value slots keep the footer from shifting as values change. */
+#status-state {
+  display: inline-block;
+  min-width: 7ch;
+}
+
+#cursor-pos {
+  width: 5ch;
+}
+
+#command {
+  width: 6ch;
+}
+
+#screen-fps,
+#status-target-fps {
+  width: 3ch;
+  text-align: right;
+}
+
+#status-ram {
+  width: 18ch;
+}
+
+#status-rom-bank {
+  width: 3ch;
+  text-align: right;
 }
 
 .emu-status-sep {
