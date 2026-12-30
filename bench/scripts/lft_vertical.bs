@@ -1,0 +1,15 @@
+; lft_vertical.bs — full-height vertical line drawing benchmark.
+; Draws exactly 256 vertical LFTs (x = 0..255, y = 0..255) in color COL 4.
+; Loop wraps the 8-bit x counter to zero after 256 lines (no 257th line).
+
+oclk(1)
+
+col(4)
+var x = 0
+
+loc:lines
+lft(x, 0, x, 255)
+inc(x)
+neq(x, 0, to:lines)
+
+ext()

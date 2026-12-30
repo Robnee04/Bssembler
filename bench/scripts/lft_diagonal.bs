@@ -1,0 +1,19 @@
+; lft_diagonal.bs - diagonal LFT benchmark.
+; Draws 512 diagonal lines per pass: for i = 0..255, both
+; (i,0)->(255-i,255) and (255-i,255)->(i,0) across the full screen.
+; Covers steep/shallow slopes and all X/Y directions.
+
+oclk(1)
+
+var i = 0
+var x1 = 0
+
+col(11)
+loc:lines
+sub(255, i, x1)
+lft(i, 0, x1, 255)
+lft(x1, 255, i, 0)
+inc(i)
+neq(i, 0, to:lines)
+
+ext()

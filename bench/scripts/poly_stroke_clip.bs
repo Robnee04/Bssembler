@@ -1,0 +1,59 @@
+; poly_stroke_clip.bs - clipped polygon outline benchmark.
+; Builds 64 deterministic triangles at RAM 3000, then draws them outlined
+; with POLYAT at a negative X / positive Y origin so many outline pixels
+; fall off-screen. Clipping must skip exactly those pixels. 2 passes = 128
+; outlined, shifted triangles.
+
+oclk(1)
+
+var BASE:u16 = 3000u16
+var p:u16 = 0u16
+var seed = 1
+var i = 0
+var pass = 0
+var ox:u16 = 65500u16
+var oy:u16 = 14u16
+
+cpy16(BASE, p)
+loc:gen
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+inc(i)
+lth(i, 64, to:gen)
+
+col(12)
+pass = 0
+loc:passloop
+cpy16(BASE, p)
+i = 0
+loc:drawloop
+polyat(1, 3, p, ox, oy)
+add16(p, 6u16, p)
+inc(i)
+lth(i, 64, to:drawloop)
+inc(pass)
+lth(pass, 2, to:passloop)
+
+ext()

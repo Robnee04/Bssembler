@@ -1,0 +1,56 @@
+; poly_fill_tris.bs - filled-triangle polygon benchmark.
+; Builds 64 deterministic triangles (6 vertex bytes each) at RAM 3000 with
+; an 8-bit LCG, then fills them with POLY in 8 passes (512 fills total).
+; Colors are constant to isolate polygon fill/raster overhead.
+
+oclk(1)
+
+var BASE:u16 = 3000u16
+var p:u16 = 0u16
+var seed = 1
+var i = 0
+var pass = 0
+
+cpy16(BASE, p)
+loc:gen
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+inc(i)
+lth(i, 64, to:gen)
+
+col(4)
+pass = 0
+loc:passloop
+cpy16(BASE, p)
+i = 0
+loc:drawloop
+poly(0, 3, p)
+add16(p, 6u16, p)
+inc(i)
+lth(i, 64, to:drawloop)
+inc(pass)
+lth(pass, 8, to:passloop)
+
+ext()

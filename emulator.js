@@ -945,19 +945,92 @@ function emulate(str) {
 
 let jumpMode = 0;
 
+// Precomputed opcode numbers (CMDs comes from sketch.js ARGs order).
+const OP_SET16 = CMDs.indexOf("SET16");
+const OP_CLR16 = CMDs.indexOf("CLR16");
+const OP_CPY16 = CMDs.indexOf("CPY16");
+const OP_INC16 = CMDs.indexOf("INC16");
+const OP_DEC16 = CMDs.indexOf("DEC16");
+const OP_ADD16 = CMDs.indexOf("ADD16");
+const OP_SUB16 = CMDs.indexOf("SUB16");
+const OP_MLT16 = CMDs.indexOf("MLT16");
+const OP_BSL16 = CMDs.indexOf("BSL16");
+const OP_BSR16 = CMDs.indexOf("BSR16");
+const OP_EQL16 = CMDs.indexOf("EQL16");
+const OP_NEQ16 = CMDs.indexOf("NEQ16");
+const OP_LTH16 = CMDs.indexOf("LTH16");
+const OP_GTH16 = CMDs.indexOf("GTH16");
+const OP_INP16 = CMDs.indexOf("INP16");
+const OP_OUT16 = CMDs.indexOf("OUT16");
+const OP_IPT16 = CMDs.indexOf("IPT16");
+const OP_PUT16 = CMDs.indexOf("PUT16");
+const OP_RET16 = CMDs.indexOf("RET16");
+const OP_TEX16 = CMDs.indexOf("TEX16");
+const OP_TXT16 = CMDs.indexOf("TXT16");
+const OP_PXL = CMDs.indexOf("PXL");
+const OP_XPT16 = CMDs.indexOf("XPT16");
+const OP_ROMB = CMDs.indexOf("ROMB");
+const OP_GPBTN = CMDs.indexOf("GPBTN");
+const OP_GPJOY = CMDs.indexOf("GPJOY");
+const OP_POLY = CMDs.indexOf("POLY");
+const OP_POLYAT = CMDs.indexOf("POLYAT");
+const OP_SNDC = CMDs.indexOf("SNDC");
+const OP_WAVE = CMDs.indexOf("WAVE");
+const OP_AND = CMDs.indexOf("AND");
+const OP_OR = CMDs.indexOf("OR");
+const OP_XOR = CMDs.indexOf("XOR");
+const OP_NOT = CMDs.indexOf("NOT");
+const OP_DIV = CMDs.indexOf("DIV");
+const OP_MOD = CMDs.indexOf("MOD");
+const OP_AND16 = CMDs.indexOf("AND16");
+const OP_OR16 = CMDs.indexOf("OR16");
+const OP_XOR16 = CMDs.indexOf("XOR16");
+const OP_NOT16 = CMDs.indexOf("NOT16");
+const OP_DIV16 = CMDs.indexOf("DIV16");
+const OP_MOD16 = CMDs.indexOf("MOD16");
+const OP_RND16 = CMDs.indexOf("RND16");
+const OP_SIN16 = CMDs.indexOf("SIN16");
+const OP_COS16 = CMDs.indexOf("COS16");
+const OP_TIME16 = CMDs.indexOf("TIME16");
+const OP_FRAME16 = CMDs.indexOf("FRAME16");
+const OP_OCLK = CMDs.indexOf("OCLK");
+const OP_FPS16 = CMDs.indexOf("FPS16");
+const OP_RAMH16 = CMDs.indexOf("RAMH16");
+const OP_FONT = CMDs.indexOf("FONT");
+
+// Overclocked execution runs in short wall-clock slices so the page stays
+// responsive without splitting frames at an arbitrary instruction count.
+// At a target frame rate, use most of one frame interval clamped to 12-14 ms
+// so a 60 Hz frame can finish in one slice without long UI stalls; for uncapped
+// rAF use a fixed slice. The instruction ceiling is only a safety bound.
+const EXEC_SLICE_FRAME_RATIO = 0.75;
+const EXEC_SLICE_MIN_MS = 12;
+const EXEC_SLICE_MAX_MS = 14;
+const EXEC_SLICE_RAF_MS = 8;
+const EXEC_SLICE_HARD_LIMIT = 100000;
+const EXEC_SLICE_TIME_CHECK_INTERVAL = 512;
+
+function executionSliceBudgetMs() {
+  if(targetFps > 0) {
+    return Math.max(EXEC_SLICE_MIN_MS, Math.min(EXEC_SLICE_MAX_MS, (1000 / targetFps) * EXEC_SLICE_FRAME_RATIO));
+  }
+  return EXEC_SLICE_RAF_MS;
+}
+
 function execute() {
   executionHalted = false;
   let time = performance.now();
   let delta = time-emulatorTime;
   emulatorTime = time;
+  const sliceBudgetMs = executionSliceBudgetMs();
   let loops = 0;
-  while(loops < 10000) {
+  while(loops < EXEC_SLICE_HARD_LIMIT) {
   if(cursor >= width*height/8) {
     executionHalted = true;
     setRunState("halted");
     return;
   }
-  let command = bin2dec(readByte(cursor));
+  let command = readByteNum(cursor);
   if(loops == 0) {
     if(!overclocked || time - lastCursorUiTime >= 250 || lastCursorUiTime === 0) {
       lastCursorUiTime = time;
@@ -971,32 +1044,32 @@ function execute() {
       setRunState("halted");
       return;
     case 1://SET
-      writePointer(cursor+1, readByte(cursor+2), false);
+      writePointerNum(cursor+1, readByteNum(cursor+2), false);
       cursor+=3;
       break;
     case 2://CLR
-      writePointer(cursor+1, '00000000', false);
+      writePointerNum(cursor+1, 0, false);
       cursor+=2;
       break;
     case 3://CPY
-      writePointer(cursor+2, readPointer(cursor+1));
+      writePointerNum(cursor+2, readPointerNum(cursor+1));
       cursor+=3;
       break;
     case 4://ADD
-      writePointer(cursor+3, dec2bin((bin2dec(readPointer(cursor+1))+bin2dec(readPointer(cursor+2)))%256));
+      writePointerNum(cursor+3, (readPointerNum(cursor+1)+readPointerNum(cursor+2)) & 255);
       cursor+=4;
       break;
     case 5://MLT
-      writePointer(cursor+3, dec2bin((bin2dec(readPointer(cursor+1))*bin2dec(readPointer(cursor+2)))%256));
+      writePointerNum(cursor+3, (readPointerNum(cursor+1)*readPointerNum(cursor+2)) & 255);
       cursor+=4;
       break;
     case 6://INC
-      writePointer(cursor+1, dec2bin((bin2dec(readPointer(cursor+1))+1)%256));
+      writePointerNum(cursor+1, (readPointerNum(cursor+1)+1) & 255);
       cursor+=2;
       break;
     case 7://JMP
-      if(jumpMode == 0) cursor += 1+bin2dec(readByte(cursor+1)+readByte(cursor+2))-32768;
-      else cursor = bin2dec(readByte(cursor+1)+readByte(cursor+2));
+      if(jumpMode == 0) cursor += 1+readWordNum(cursor+1)-32768;
+      else cursor = readWordNum(cursor+1);
       break;
     case 8://BMP
       //TODO: put image onscreen
@@ -1027,7 +1100,7 @@ function execute() {
       break;
     case 10://OUT
       // console.log(bin2dec(readPointer(cursor+1)));
-      debugLog(bin2dec(readPointer(cursor+1)));
+      debugLog(readPointerNum(cursor+1));
       cursor+=2;
       break;
     case 11://INP
@@ -1035,7 +1108,7 @@ function execute() {
       cursor+=2;
       break;
     case 12://DLY
-      nextExecutePrecise(bin2dec(readPointer(cursor+1))*10);
+      nextExecutePrecise(readPointerNum(cursor+1)*10);
       cursor+=2;
       return;
       break;
@@ -1070,67 +1143,80 @@ function execute() {
       cursor+=4;
       break;
     case 16://SUB
-      let subtract = bin2dec(readPointer(cursor+1))-bin2dec(readPointer(cursor+2));
+      let subtract = readPointerNum(cursor+1)-readPointerNum(cursor+2);
       if(subtract < 0) subtract = 0;
-      writePointer(cursor+3, dec2bin(subtract));
+      writePointerNum(cursor+3, subtract);
       cursor+=4;
       break;
     case 17://PUT
-      writeByte(bin2dec(readPointer(cursor+2)+readPointer(cursor+3)), readPointer(cursor+1));
+      writeByteNum(readPointerNum(cursor+2), readPointerNum(cursor+1));
       cursor+=4;
       break;
     case 18://RET
-      writePointer(cursor+3, readByte(bin2dec(readPointer(cursor+1)+readPointer(cursor+2))));
+      writePointerNum(cursor+3, readByteNum(readPointerNum(cursor+1)+readPointerNum(cursor+2)));
       cursor+=4;
       break;
     case 19://EQL
       // console.log(readPointer(cursor+1),readPointer(cursor+2))
-      if(readPointer(cursor+1) == readPointer(cursor+2)) {
-        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
-        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      if(readPointerNum(cursor+1) == readPointerNum(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+readWordNum(cursor+3)-32768;
+        else cursor = readWordNum(cursor+3);
       } else cursor+=5;
       break;
     case 20://LFT
-      sCtx.strokeStyle = screenColor;
-      plotLine(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)), bin2dec(readPointer(cursor+3)),bin2dec(readPointer(cursor+4)));
-      // sCtx.beginPath();
-      // sCtx.moveTo(bin2dec(readPointer(cursor+1))*scale+0.5,bin2dec(readPointer(cursor+2))*scale+0.5);
-      // sCtx.lineTo(bin2dec(readPointer(cursor+3))*scale+0.5,bin2dec(readPointer(cursor+4))*scale+0.5);
-      // sCtx.stroke();
+      {
+        const x0 = readPointerNum(cursor+1);
+        const y0 = readPointerNum(cursor+2);
+        const x1 = readPointerNum(cursor+3);
+        const y1 = readPointerNum(cursor+4);
+        if(x0 === x1) {
+          const yMin = Math.min(y0, y1);
+          const yMax = Math.max(y0, y1);
+          sCtx.fillStyle = screenColor;
+          sCtx.fillRect(x0*scale, yMin*scale, scale, (yMax-yMin+1)*scale);
+        } else if(y0 === y1) {
+          const xMin = Math.min(x0, x1);
+          const xMax = Math.max(x0, x1);
+          sCtx.fillStyle = screenColor;
+          sCtx.fillRect(xMin*scale, y0*scale, (xMax-xMin+1)*scale, scale);
+        } else {
+          drawLinePath(x0, y0, x1, y1);
+        }
+      }
       cursor+=5;
       break;
     case 21://LTH
-      if(readPointer(cursor+1) < readPointer(cursor+2)) {
-        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
-        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      if(readPointerNum(cursor+1) < readPointerNum(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+readWordNum(cursor+3)-32768;
+        else cursor = readWordNum(cursor+3);
       } else cursor+=5;
       break;
     case 22://GTH
-      if(readPointer(cursor+1) > readPointer(cursor+2)) {
-        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
-        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      if(readPointerNum(cursor+1) > readPointerNum(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+readWordNum(cursor+3)-32768;
+        else cursor = readWordNum(cursor+3);
       } else cursor+=5;
       break;
     case 23://DEC
-      writePointer(cursor+1, dec2bin((bin2dec(readPointer(cursor+1))-1+256)%256));
+      writePointerNum(cursor+1, (readPointerNum(cursor+1)-1+256) & 255);
       cursor+=2;
       break;
     case 24://BTN
-      let btn = keys[bin2dec(readPointer(cursor+1))];
+      let btn = keys[readPointerNum(cursor+1)];
       if(typeof btn !== 'number') btn = 0;
-      writePointer(cursor+2, dec2bin(btn));
+      writePointerNum(cursor+2, btn);
       cursor+=3;
       break;
     case 25://RND
-      writePointer(cursor+3, dec2bin(randRange(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)))));
+      writePointerNum(cursor+3, randRange(readPointerNum(cursor+1), readPointerNum(cursor+2)));
       cursor+=4;
       break;
     case 26://BSL
-      writePointer(cursor+2, readPointer(cursor+1).slice(1, 8)+'0');
+      writePointerNum(cursor+2, (readPointerNum(cursor+1) << 1) & 255);
       cursor+=3;
       break;
     case 27://BSR
-      writePointer(cursor+2, '0'+readPointer(cursor+1).slice(0, 7));
+      writePointerNum(cursor+2, readPointerNum(cursor+1) >> 1);
       cursor+=3;
       break;
     case 28://EXE
@@ -1140,7 +1226,7 @@ function execute() {
     case 29://PNT
       //TODO: draw point
       sCtx.fillStyle = screenColor;
-      sCtx.fillRect(bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale, scale, scale);
+      sCtx.fillRect(readPointerNum(cursor+1)*scale, readPointerNum(cursor+2)*scale, scale, scale);
       // console.log(bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)));
       cursor+=3;
       break;
@@ -1171,142 +1257,141 @@ function execute() {
       break;
     case 31://TXT
       drawBitmapText(
-        String.fromCharCode(bin2dec(readPointer(cursor+3))),
-        bin2dec(readPointer(cursor+1)),
-        bin2dec(readPointer(cursor+2))
+        String.fromCharCode(readPointerNum(cursor+3)),
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2)
       );
       cursor+=4;
       break;
     case 32://DLT
-      writePointer(cursor+1, dec2bin(delta));
+      writePointerNum(cursor+1, delta);
       cursor+=2;
       break;
     case 33://SYN
       //TODO: add TEX
       toSync = true;
       cursor+=1;
-      // loops = 10000;
       return;
       break;
     case 34://COL
-      screenColor = colors[bin2dec(readPointer(cursor+1))];
+      screenColor = colors[readPointerNum(cursor+1)];
       cursor+=2;
       break;
     case 35://RGB
-      const r = bin2dec(readPointer(cursor+1));
-      const g = bin2dec(readPointer(cursor+2));
-      const b = bin2dec(readPointer(cursor+3));
+      const r = readPointerNum(cursor+1);
+      const g = readPointerNum(cursor+2);
+      const b = readPointerNum(cursor+3);
       screenColor = `rgb(${r}, ${g}, ${b})`;
       cursor+=4;
       break;
     case 36://PSH
-      posStack.push(cursor+2+bin2dec(readPointer(cursor+1)));
+      posStack.push(cursor+2+readPointerNum(cursor+1));
       cursor+=2;
       break;
     case 37://POP
       cursor = posStack.pop();
       break;
     case 38://NEQ
-      if(readPointer(cursor+1) != readPointer(cursor+2)) {
-        if(jumpMode == 0) cursor += 3+bin2dec(readByte(cursor+3)+readByte(cursor+4))-32768;
-        else cursor = bin2dec(readByte(cursor+3)+readByte(cursor+4));
+      if(readPointerNum(cursor+1) != readPointerNum(cursor+2)) {
+        if(jumpMode == 0) cursor += 3+readWordNum(cursor+3)-32768;
+        else cursor = readWordNum(cursor+3);
       } else cursor+=5;
       break;
     case 39://SIN
-      writePointer(cursor+2, dec2bin(Math.sin(bin2dec(readPointer(cursor+1))/128*Math.PI)*128+127.9));
+      writePointerNum(cursor+2, Math.sin(readPointerNum(cursor+1)/128*Math.PI)*128+127.9);
       cursor+=3;
       break;
     case 40://COS
-      writePointer(cursor+2, dec2bin(Math.cos(bin2dec(readPointer(cursor+1))/128*Math.PI)*128+127.9));
+      writePointerNum(cursor+2, Math.cos(readPointerNum(cursor+1)/128*Math.PI)*128+127.9);
       cursor+=3;
       break;
     case 41://MPOS
-      writePointer(cursor+1, dec2bin(mouseX));
-      writePointer(cursor+2, dec2bin(mouseY));
+      writePointerNum(cursor+1, mouseX);
+      writePointerNum(cursor+2, mouseY);
       cursor+=3;
       break;
     case 42://MBTN
-      writePointer(cursor+2, dec2bin(btns[bin2dec(readPointer(cursor+1))] ? 1 : 0));
+      writePointerNum(cursor+2, btns[readPointerNum(cursor+1)] ? 1 : 0);
       cursor+=3;
       break;
     case 43://SND
       playSound(
-        bin2dec(readPointer(cursor+1)),
-        bin2dec(readPointer(cursor+2)),
-        bin2dec(readPointer(cursor+3)),
-        bin2dec(readPointer(cursor+4))
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+3),
+        readPointerNum(cursor+4)
       );
       cursor+=5;
     break;
-    case CMDs.indexOf("SET16")://SET16
-      writePointer16(cursor+1, readByte(cursor+2)+readByte(cursor+3), false);
+    case OP_SET16://SET16
+      writePointer16Num(cursor+1, readWordNum(cursor+2), false);
       cursor+=4;
       break;
-    case CMDs.indexOf("CLR16")://CLR16
-      writePointer16(cursor+1, '0000000000000000', false);
+    case OP_CLR16://CLR16
+      writePointer16Num(cursor+1, 0, false);
       cursor+=2;
       break;
-    case CMDs.indexOf("CPY16")://CPY16
-      writePointer16(cursor+2, readPointer16(cursor+1), false);
+    case OP_CPY16://CPY16
+      writePointer16Num(cursor+2, readPointer16Num(cursor+1), false);
       cursor+=3;
       break;
-    case CMDs.indexOf("INC16")://INC16
-      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))+1)%65536));
+    case OP_INC16://INC16
+      writePointer16Num(cursor+1, (readPointer16Num(cursor+1)+1) & 65535);
       cursor+=2;
       break;
-    case CMDs.indexOf("DEC16")://DEC16
-      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))-1+65536)%65536));
+    case OP_DEC16://DEC16
+      writePointer16Num(cursor+1, (readPointer16Num(cursor+1)-1+65536) & 65535);
       cursor+=2;
       break;
-    case CMDs.indexOf("ADD16")://ADD16
-      writePointer16(cursor+3, dec2bin((bin2dec(readPointer16(cursor+1))+bin2dec(readPointer16(cursor+2)))%65536));
+    case OP_ADD16://ADD16
+      writePointer16Num(cursor+3, (readPointer16Num(cursor+1)+readPointer16Num(cursor+2)) & 65535);
       cursor+=4;
       break;
-    case CMDs.indexOf("SUB16")://SUB16
-      writePointer16(cursor+3, dec2bin(Math.max(bin2dec(readPointer16(cursor+1))-bin2dec(readPointer16(cursor+2)), 0)));
+    case OP_SUB16://SUB16
+      writePointer16Num(cursor+3, Math.max(readPointer16Num(cursor+1)-readPointer16Num(cursor+2), 0));
       cursor+=4;
       break;
-    case CMDs.indexOf("MLT16")://MLT16
-      writePointer16(cursor+3, dec2bin((bin2dec(readPointer16(cursor+1))*bin2dec(readPointer16(cursor+2)))%65536));
+    case OP_MLT16://MLT16
+      writePointer16Num(cursor+3, (readPointer16Num(cursor+1)*readPointer16Num(cursor+2)) & 65535);
       cursor+=4;
       break;
-    case CMDs.indexOf("BSL16")://BSL16
-      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))<<bin2dec(readPointer16(cursor+2)))%65536));
+    case OP_BSL16://BSL16
+      writePointer16Num(cursor+1, (readPointer16Num(cursor+1)<<readPointer16Num(cursor+2)) & 65535);
       cursor+=3;
       break;
-    case CMDs.indexOf("BSR16")://BSR16
-      writePointer16(cursor+1, dec2bin((bin2dec(readPointer16(cursor+1))>>bin2dec(readPointer16(cursor+2)))%65536));
+    case OP_BSR16://BSR16
+      writePointer16Num(cursor+1, (readPointer16Num(cursor+1)>>readPointer16Num(cursor+2)) & 65535);
       cursor+=3;
       break;
-    case CMDs.indexOf("EQL16")://EQL16
-      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))==bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+    case OP_EQL16://EQL16
+      writePointerNum(cursor+3, readPointer16Num(cursor+1)==readPointer16Num(cursor+2) ? 1 : 0);
       cursor+=4;
       break;
-    case CMDs.indexOf("NEQ16")://NEQ16
-      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))!=bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+    case OP_NEQ16://NEQ16
+      writePointerNum(cursor+3, readPointer16Num(cursor+1)!=readPointer16Num(cursor+2) ? 1 : 0);
       cursor+=4;
       break;
-    case CMDs.indexOf("LTH16")://LTH16
-      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))<bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+    case OP_LTH16://LTH16
+      writePointerNum(cursor+3, readPointer16Num(cursor+1)<readPointer16Num(cursor+2) ? 1 : 0);
       cursor+=4;
       break;
-    case CMDs.indexOf("GTH16")://GTH16
-      writePointer(cursor+3, (""+(+(bin2dec(readPointer16(cursor+1))>bin2dec(readPointer16(cursor+2))))).padStart(8, '0'));
+    case OP_GTH16://GTH16
+      writePointerNum(cursor+3, readPointer16Num(cursor+1)>readPointer16Num(cursor+2) ? 1 : 0);
       cursor+=4;
       break;
-    case CMDs.indexOf("INP16")://INP16
+    case OP_INP16://INP16
       writePointer16(cursor+1, dec2bin(prompt("input a number from 0 to 65535")).padStart(16, '0'));
       cursor+=2;
       break;
-    case CMDs.indexOf("OUT16")://OUT16
-      debugLog(bin2dec(readPointer16(cursor+1)));
+    case OP_OUT16://OUT16
+      debugLog(readPointer16Num(cursor+1));
       cursor+=2;
       break;
-    case CMDs.indexOf("IPT16")://IPT16
+    case OP_IPT16://IPT16
       (()=>{
-        let offset = bin2dec(readPointer16(cursor+1));
-        let target = bin2dec(readPointer16(cursor+2))*8;
-        let length = bin2dec(readPointer16(cursor+3));
+        let offset = readPointer16Num(cursor+1);
+        let target = readPointer16Num(cursor+2)*8;
+        let length = readPointer16Num(cursor+3);
         const bankBase = romBank * ROM_BANK_SIZE;
         for (let i = 0; i < length; i++) {
           const byte = romImage[bankBase + ((offset + i) & 0xFFFF)];
@@ -1320,21 +1405,21 @@ function execute() {
       })();
       cursor+=4;
       break;
-    case CMDs.indexOf("PUT16")://PUT16
-      writeByte(bin2dec(readPointer16(cursor+2)), readPointer(cursor+1));
+    case OP_PUT16://PUT16
+      writeByteNum(readPointer16Num(cursor+2), readPointerNum(cursor+1));
       cursor+=3;
       break;
-    case CMDs.indexOf("RET16")://RET16
-      writePointer(cursor+2, readByte(bin2dec(readPointer16(cursor+1))));
+    case OP_RET16://RET16
+      writePointerNum(cursor+2, readByteNum(readPointer16Num(cursor+1)));
       cursor+=3;
       break;
-    case CMDs.indexOf("TEX16")://TEX16
+    case OP_TEX16://TEX16
       (()=>{
-        let texX = bin2dec(readPointer(cursor+1));
-        let texY = bin2dec(readPointer(cursor+2));
-        let texW = bin2dec(readPointer(cursor+3));
-        let texH = bin2dec(readPointer(cursor+4));
-        let loc = bin2dec(readPointer16(cursor+5));
+        let texX = readPointerNum(cursor+1);
+        let texY = readPointerNum(cursor+2);
+        let texW = readPointerNum(cursor+3);
+        let texH = readPointerNum(cursor+4);
+        let loc = readPointer16Num(cursor+5);
         if(texW <= 0 || texH <= 0) return;
         if(textureCacheVersion !== textureVersion) {
           textureCache.clear();
@@ -1364,30 +1449,30 @@ function execute() {
       })();
       cursor+=6;
       break;
-    case CMDs.indexOf("TXT16")://TXT16
+    case OP_TXT16://TXT16
       (()=>{
-        let length = bin2dec(readPointer16(cursor+4));
-        let loc = bin2dec(readPointer16(cursor+3));
+        let length = readPointer16Num(cursor+4);
+        let loc = readPointer16Num(cursor+3);
         let text = "";
         for(let pointer = 0; pointer < length; pointer++) {
-          text += String.fromCharCode(bin2dec(readByte(loc+pointer)));
+          text += String.fromCharCode(readByteNum(loc+pointer));
         }
-        drawBitmapText(text, bin2dec(readPointer(cursor+1)), bin2dec(readPointer(cursor+2)));
+        drawBitmapText(text, readPointerNum(cursor+1), readPointerNum(cursor+2));
       })();
       cursor+=5;
       break;
-    case CMDs.indexOf("PXL")://PXL
-      let p = sCtx.getImageData(bin2dec(readPointer(cursor+1))*scale, bin2dec(readPointer(cursor+2))*scale, 1, 1).data;
-      writePointer(cursor+3, dec2bin(p[0]));
-      writePointer(cursor+4, dec2bin(p[1]));
-      writePointer(cursor+5, dec2bin(p[2]));
+    case OP_PXL://PXL
+      let p = sCtx.getImageData(readPointerNum(cursor+1)*scale, readPointerNum(cursor+2)*scale, 1, 1).data;
+      writePointerNum(cursor+3, p[0]);
+      writePointerNum(cursor+4, p[1]);
+      writePointerNum(cursor+5, p[2]);
       cursor+=6;
       break;
-    case CMDs.indexOf("XPT16")://XPT16
+    case OP_XPT16://XPT16
       (()=>{
-        let source = bin2dec(readPointer16(cursor+1))*8;
-        let offset = bin2dec(readPointer16(cursor+2));
-        let length = bin2dec(readPointer16(cursor+3));
+        let source = readPointer16Num(cursor+1)*8;
+        let offset = readPointer16Num(cursor+2);
+        let length = readPointer16Num(cursor+3);
         const bankBase = romBank * ROM_BANK_SIZE;
         for (let i = 0; i < length; i++) {
           let byte = 0;
@@ -1400,165 +1485,165 @@ function execute() {
       })();
       cursor+=4;
     break;
-    case CMDs.indexOf("ROMB")://ROMB
-      setRomBank(bin2dec(readPointer(cursor+1)));
+    case OP_ROMB://ROMB
+      setRomBank(readPointerNum(cursor+1));
       cursor+=2;
     break;
-    case CMDs.indexOf("GPBTN")://GPBTN
+    case OP_GPBTN://GPBTN
       (()=>{
-        let pad = bin2dec(readPointer(cursor+1));
-        let button = bin2dec(readPointer(cursor+2));
-        writePointer(cursor+3, dec2bin(gamepadButton(pad, button)));
+        let pad = readPointerNum(cursor+1);
+        let button = readPointerNum(cursor+2);
+        writePointerNum(cursor+3, gamepadButton(pad, button));
       })();
       cursor+=4;
     break;
-    case CMDs.indexOf("GPJOY")://GPJOY
+    case OP_GPJOY://GPJOY
     (()=>{
-      let pad = bin2dec(readPointer(cursor+1));
-      let axis = bin2dec(readPointer(cursor+2));
-      writePointer(cursor+3, dec2bin(gamepadAxis(pad, axis)));
+      let pad = readPointerNum(cursor+1);
+      let axis = readPointerNum(cursor+2);
+      writePointerNum(cursor+3, gamepadAxis(pad, axis));
     })();
     cursor+=4;
     break;
-    case CMDs.indexOf("POLY")://POLY
+    case OP_POLY://POLY
       drawPolygon(
-        bin2dec(readPointer16(cursor+3)),
-        bin2dec(readPointer(cursor+2)),
-        bin2dec(readPointer(cursor+1))
+        readPointer16Num(cursor+3),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+1)
       );
       cursor+=4;
     break;
-    case CMDs.indexOf("POLYAT")://POLYAT
+    case OP_POLYAT://POLYAT
       drawPolygon(
-        bin2dec(readPointer16(cursor+3)),
-        bin2dec(readPointer(cursor+2)),
-        bin2dec(readPointer(cursor+1)),
-        signed16(bin2dec(readPointer16(cursor+4))),
-        signed16(bin2dec(readPointer16(cursor+5)))
+        readPointer16Num(cursor+3),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+1),
+        signed16(readPointer16Num(cursor+4)),
+        signed16(readPointer16Num(cursor+5))
       );
       cursor+=6;
     break;
-    case CMDs.indexOf("SNDC")://SNDC
+    case OP_SNDC://SNDC
       playChannel(
-        bin2dec(readPointer(cursor+1)),
-        bin2dec(readPointer(cursor+2)),
-        bin2dec(readPointer(cursor+3)),
-        bin2dec(readPointer(cursor+4))
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+3),
+        readPointerNum(cursor+4)
       );
       cursor+=5;
     break;
-    case CMDs.indexOf("WAVE")://WAVE
+    case OP_WAVE://WAVE
       setChannelWave(
-        bin2dec(readPointer(cursor+1)),
-        bin2dec(readPointer(cursor+2))
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2)
       );
       cursor+=3;
     break;
-    case CMDs.indexOf("AND")://AND
-      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) & bin2dec(readPointer(cursor+2))));
+    case OP_AND://AND
+      writePointerNum(cursor+3, readPointerNum(cursor+1) & readPointerNum(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("OR")://OR
-      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) | bin2dec(readPointer(cursor+2))));
+    case OP_OR://OR
+      writePointerNum(cursor+3, readPointerNum(cursor+1) | readPointerNum(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("XOR")://XOR
-      writePointer(cursor+3, dec2bin(bin2dec(readPointer(cursor+1)) ^ bin2dec(readPointer(cursor+2))));
+    case OP_XOR://XOR
+      writePointerNum(cursor+3, readPointerNum(cursor+1) ^ readPointerNum(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("NOT")://NOT
-      writePointer(cursor+2, dec2bin((~bin2dec(readPointer(cursor+1))) & 255));
+    case OP_NOT://NOT
+      writePointerNum(cursor+2, (~readPointerNum(cursor+1)) & 255);
       cursor+=3;
     break;
-    case CMDs.indexOf("DIV")://DIV
-      (() => {
-        const dividend = bin2dec(readPointer(cursor+1));
-        const divisor = bin2dec(readPointer(cursor+2));
-        writePointer(cursor+3, dec2bin(divisor === 0 ? 0 : Math.floor(dividend / divisor)));
-      })();
+    case OP_DIV://DIV
+      {
+        const dividend = readPointerNum(cursor+1);
+        const divisor = readPointerNum(cursor+2);
+        writePointerNum(cursor+3, divisor === 0 ? 0 : Math.floor(dividend / divisor));
+      }
       cursor+=4;
     break;
-    case CMDs.indexOf("MOD")://MOD
-      (() => {
-        const dividend = bin2dec(readPointer(cursor+1));
-        const divisor = bin2dec(readPointer(cursor+2));
-        writePointer(cursor+3, dec2bin(divisor === 0 ? 0 : dividend % divisor));
-      })();
+    case OP_MOD://MOD
+      {
+        const dividend = readPointerNum(cursor+1);
+        const divisor = readPointerNum(cursor+2);
+        writePointerNum(cursor+3, divisor === 0 ? 0 : dividend % divisor);
+      }
       cursor+=4;
     break;
-    case CMDs.indexOf("AND16")://AND16
-      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) & bin2dec(readPointer16(cursor+2))));
+    case OP_AND16://AND16
+      writePointer16Num(cursor+3, readPointer16Num(cursor+1) & readPointer16Num(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("OR16")://OR16
-      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) | bin2dec(readPointer16(cursor+2))));
+    case OP_OR16://OR16
+      writePointer16Num(cursor+3, readPointer16Num(cursor+1) | readPointer16Num(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("XOR16")://XOR16
-      writePointer16(cursor+3, dec2bin(bin2dec(readPointer16(cursor+1)) ^ bin2dec(readPointer16(cursor+2))));
+    case OP_XOR16://XOR16
+      writePointer16Num(cursor+3, readPointer16Num(cursor+1) ^ readPointer16Num(cursor+2));
       cursor+=4;
     break;
-    case CMDs.indexOf("NOT16")://NOT16
-      writePointer16(cursor+2, dec2bin((~bin2dec(readPointer16(cursor+1))) & 65535));
+    case OP_NOT16://NOT16
+      writePointer16Num(cursor+2, (~readPointer16Num(cursor+1)) & 65535);
       cursor+=3;
     break;
-    case CMDs.indexOf("DIV16")://DIV16
-      (() => {
-        const dividend = bin2dec(readPointer16(cursor+1));
-        const divisor = bin2dec(readPointer16(cursor+2));
-        writePointer16(cursor+3, dec2bin(divisor === 0 ? 0 : Math.floor(dividend / divisor)));
-      })();
+    case OP_DIV16://DIV16
+      {
+        const dividend = readPointer16Num(cursor+1);
+        const divisor = readPointer16Num(cursor+2);
+        writePointer16Num(cursor+3, divisor === 0 ? 0 : Math.floor(dividend / divisor));
+      }
       cursor+=4;
     break;
-    case CMDs.indexOf("MOD16")://MOD16
-      (() => {
-        const dividend = bin2dec(readPointer16(cursor+1));
-        const divisor = bin2dec(readPointer16(cursor+2));
-        writePointer16(cursor+3, dec2bin(divisor === 0 ? 0 : dividend % divisor));
-      })();
+    case OP_MOD16://MOD16
+      {
+        const dividend = readPointer16Num(cursor+1);
+        const divisor = readPointer16Num(cursor+2);
+        writePointer16Num(cursor+3, divisor === 0 ? 0 : dividend % divisor);
+      }
       cursor+=4;
     break;
-    case CMDs.indexOf("RND16")://RND16
-      writePointer16(cursor+3, dec2bin(randRange(bin2dec(readPointer16(cursor+1)), bin2dec(readPointer16(cursor+2)))));
+    case OP_RND16://RND16
+      writePointer16Num(cursor+3, randRange(readPointer16Num(cursor+1), readPointer16Num(cursor+2)));
       cursor+=4;
     break;
-    case CMDs.indexOf("SIN16")://SIN16
-      writePointer16(cursor+2, dec2bin(Math.round((Math.sin(bin2dec(readPointer16(cursor+1)) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9)));
+    case OP_SIN16://SIN16
+      writePointer16Num(cursor+2, Math.round((Math.sin(readPointer16Num(cursor+1) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9));
       cursor+=3;
     break;
-    case CMDs.indexOf("COS16")://COS16
-      writePointer16(cursor+2, dec2bin(Math.round((Math.cos(bin2dec(readPointer16(cursor+1)) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9)));
+    case OP_COS16://COS16
+      writePointer16Num(cursor+2, Math.round((Math.cos(readPointer16Num(cursor+1) / 32768 * Math.PI) + 1) * 32767.5 + 1e-9));
       cursor+=3;
     break;
-    case CMDs.indexOf("TIME16")://TIME16
-      writePointer16(cursor+1, dec2bin(Math.floor(performance.now() - timerStartTime) & 0xFFFF));
+    case OP_TIME16://TIME16
+      writePointer16Num(cursor+1, Math.floor(performance.now() - timerStartTime) & 0xFFFF);
       cursor+=2;
     break;
-    case CMDs.indexOf("FRAME16")://FRAME16
-      writePointer16(cursor+1, dec2bin(frameCounter));
+    case OP_FRAME16://FRAME16
+      writePointer16Num(cursor+1, frameCounter);
       cursor+=2;
     break;
-    case CMDs.indexOf("OCLK")://OCLK
-      applyOverclock(bin2dec(readPointer(cursor+1)) !== 0, false);
+    case OP_OCLK://OCLK
+      applyOverclock(readPointerNum(cursor+1) !== 0, false);
       cursor+=2;
     break;
-    case CMDs.indexOf("FPS16")://FPS16
-      applyTargetFps(bin2dec(readPointer16(cursor+1)), false);
+    case OP_FPS16://FPS16
+      applyTargetFps(readPointer16Num(cursor+1), false);
       cursor+=2;
     break;
-    case CMDs.indexOf("RAMH16")://RAMH16
-      programRamHeight(bin2dec(readPointer16(cursor+1)));
+    case OP_RAMH16://RAMH16
+      programRamHeight(readPointer16Num(cursor+1));
       cursor+=2;
     break;
-    case CMDs.indexOf("FONT")://FONT
-      setFontMode(bin2dec(readPointer(cursor+1)));
+    case OP_FONT://FONT
+      setFontMode(readPointerNum(cursor+1));
       cursor+=2;
     break;
   }
   if(!overclocked) break;
   loops++;
+  if((loops & (EXEC_SLICE_TIME_CHECK_INTERVAL - 1)) === 0 && performance.now() - time >= sliceBudgetMs) break;
   }
-  if(loops == 50000) debugLog("WARNING: Ran out of iterations during overclock, rendering incomplete frame", true);
   nextExecute(0);
 }
 
@@ -1607,6 +1692,67 @@ function writePointer16(cpos, byte, inMemory=false) {
   byte = byte.padStart(16, '0');
   writeByte(bin2dec(readByte(cpos, true))-1, byte.slice(0, 8), inMemory);
   writeByte(bin2dec(readByte(cpos, true)), byte.slice(8), inMemory);
+}
+
+// Numeric fast paths for the bit-array backing store. They produce the same
+// bytes as readByte/writeByte/readPointer*/writePointer* (the string helpers
+// above remain as the exact fallback for negative/out-of-range edge cases).
+function readByteNum(cpos, inMemory=true) {
+  const data = inMemory ? mData : rData;
+  const base = cpos * 8;
+  if(cpos >= 0 && base + 8 <= data.length) {
+    return (data[base] << 7) | (data[base+1] << 6) | (data[base+2] << 5) | (data[base+3] << 4) |
+           (data[base+4] << 3) | (data[base+5] << 2) | (data[base+6] << 1) | data[base+7];
+  }
+  return bin2dec(readByte(cpos, inMemory));
+}
+
+function writeByteNum(cpos, value, inMemory=true) {
+  const data = inMemory ? mData : rData;
+  const base = cpos * 8;
+  if(value >= 0 && value <= 255 && cpos >= 0 && base + 8 <= data.length) {
+    if(inMemory) {
+      textureVersion++;
+      markMemoryDirty();
+    }
+    data[base]   = (value >> 7) & 1;
+    data[base+1] = (value >> 6) & 1;
+    data[base+2] = (value >> 5) & 1;
+    data[base+3] = (value >> 4) & 1;
+    data[base+4] = (value >> 3) & 1;
+    data[base+5] = (value >> 2) & 1;
+    data[base+6] = (value >> 1) & 1;
+    data[base+7] = value & 1;
+    return;
+  }
+  writeByte(cpos, dec2bin(value), inMemory);
+}
+
+function readWordNum(cpos) {
+  return (readByteNum(cpos) << 8) | readByteNum(cpos + 1);
+}
+
+function readPointerNum(cpos, inMemory=false) {
+  return readByteNum(readByteNum(cpos, true), inMemory);
+}
+
+function readPointer16Num(cpos, inMemory=false) {
+  const addr = readByteNum(cpos, true);
+  return (readByteNum(addr - 1, inMemory) << 8) | readByteNum(addr, inMemory);
+}
+
+function writePointerNum(cpos, value, inMemory=false) {
+  writeByteNum(readByteNum(cpos, true), value, inMemory);
+}
+
+function writePointer16Num(cpos, value, inMemory=false) {
+  if(!(value >= 0 && value <= 65535)) {
+    writePointer16(cpos, dec2bin(value), inMemory);
+    return;
+  }
+  const addr = readByteNum(cpos, true);
+  writeByteNum(addr - 1, (value >> 8) & 255, inMemory);
+  writeByteNum(addr, value & 255, inMemory);
 }
 
 function bin2dec(bin) {return parseInt(bin, 2);}
@@ -1786,75 +1932,263 @@ function setPixel(x, y) {
   sCtx.fillRect(x*scale, y*scale, scale, scale);
 }
 
+// Diagonal LFT fast path: Bresenham pixels are merged into horizontal or
+// vertical runs, accumulated into one path and filled once per line instead
+// of issuing one fillRect per pixel.
+function drawLinePath(x0, y0, x1, y1) {
+  var dx = Math.abs(x1-x0), sx = x0<x1 ? 1 : -1;
+  var dy = -Math.abs(y1-y0), sy = y0<y1 ? 1 : -1;
+  var err = dx+dy, e2;
+  const s = scale;
+  sCtx.fillStyle = screenColor;
+  sCtx.beginPath();
+  let runX = x0, runY = y0, runLen = 1, runDir = 0;
+  for (;;) {
+    if (x0 == x1 && y0 == y1) break;
+    e2 = 2*err;
+    let nx = x0, ny = y0;
+    if (e2 >= dy) { err += dy; nx += sx; }
+    if (e2 <= dx) { err += dx; ny += sy; }
+    if (ny === y0) {
+      if (runDir === 1) {
+        runLen++;
+      } else {
+        if (runDir === 0) {
+          sCtx.rect(runX*s, runY*s, s, s);
+        } else {
+          const yTop = sy > 0 ? runY : runY - (runLen - 1);
+          sCtx.rect(runX*s, yTop*s, s, runLen*s);
+        }
+        runX = x0; runY = y0; runLen = 2; runDir = 1;
+      }
+    } else if (nx === x0) {
+      if (runDir === 2) {
+        runLen++;
+      } else {
+        if (runDir === 0) {
+          sCtx.rect(runX*s, runY*s, s, s);
+        } else {
+          const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+          sCtx.rect(xLeft*s, runY*s, runLen*s, s);
+        }
+        runX = x0; runY = y0; runLen = 2; runDir = 2;
+      }
+    } else {
+      if (runDir === 0) {
+        sCtx.rect(runX*s, runY*s, s, s);
+      } else if (runDir === 1) {
+        const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+        sCtx.rect(xLeft*s, runY*s, runLen*s, s);
+      } else {
+        const yTop = sy > 0 ? runY : runY - (runLen - 1);
+        sCtx.rect(runX*s, yTop*s, s, runLen*s);
+      }
+      runX = nx; runY = ny; runLen = 1; runDir = 0;
+    }
+    x0 = nx; y0 = ny;
+  }
+  if (runDir === 0) {
+    sCtx.rect(runX*s, runY*s, s, s);
+  } else if (runDir === 1) {
+    const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+    sCtx.rect(xLeft*s, runY*s, runLen*s, s);
+  } else {
+    const yTop = sy > 0 ? runY : runY - (runLen - 1);
+    sCtx.rect(runX*s, yTop*s, s, runLen*s);
+  }
+  sCtx.fill();
+}
+
+// Scratch buffers reused across polygon draws (no callbacks or reentrancy).
+const polyXs = [];
+const polyYs = [];
+const polyEdgeX = [];
+const polyEdgeY = [];
+const polyEdgeDx = [];
+const polyEdgeDy = [];
+const polyEdgeStart = [];
+const polyEdgeEnd = [];
+const polyHits = [];
+
 // POLY / POLYAT helper: draws a polygon whose local vertices are stored in
 // RAM as consecutive (x, y) byte pairs starting at byte address `base`.
 // originX/originY are signed screen-space offsets added to every vertex.
 // mode 0 = filled, 1 = outline, 2 = filled then outlined.
 function drawPolygon(base, count, mode, originX = 0, originY = 0) {
   if(count < 3) return;
-  const xs = new Array(count);
-  const ys = new Array(count);
+  const xs = polyXs;
+  const ys = polyYs;
   for(let i = 0; i < count; i++) {
-    xs[i] = originX + bin2dec(readByte(base + i*2));
-    ys[i] = originY + bin2dec(readByte(base + i*2 + 1));
+    xs[i] = originX + readByteNum(base + i*2);
+    ys[i] = originY + readByteNum(base + i*2 + 1);
   }
   if(mode === 0 || mode === 2) {
-    let minY = Infinity;
-    let maxY = -Infinity;
+    const edgeX = polyEdgeX;
+    const edgeY = polyEdgeY;
+    const edgeDx = polyEdgeDx;
+    const edgeDy = polyEdgeDy;
+    const edgeStart = polyEdgeStart;
+    const edgeEnd = polyEdgeEnd;
+    let edgeCount = 0;
     for(let i = 0; i < count; i++) {
-      if(ys[i] < minY) minY = ys[i];
-      if(ys[i] > maxY) maxY = ys[i];
+      const j = i + 1 === count ? 0 : i + 1;
+      const y0 = ys[i], y1 = ys[j];
+      if(y0 === y1) continue;
+      const lo = y0 < y1 ? y0 : y1;
+      const hi = y0 < y1 ? y1 : y0;
+      const start = lo < 0 ? 0 : lo;
+      const end = hi - 1 > 255 ? 255 : hi - 1;
+      if(start > end) continue;
+      const x0 = xs[i];
+      edgeX[edgeCount] = x0;
+      edgeY[edgeCount] = y0;
+      edgeDx[edgeCount] = xs[j] - x0;
+      edgeDy[edgeCount] = y1 - y0;
+      edgeStart[edgeCount] = start;
+      edgeEnd[edgeCount] = end;
+      edgeCount++;
     }
-    minY = Math.max(0, minY);
-    maxY = Math.min(255, maxY);
-    sCtx.fillStyle = screenColor;
-    const hits = [];
-    for(let y = minY; y <= maxY; y++) {
-      const yc = y + 0.5;
-      hits.length = 0;
-      for(let i = 0; i < count; i++) {
-        const j = (i + 1) % count;
-        const y0 = ys[i], y1 = ys[j];
-        if((y0 <= yc && y1 > yc) || (y1 <= yc && y0 > yc)) {
-          const x0 = xs[i], x1 = xs[j];
-          hits.push(x0 + (yc - y0) * (x1 - x0) / (y1 - y0));
+    if(edgeCount > 0) {
+      let firstY = 255;
+      let lastY = 0;
+      for(let e = 0; e < edgeCount; e++) {
+        if(edgeStart[e] < firstY) firstY = edgeStart[e];
+        if(edgeEnd[e] > lastY) lastY = edgeEnd[e];
+      }
+      const hits = polyHits;
+      sCtx.fillStyle = screenColor;
+      sCtx.beginPath();
+      let drew = false;
+      for(let y = firstY; y <= lastY; y++) {
+        const yc = y + 0.5;
+        let hitCount = 0;
+        for(let e = 0; e < edgeCount; e++) {
+          if(y < edgeStart[e] || y > edgeEnd[e]) continue;
+          hits[hitCount++] = edgeX[e] + (yc - edgeY[e]) * edgeDx[e] / edgeDy[e];
+        }
+        if(hitCount < 2) continue;
+        for(let i = 1; i < hitCount; i++) {
+          const v = hits[i];
+          let j = i - 1;
+          while(j >= 0 && hits[j] > v) {
+            hits[j + 1] = hits[j];
+            j--;
+          }
+          hits[j + 1] = v;
+        }
+        for(let k = 0; k + 1 < hitCount; k += 2) {
+          let x0 = Math.ceil(hits[k] - 0.5);
+          let x1 = Math.floor(hits[k + 1] - 0.5);
+          if(x1 < 0 || x0 > 255) continue;
+          if(x0 < 0) x0 = 0;
+          if(x1 > 255) x1 = 255;
+          if(x1 >= x0) {
+            sCtx.rect(x0*scale, y*scale, (x1 - x0 + 1)*scale, scale);
+            drew = true;
+          }
         }
       }
-      hits.sort((a, b) => a - b);
-      for(let k = 0; k + 1 < hits.length; k += 2) {
-        let x0 = Math.ceil(hits[k] - 0.5);
-        let x1 = Math.floor(hits[k + 1] - 0.5);
-        if(x1 < 0 || x0 > 255) continue;
-        if(x0 < 0) x0 = 0;
-        if(x1 > 255) x1 = 255;
-        if(x1 >= x0) {
-          sCtx.fillRect(x0*scale, y*scale, (x1 - x0 + 1)*scale, scale);
-        }
-      }
+      if(drew) sCtx.fill();
     }
   }
   if(mode === 1 || mode === 2) {
+    sCtx.beginPath();
+    let drew = false;
     for(let i = 0; i < count; i++) {
-      const j = (i + 1) % count;
-      drawPolygonEdge(xs[i], ys[i], xs[j], ys[j]);
+      const j = i + 1 === count ? 0 : i + 1;
+      if(appendPolygonEdge(xs[i], ys[i], xs[j], ys[j])) drew = true;
+    }
+    if(drew) {
+      sCtx.fillStyle = screenColor;
+      sCtx.fill();
     }
   }
 }
 
-// Bresenham edge for polygon outlines that clips by skipping pixels outside
-// the 256x256 screen. Polygon local coordinates are bytes, so every edge
-// takes at most 255 steps even when the origin is far off-screen.
-function drawPolygonEdge(x0, y0, x1, y1) {
+// Add a clipped pixel-space rectangle to the current path. Returns true when
+// at least one pixel was inside the 256x256 screen.
+function appendClippedRun(px0, py0, px1, py1) {
+  if(px1 < 0 || px0 > 255 || py1 < 0 || py0 > 255) return false;
+  if(px0 < 0) px0 = 0;
+  if(px1 > 255) px1 = 255;
+  if(py0 < 0) py0 = 0;
+  if(py1 > 255) py1 = 255;
+  sCtx.rect(px0*scale, py0*scale, (px1 - px0 + 1)*scale, (py1 - py0 + 1)*scale);
+  return true;
+}
+
+// Bresenham edge for polygon outlines. Pixels are merged into horizontal or
+// vertical runs, clipped to the 256x256 screen, and appended to the current
+// path. Polygon local coordinates are bytes, so every edge takes at most 255
+// steps even when the origin is far off-screen.
+function appendPolygonEdge(x0, y0, x1, y1) {
   var dx = Math.abs(x1-x0), sx = x0<x1 ? 1 : -1;
   var dy = -Math.abs(y1-y0), sy = y0<y1 ? 1 : -1;
   var err = dx+dy, e2;
+  let runX = x0, runY = y0, runLen = 1, runDir = 0;
+  let drew = false;
 
   for (;;) {
-    if (x0 >= 0 && x0 <= 255 && y0 >= 0 && y0 <= 255) setPixel(x0, y0);
     if (x0 == x1 && y0 == y1) break;
     e2 = 2*err;
-    if (e2 >= dy) { err += dy; x0 += sx; }
-    if (e2 <= dx) { err += dx; y0 += sy; }
+    let nx = x0, ny = y0;
+    if (e2 >= dy) { err += dy; nx += sx; }
+    if (e2 <= dx) { err += dx; ny += sy; }
+    if (ny === y0) {
+      if (runDir === 1) {
+        runLen++;
+      } else {
+        if (runDir === 0) {
+          if (appendClippedRun(runX, runY, runX, runY)) drew = true;
+        } else {
+          const yTop = sy > 0 ? runY : runY - (runLen - 1);
+          if (appendClippedRun(runX, yTop, runX, yTop + runLen - 1)) drew = true;
+        }
+        runX = x0; runY = y0; runLen = 2; runDir = 1;
+      }
+    } else if (nx === x0) {
+      if (runDir === 2) {
+        runLen++;
+      } else {
+        if (runDir === 0) {
+          if (appendClippedRun(runX, runY, runX, runY)) drew = true;
+        } else {
+          const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+          if (appendClippedRun(xLeft, runY, xLeft + runLen - 1, runY)) drew = true;
+        }
+        runX = x0; runY = y0; runLen = 2; runDir = 2;
+      }
+    } else {
+      if (runDir === 0) {
+        if (appendClippedRun(runX, runY, runX, runY)) drew = true;
+      } else if (runDir === 1) {
+        const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+        if (appendClippedRun(xLeft, runY, xLeft + runLen - 1, runY)) drew = true;
+      } else {
+        const yTop = sy > 0 ? runY : runY - (runLen - 1);
+        if (appendClippedRun(runX, yTop, runX, yTop + runLen - 1)) drew = true;
+      }
+      runX = nx; runY = ny; runLen = 1; runDir = 0;
+    }
+    x0 = nx; y0 = ny;
+  }
+  if (runDir === 0) {
+    if (appendClippedRun(runX, runY, runX, runY)) drew = true;
+  } else if (runDir === 1) {
+    const xLeft = sx > 0 ? runX : runX - (runLen - 1);
+    if (appendClippedRun(xLeft, runY, xLeft + runLen - 1, runY)) drew = true;
+  } else {
+    const yTop = sy > 0 ? runY : runY - (runLen - 1);
+    if (appendClippedRun(runX, yTop, runX, yTop + runLen - 1)) drew = true;
+  }
+  return drew;
+}
+
+function drawPolygonEdge(x0, y0, x1, y1) {
+  sCtx.beginPath();
+  if(appendPolygonEdge(x0, y0, x1, y1)) {
+    sCtx.fillStyle = screenColor;
+    sCtx.fill();
   }
 }
 

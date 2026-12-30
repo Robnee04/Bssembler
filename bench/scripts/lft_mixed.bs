@@ -1,0 +1,28 @@
+; lft_mixed.bs
+; Pixel-parity fixture for LFT: axis-aligned (both directions), diagonals,
+; shallow/steep slopes, single pixel, and screen-edge lines.
+oclk(1)
+
+col(4)
+lft(17, 5, 17, 211)       ; vertical
+lft(100, 200, 100, 50)    ; vertical, reversed endpoints
+lft(5, 17, 211, 17)       ; horizontal
+lft(200, 100, 50, 100)    ; horizontal, reversed endpoints
+lft(128, 128, 128, 128)   ; single pixel
+
+col(10)
+lft(0, 0, 255, 255)       ; main diagonal
+lft(255, 0, 0, 255)       ; anti-diagonal
+lft(20, 10, 70, 240)      ; steep
+lft(30, 200, 230, 170)    ; shallow
+lft(40, 30, 120, 90)
+
+col(6)
+lft(0, 0, 0, 255)         ; left edge
+lft(255, 0, 255, 255)     ; right edge
+lft(0, 0, 255, 0)         ; top edge
+lft(0, 255, 255, 255)     ; bottom edge
+lft(0, 40, 255, 40)
+lft(40, 0, 40, 255)
+
+ext()

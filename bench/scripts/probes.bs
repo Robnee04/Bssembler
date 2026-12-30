@@ -1,0 +1,558 @@
+; probes.bs — deterministic opcode correctness probes.
+; Computes 36 edge-case results and stores one byte each at RAM 3000..3035
+; (in order) using put16(result, outAddr), then ext(). The runner reads RAM
+; 3000.. and compares against the expected byte noted on each store line.
+; No RND/RND16/TIME16/FRAME16/SIN/COS are used. Formal (16-bit) results store
+; their low byte via cpy(u16var, res); the full expected value is in comments.
+;
+; Index  Address  Expected  Check
+;   0     3000       4      ADD 8-bit wrap (250+10=260 mod 256)
+;   1     3001       0      SUB 8-bit underflow saturates at 0 (5-9)
+;   2     3002       0      INC 8-bit wrap (255+1 -> 0)
+;   3     3003     255      DEC 8-bit wrap (0-1 -> 255)
+;   4     3004       4      ADD16 wrap (65530+10 -> 4, low byte 4)
+;   5     3005       0      SUB16 underflow saturates at 0 (100-250)
+;   6     3006     144      MLT16 wrap (300*300=90000 -> 24464, low byte 144)
+;   7     3007       0      INC16 wrap (65535+1 -> 0)
+;   8     3008     255      DEC16 wrap (0-1 -> 65535, low byte 255)
+;   9     3009       2      BSL 8-bit wrap (129<<1 -> 2)
+;  10     3010     127      BSR 8-bit (255>>1 -> 127)
+;  11     3011       2      BSL16 wrap (0x8001<<1 -> 2, low byte 2)
+;  12     3012      15      BSR16 cross-byte (0x00F0>>4 -> 15)
+;  13     3013      48      AND 8-bit (0xF0 & 0x3C -> 48)
+;  14     3014     252      OR 8-bit (0xF0 | 0x3C -> 252)
+;  15     3015     204      XOR 8-bit (0xF0 ^ 0x3C -> 204)
+;  16     3016     240      NOT 8-bit (~0x0F -> 240)
+;  17     3017      48      AND16 (0x1234 & 0x0FF0 -> 0x0230, low 48)
+;  18     3018     255      OR16 (0xF0F0 | 0x0F0F -> 0xFFFF, low 255)
+;  19     3019      85      XOR16 (0xAAAA ^ 0xFFFF -> 0x5555, low 85)
+;  20     3020     203      NOT16 (~0x1234 -> 0xEDCB, low 203)
+;  21     3021       0      DIV by zero -> 0
+;  22     3022       0      MOD by zero -> 0
+;  23     3023      90      SET through RAM pointer 2500
+;  24     3024      37      CPY through RAM pointer 2501
+;  25     3025      44      ADD 8-bit wrap (200+100 -> 44) through pointer 2502
+;  26     3026     100      INC (99+1) through RAM pointer 2503
+;  27     3027     113      CPY16 pointer from RAM pair 2510-2511 -> reads 2532
+;  28     3028     114      ADD16 pointer (2532+1=2533) -> reads 2533
+;  29     3029     229      INC16/DEC16 pointer (read 2534=115 then 2533=114; sum 229)
+;  30     3030     173      PUT16/RET16 round-trip at RAM 2540
+;  31     3031       0      CLR register -> 0
+;  32     3032       0      CLR16 register pair -> 0
+;  33     3033      77      PSH/POP subroutine return flow sets 77
+;  34     3034     255      8-bit branch mask: EQL/NEQ/LTH/GTH taken+not-taken all pass
+;  35     3035     255      16-bit branch mask: EQL16/NEQ16/LTH16/GTH16 taken+not-taken all pass
+
+oclk(1)
+
+; --- u16 variables ---
+var outAddr:u16 = 3000u16
+var K1:u16 = 1u16
+var K4:u16 = 4u16
+var K8:u16 = 8u16
+var ramPtr:u16 = 2510u16
+var PTR:u16 = 2500u16
+var P0:u16 = 0u16
+var P1:u16 = 0u16
+var P2:u16 = 0u16
+var P3:u16 = 0u16
+var tmp16:u16 = 0u16
+var a16:u16 = 0u16
+var b16:u16 = 0u16
+var c16:u16 = 0u16
+var u:u16 = 0u16
+var v:u16 = 0u16
+var cu:u16 = 0u16
+
+; --- u8 variables ---
+var res = 0
+var a = 0
+var b = 0
+var c = 0
+var lo8 = 0
+var hi8 = 0
+var flag = 0
+var val = 0
+
+; ===============================================================
+; 8-bit ALU
+; ===============================================================
+; [0] 3000: 4
+a = 250
+b = 10
+add(a, b, res)
+put16(res, outAddr)        ; [0] -> 4 (ADD wrap)
+inc16(outAddr)
+
+; [1] 3001: 0
+a = 5
+b = 9
+sub(a, b, res)
+put16(res, outAddr)        ; [1] -> 0 (SUB underflow saturates)
+inc16(outAddr)
+
+; [2] 3002: 0
+res = 255
+inc(res)
+put16(res, outAddr)        ; [2] -> 0 (INC wrap)
+inc16(outAddr)
+
+; [3] 3003: 255
+res = 0
+dec(res)
+put16(res, outAddr)        ; [3] -> 255 (DEC wrap)
+inc16(outAddr)
+
+; ===============================================================
+; 16-bit ALU
+; ===============================================================
+; [4] 3004: 4
+a16 = 65530u16
+b16 = 10u16
+add16(a16, b16, c16)       ; 65540 mod 65536 = 4
+cpy(c16, res)
+put16(res, outAddr)        ; [4] -> 4 (ADD16 wrap, full value 4)
+inc16(outAddr)
+
+; [5] 3005: 0
+a16 = 100u16
+b16 = 250u16
+sub16(a16, b16, c16)       ; saturates to 0
+cpy(c16, res)
+put16(res, outAddr)        ; [5] -> 0 (SUB16 underflow)
+inc16(outAddr)
+
+; [6] 3006: 144
+a16 = 300u16
+b16 = 300u16
+mlt16(a16, b16, c16)       ; 90000 mod 65536 = 24464 (0x5F90), low 0x90
+cpy(c16, res)
+put16(res, outAddr)        ; [6] -> 144 (MLT16 wrap, full value 24464)
+inc16(outAddr)
+
+; [7] 3007: 0
+a16 = 65535u16
+inc16(a16)                 ; wraps to 0
+cpy(a16, res)
+put16(res, outAddr)        ; [7] -> 0 (INC16 wrap)
+inc16(outAddr)
+
+; [8] 3008: 255
+a16 = 0u16
+dec16(a16)                 ; wraps to 65535 (0xFFFF)
+cpy(a16, res)
+put16(res, outAddr)        ; [8] -> 255 (DEC16 wrap, full value 65535)
+inc16(outAddr)
+
+; ===============================================================
+; 8-bit / 16-bit shifts
+; ===============================================================
+; [9] 3009: 2
+a = 129
+bsl(a, res)                ; 0x81 << 1 = 0x102 -> 0x02
+put16(res, outAddr)        ; [9] -> 2 (BSL 8-bit wrap)
+inc16(outAddr)
+
+; [10] 3010: 127
+a = 255
+bsr(a, res)                ; 0xFF >> 1 = 0x7F
+put16(res, outAddr)        ; [10] -> 127 (BSR 8-bit)
+inc16(outAddr)
+
+; [11] 3011: 2
+a16 = 32769u16             ; 0x8001
+bsl16(a16, K1)             ; 0x8001 << 1 = 0x10002 -> 0x0002
+cpy(a16, res)
+put16(res, outAddr)        ; [11] -> 2 (BSL16 wrap, full value 2)
+inc16(outAddr)
+
+; [12] 3012: 15
+a16 = 240u16               ; 0x00F0
+bsr16(a16, K4)             ; 0x00F0 >> 4 = 0x000F
+cpy(a16, res)
+put16(res, outAddr)        ; [12] -> 15 (BSR16 cross-byte)
+inc16(outAddr)
+
+; ===============================================================
+; bitwise 8-bit
+; ===============================================================
+; [13] 3013: 48
+a = 240                    ; 0xF0
+b = 60                     ; 0x3C
+and(a, b, res)
+put16(res, outAddr)        ; [13] -> 48 (0xF0 & 0x3C = 0x30)
+inc16(outAddr)
+
+; [14] 3014: 252
+or(a, b, res)
+put16(res, outAddr)        ; [14] -> 252 (0xF0 | 0x3C = 0xFC)
+inc16(outAddr)
+
+; [15] 3015: 204
+xor(a, b, res)
+put16(res, outAddr)        ; [15] -> 204 (0xF0 ^ 0x3C = 0xCC)
+inc16(outAddr)
+
+; [16] 3016: 240
+a = 15                     ; 0x0F
+not(a, res)
+put16(res, outAddr)        ; [16] -> 240 (~0x0F = 0xF0)
+inc16(outAddr)
+
+; ===============================================================
+; bitwise 16-bit (low byte stored)
+; ===============================================================
+; [17] 3017: 48
+a16 = 4660u16              ; 0x1234
+b16 = 4080u16              ; 0x0FF0
+and16(a16, b16, c16)       ; 0x0230 = 560, low 0x30
+cpy(c16, res)
+put16(res, outAddr)        ; [17] -> 48 (AND16, full value 560)
+inc16(outAddr)
+
+; [18] 3018: 255
+a16 = 61680u16             ; 0xF0F0
+b16 = 3855u16              ; 0x0F0F
+or16(a16, b16, c16)        ; 0xFFFF
+cpy(c16, res)
+put16(res, outAddr)        ; [18] -> 255 (OR16, full value 65535)
+inc16(outAddr)
+
+; [19] 3019: 85
+a16 = 43690u16             ; 0xAAAA
+b16 = 65535u16             ; 0xFFFF
+xor16(a16, b16, c16)       ; 0x5555 = 21845, low 0x55
+cpy(c16, res)
+put16(res, outAddr)        ; [19] -> 85 (XOR16, full value 21845)
+inc16(outAddr)
+
+; [20] 3020: 203
+a16 = 4660u16              ; 0x1234
+not16(a16, c16)            ; 0xEDCB = 60875, low 0xCB
+cpy(c16, res)
+put16(res, outAddr)        ; [20] -> 203 (NOT16, full value 60875)
+inc16(outAddr)
+
+; ===============================================================
+; DIV / MOD by zero
+; ===============================================================
+; [21] 3021: 0
+a = 123
+b = 0
+div(a, b, res)
+put16(res, outAddr)        ; [21] -> 0 (DIV by zero)
+inc16(outAddr)
+
+; [22] 3022: 0
+mod(a, b, res)
+put16(res, outAddr)        ; [22] -> 0 (MOD by zero)
+inc16(outAddr)
+
+; ===============================================================
+; 8-bit pointer indirection (u16 pointer PTR -> RAM 2500..2503)
+; ===============================================================
+; [23] 3023: 90  (SET then store/load through pointer at 2500)
+a = 90
+put16(a, PTR)
+ret16(PTR, res)
+put16(res, outAddr)        ; [23] -> 90 (SET via pointer 2500)
+inc16(outAddr)
+
+; [24] 3024: 37  (CPY then store/load through pointer at 2501)
+a = 37
+b = 0
+cpy(a, b)
+inc16(PTR)                 ; 2501
+put16(b, PTR)
+ret16(PTR, res)
+put16(res, outAddr)        ; [24] -> 37 (CPY via pointer 2501)
+inc16(outAddr)
+
+; [25] 3025: 44  (ADD wrap then store/load through pointer at 2502)
+a = 200
+b = 100
+add(a, b, c)
+inc16(PTR)                 ; 2502
+put16(c, PTR)
+ret16(PTR, res)
+put16(res, outAddr)        ; [25] -> 44 (ADD via pointer 2502)
+inc16(outAddr)
+
+; [26] 3026: 100 (INC then store/load through pointer at 2503)
+a = 99
+inc(a)
+inc16(PTR)                 ; 2503
+put16(a, PTR)
+ret16(PTR, res)
+put16(res, outAddr)        ; [26] -> 100 (INC via pointer 2503)
+inc16(outAddr)
+
+; ===============================================================
+; 16-bit pointers: seed RAM target bytes 2532..2534 and pointer
+; pairs at 2510-2511 (2532) and 2512-2513 (2533), then load P0/P1.
+; ===============================================================
+; RAM[2532]=113, RAM[2533]=114, RAM[2534]=115 (read targets)
+ramPtr = 2532u16
+val = 113
+put16(val, ramPtr)
+inc16(ramPtr)
+val = 114
+put16(val, ramPtr)
+inc16(ramPtr)
+val = 115
+put16(val, ramPtr)
+
+; 16-bit pointer pair at 2510-2511 = 2532 (0x09E4: low 228, high 9)
+; 16-bit pointer pair at 2512-2513 = 2533 (0x09E5: low 229, high 9)
+ramPtr = 2510u16
+val = 228
+put16(val, ramPtr)
+inc16(ramPtr)
+val = 9
+put16(val, ramPtr)
+inc16(ramPtr)
+val = 229
+put16(val, ramPtr)
+inc16(ramPtr)
+val = 9
+put16(val, ramPtr)
+
+; load P0 from RAM pair 2510-2511 -> 2532
+ramPtr = 2510u16
+ret16(ramPtr, lo8)
+inc16(ramPtr)              ; 2511
+ret16(ramPtr, hi8)
+clr16(P0)
+clr16(tmp16)
+cpy(hi8, P0)               ; P0 low byte = high byte
+bsl16(P0, K8)              ; << 8
+cpy(lo8, tmp16)            ; tmp16 = low byte
+add16(P0, tmp16, P0)       ; P0 = 2532
+
+; load P1 from RAM pair 2512-2513 -> 2533
+inc16(ramPtr)              ; 2512
+ret16(ramPtr, lo8)
+inc16(ramPtr)              ; 2513
+ret16(ramPtr, hi8)
+clr16(P1)
+clr16(tmp16)
+cpy(hi8, P1)
+bsl16(P1, K8)
+cpy(lo8, tmp16)
+add16(P1, tmp16, P1)       ; P1 = 2533
+
+; [27] 3027: 113
+cpy16(P0, P2)              ; P2 = 2532
+ret16(P2, res)             ; RAM[2532] = 113
+put16(res, outAddr)        ; [27] -> 113 (CPY16 pointer)
+inc16(outAddr)
+
+; [28] 3028: 114
+add16(P0, K1, P2)          ; P2 = 2533
+ret16(P2, res)             ; RAM[2533] = 114
+put16(res, outAddr)        ; [28] -> 114 (ADD16 pointer)
+inc16(outAddr)
+
+; [29] 3029: 229
+cpy16(P1, P3)              ; P3 = 2533
+inc16(P3)                  ; P3 = 2534
+ret16(P3, res)             ; RAM[2534] = 115
+dec16(P3)                  ; P3 = 2533
+ret16(P3, b)               ; RAM[2533] = 114
+add(res, b, res)           ; 115 + 114 = 229
+put16(res, outAddr)        ; [29] -> 229 (INC16/DEC16 pointer)
+inc16(outAddr)
+
+; ===============================================================
+; PUT16 / RET16 round-trip
+; ===============================================================
+; [30] 3030: 173
+PTR = 2540u16
+val = 173
+put16(val, PTR)
+ret16(PTR, res)
+put16(res, outAddr)        ; [30] -> 173 (PUT16/RET16 round-trip at 2540)
+inc16(outAddr)
+
+; ===============================================================
+; CLR / CLR16
+; ===============================================================
+; [31] 3031: 0
+a = 170
+clr(a)
+put16(a, outAddr)          ; [31] -> 0 (CLR)
+inc16(outAddr)
+
+; [32] 3032: 0
+cu = 4660u16               ; 0x1234
+clr16(cu)
+cpy(cu, res)
+put16(res, outAddr)        ; [32] -> 0 (CLR16)
+inc16(outAddr)
+
+; ===============================================================
+; PSH / POP subroutine call
+; ===============================================================
+; [33] 3033: 77
+psh(3)
+jmp(to:subprobe)           ; 3-byte JMP skipped by psh(3)
+put16(res, outAddr)        ; [33] -> 77 (PSH/POP flow)
+inc16(outAddr)
+
+; ===============================================================
+; 8-bit relative branches: EQL / NEQ / LTH / GTH, taken + not-taken.
+; Each passing sub-check adds its bit; all 8 pass -> 1+2+4+8+16+32+64+128=255.
+; ===============================================================
+res = 0
+
+; EQL taken -> bit 1
+a = 7
+b = 7
+eql(a, b, to:b8_eqt)
+jmp(to:b8_eqt_end)
+loc:b8_eqt
+add(res, 1, res)
+loc:b8_eqt_end
+
+; EQL not-taken -> bit 2
+b = 8
+eql(a, b, to:b8_eqf_skip)
+add(res, 2, res)
+loc:b8_eqf_skip
+
+; NEQ taken -> bit 4
+a = 7
+b = 8
+neq(a, b, to:b8_neqt)
+jmp(to:b8_neqt_end)
+loc:b8_neqt
+add(res, 4, res)
+loc:b8_neqt_end
+
+; NEQ not-taken -> bit 8
+b = 7
+neq(a, b, to:b8_neqf_skip)
+add(res, 8, res)
+loc:b8_neqf_skip
+
+; LTH taken -> bit 16
+a = 3
+b = 9
+lth(a, b, to:b8_ltht)
+jmp(to:b8_ltht_end)
+loc:b8_ltht
+add(res, 16, res)
+loc:b8_ltht_end
+
+; LTH not-taken (equal) -> bit 32
+a = 9
+b = 9
+lth(a, b, to:b8_lthf_skip)
+add(res, 32, res)
+loc:b8_lthf_skip
+
+; GTH taken -> bit 64
+a = 10
+b = 3
+gth(a, b, to:b8_gtht)
+jmp(to:b8_gtht_end)
+loc:b8_gtht
+add(res, 64, res)
+loc:b8_gtht_end
+
+; GTH not-taken (equal) -> bit 128
+a = 3
+b = 3
+gth(a, b, to:b8_gthf_skip)
+add(res, 128, res)
+loc:b8_gthf_skip
+
+; [34] 3034: 255
+put16(res, outAddr)        ; [34] -> 255 (8-bit branch mask)
+inc16(outAddr)
+
+; ===============================================================
+; 16-bit comparisons -> flag -> relative branch, taken + not-taken.
+; All 8 pass -> 255.
+; ===============================================================
+res = 0
+
+; EQL16 taken -> bit 1
+u = 1000u16
+v = 1000u16
+eql16(u, v, flag)
+eql(flag, 1, to:b16_eqt)
+jmp(to:b16_eqt_end)
+loc:b16_eqt
+add(res, 1, res)
+loc:b16_eqt_end
+
+; EQL16 not-taken -> bit 2
+v = 1001u16
+eql16(u, v, flag)
+eql(flag, 1, to:b16_eqf_skip)
+add(res, 2, res)
+loc:b16_eqf_skip
+
+; NEQ16 taken -> bit 4
+u = 1000u16
+v = 1001u16
+neq16(u, v, flag)
+eql(flag, 1, to:b16_neqt)
+jmp(to:b16_neqt_end)
+loc:b16_neqt
+add(res, 4, res)
+loc:b16_neqt_end
+
+; NEQ16 not-taken -> bit 8
+v = 1000u16
+neq16(u, v, flag)
+eql(flag, 1, to:b16_neqf_skip)
+add(res, 8, res)
+loc:b16_neqf_skip
+
+; LTH16 taken -> bit 16
+u = 999u16
+v = 1000u16
+lth16(u, v, flag)
+eql(flag, 1, to:b16_ltht)
+jmp(to:b16_ltht_end)
+loc:b16_ltht
+add(res, 16, res)
+loc:b16_ltht_end
+
+; LTH16 not-taken (equal) -> bit 32
+u = 1000u16
+v = 1000u16
+lth16(u, v, flag)
+eql(flag, 1, to:b16_lthf_skip)
+add(res, 32, res)
+loc:b16_lthf_skip
+
+; GTH16 taken -> bit 64
+u = 1001u16
+v = 1000u16
+gth16(u, v, flag)
+eql(flag, 1, to:b16_gtht)
+jmp(to:b16_gtht_end)
+loc:b16_gtht
+add(res, 64, res)
+loc:b16_gtht_end
+
+; GTH16 not-taken (equal) -> bit 128
+u = 1000u16
+v = 1000u16
+gth16(u, v, flag)
+eql(flag, 1, to:b16_gthf_skip)
+add(res, 128, res)
+loc:b16_gthf_skip
+
+; [35] 3035: 255
+put16(res, outAddr)        ; [35] -> 255 (16-bit branch mask)
+
+ext()
+
+; PSH/POP target (placed after EXT so main execution halts at ext)
+loc:subprobe
+res = 77
+pop()

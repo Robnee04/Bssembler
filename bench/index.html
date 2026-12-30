@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bssembler benchmark runner</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 20px; background: #111; color: #ddd; font: 14px/1.45 Consolas, monospace; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { margin: 0 0 12px; color: #aaa; }
+    #status { white-space: pre-wrap; margin: 12px 0; }
+    #json { white-space: pre-wrap; background: #181818; border: 1px solid #333; padding: 12px; overflow: auto; }
+    #app-frame { position: fixed; left: -10000px; top: 0; width: 360px; height: 260px; border: 0; }
+  </style>
+</head>
+<body>
+  <h1>Bssembler benchmark runner</h1>
+  <p>Compiles and times the scripts in <code>bench/scripts/</code> inside an isolated app frame. Your editor tab and localStorage are left unchanged.</p>
+  <div id="status">Loading app frame...</div>
+  <pre id="json"></pre>
+  <iframe id="app-frame" src="../index.html" title="Bssembler app frame"></iframe>
+  <script src="runner.js"></script>
+</body>
+</html>

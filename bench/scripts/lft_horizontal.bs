@@ -1,0 +1,15 @@
+; lft_horizontal.bs — full-width horizontal line drawing benchmark.
+; Draws exactly 256 horizontal LFTs (y = 0..255, x = 0..255) in color COL 12.
+; Loop wraps the 8-bit y counter to zero after 256 lines (no 257th line).
+
+oclk(1)
+
+col(12)
+var y = 0
+
+loc:lines
+lft(0, y, 255, y)
+inc(y)
+neq(y, 0, to:lines)
+
+ext()

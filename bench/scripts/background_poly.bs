@@ -1,0 +1,122 @@
+; background_poly.bs — raycaster-style background polygon fill benchmark.
+; Builds two 4-vertex rectangle buffers for 8 horizontal 32-px RGB bands in RAM:
+;   A at 3500..3563 (clockwise winding), drawn with POLY;
+;   B at 3564..3627 (reverse winding), drawn with POLYAT at origin (-1, 0).
+; Each pass draws all 8 bands (8 RGB colors, 8 POLY/POLYAT fills, an x=255
+; vertical LFT patch per band, and a final row-255 horizontal LFT).
+; The 8-band background is repeated for 4 passes without clearing, then ext().
+
+oclk(1)
+
+var ABASE:u16 = 3500u16
+var BBASE:u16 = 3564u16
+var K8:u16 = 8u16
+var ox:u16 = 65535u16     ; -1 signed x origin for POLYAT buffer B
+var oy:u16 = 0u16
+var pA:u16 = 0u16
+var pB:u16 = 0u16
+var vaddr:u16 = 0u16
+
+var y = 0
+var y1 = 0
+var bi = 0
+var cr = 0
+var cg = 0
+var cb = 0
+var ytmp = 0
+var pass = 0
+var mode = 0
+
+; --- build both vertex buffers once before drawing ---
+cpy16(ABASE, pA)
+cpy16(BBASE, pB)
+y = 0
+bi = 0
+loc:initbands
+; y1 = y + 32, except last band y=224 -> 255 (32+32 wraps to 0)
+add(y, 32, y1)
+neq(y1, 0, to:y1ok)
+y1 = 255
+loc:y1ok
+
+; Buffer A: (0,y), (255,y), (255,y1), (0,y1)
+put16(0, pA)
+inc16(pA)
+put16(y, pA)
+inc16(pA)
+put16(255, pA)
+inc16(pA)
+put16(y, pA)
+inc16(pA)
+put16(255, pA)
+inc16(pA)
+put16(y1, pA)
+inc16(pA)
+put16(0, pA)
+inc16(pA)
+put16(y1, pA)
+inc16(pA)
+
+; Buffer B (reverse winding): (0,y), (0,y1), (255,y1), (255,y)
+put16(0, pB)
+inc16(pB)
+put16(y, pB)
+inc16(pB)
+put16(0, pB)
+inc16(pB)
+put16(y1, pB)
+inc16(pB)
+put16(255, pB)
+inc16(pB)
+put16(y1, pB)
+inc16(pB)
+put16(255, pB)
+inc16(pB)
+put16(y, pB)
+inc16(pB)
+
+add(y, 32, y)
+inc(bi)
+lth(bi, 8, to:initbands)
+
+; --- 4 passes of the 8-band background ---
+pass = 0
+loc:passloop
+and(pass, 1, mode)
+neq(mode, 0, to:oddbuf)
+cpy16(ABASE, vaddr)
+jmp(to:passgo)
+loc:oddbuf
+cpy16(BBASE, vaddr)
+loc:passgo
+
+y = 0
+bi = 0
+cr = 16
+cg = 240
+cb = 80
+
+loc:bandloop
+add(y, 31, ytmp)
+rgb(cr, cg, cb)
+neq(mode, 0, to:usepolyat)
+poly(0, 4, vaddr)
+jmp(to:polydone)
+loc:usepolyat
+polyat(0, 4, vaddr, ox, oy)
+loc:polydone
+lft(255, y, 255, ytmp)
+add16(vaddr, K8, vaddr)
+add(y, 32, y)
+; next band color (all components stay in 0..255 for 8 bands)
+add(cr, 30, cr)
+sub(cg, 28, cg)
+add(cb, 17, cb)
+inc(bi)
+lth(bi, 8, to:bandloop)
+
+lft(0, 255, 255, 255)
+inc(pass)
+lth(pass, 4, to:passloop)
+
+ext()

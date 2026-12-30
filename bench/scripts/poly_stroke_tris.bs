@@ -1,0 +1,56 @@
+; poly_stroke_tris.bs - triangle outline benchmark.
+; Builds the same 64 deterministic triangles as poly_fill_tris.bs at RAM
+; 3000, then draws them in outline mode (POLY mode 1) for 4 passes (256
+; outlined triangles). Exercises diagonal polygon-edge rasterization.
+
+oclk(1)
+
+var BASE:u16 = 3000u16
+var p:u16 = 0u16
+var seed = 1
+var i = 0
+var pass = 0
+
+cpy16(BASE, p)
+loc:gen
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+mlt(seed, 73, seed)
+add(seed, 41, seed)
+put16(seed, p)
+inc16(p)
+inc(i)
+lth(i, 64, to:gen)
+
+col(7)
+pass = 0
+loc:passloop
+cpy16(BASE, p)
+i = 0
+loc:drawloop
+poly(1, 3, p)
+add16(p, 6u16, p)
+inc(i)
+lth(i, 64, to:drawloop)
+inc(pass)
+lth(pass, 4, to:passloop)
+
+ext()

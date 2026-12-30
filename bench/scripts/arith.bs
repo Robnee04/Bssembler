@@ -1,0 +1,23 @@
+; arith.bs — 16-bit arithmetic / branch throughput benchmark.
+; Measures 10,000 iterations of a deterministic 6-instruction loop:
+; ADD16, XOR16, INC16, ADD16, LTH16 (flag), NEQ branch (back to loop).
+; Accumulates a 16-bit checksum and emits it once with out16(acc).
+
+oclk(1)
+
+var K10000:u16 = 10000u16
+var K6363:u16 = 6363u16
+var i:u16 = 0u16
+var acc:u16 = 0u16
+var flag = 0
+
+loc:loop
+add16(acc, i, acc)
+xor16(acc, K6363, acc)
+inc16(i)
+add16(acc, i, acc)
+lth16(i, K10000, flag)
+neq(flag, 0, to:loop)
+
+out16(acc)
+ext()

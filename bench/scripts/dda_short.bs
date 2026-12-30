@@ -1,0 +1,208 @@
+; dda_short.bs — ray grid DDA throughput benchmark (no rendering).
+; 32x32 map at RAM 2048..3071: solid 1-valued border, zero-valued interior.
+; Player starts near the center cell (16,16) facing east (+x):
+;   px = py = 4224 (16.5 cells in 8.8 fixed point), fwd=(127,0), plane=(0,84).
+; Runs 4 frames x 64 rays (cam sweep -126..+126 step 4, same style as raycaster)
+; with the raycaster's integer DDA inner loop and RET16 map lookups.
+; Emits one 16-bit accumulated-distance checksum at the end.
+
+oclk(1)
+
+; --- 16-bit constants ---
+var MAPBASE:u16 = 2048u16
+var K0:u16 = 0u16
+var K1:u16 = 1u16
+var K4:u16 = 4u16
+var K5:u16 = 5u16
+var K7:u16 = 7u16
+var K8:u16 = 8u16
+var K32:u16 = 32u16
+var K255:u16 = 255u16
+var K32767:u16 = 32767u16
+var K32768:u16 = 32768u16
+var K65280:u16 = 65280u16
+var K65504:u16 = 65504u16   ; -32 (one map row in bytes)
+var K65535:u16 = 65535u16
+
+; --- fixed camera (facing east, 32-column map) ---
+var fwdX:u16 = 127u16
+var fwdY:u16 = 0u16
+var planeX:u16 = 0u16
+var planeY:u16 = 84u16
+var px:u16 = 4224u16        ; 16.5 cells * 256
+var py:u16 = 4224u16
+
+; --- DDA scratch (u16) ---
+var rdx:u16 = 0u16
+var rdy:u16 = 0u16
+var absd:u16 = 0u16
+var frac:u16 = 0u16
+var ntmp:u16 = 0u16
+var sideX:u16 = 0u16
+var sideY:u16 = 0u16
+var deltaX:u16 = 0u16
+var deltaY:u16 = 0u16
+var stepX:u16 = 0u16
+var stepY:u16 = 0u16
+var cellX:u16 = 0u16
+var cellY:u16 = 0u16
+var dist:u16 = 0u16
+var rowAddr:u16 = 0u16
+var rowStep:u16 = 0u16
+var addr:u16 = 0u16
+var laddr:u16 = 0u16
+var raddr:u16 = 0u16
+var cam:u16 = 0u16
+var acc:u16 = 0u16
+
+; --- 8-bit variables ---
+var bidx = 0
+var side = 0
+var cell = 0
+var flag = 0
+var rayi = 0
+var frames = 0
+
+; ===============================================================
+; initialize 32x32 map border once (interior already zeroed by reset)
+; ===============================================================
+; top row: 2048..2079
+addr = 2048u16
+bidx = 0
+loc:inittop
+put16(1, addr)
+inc16(addr)
+inc(bidx)
+lth(bidx, 32, to:inittop)
+
+; bottom row: 3040..3071
+addr = 3040u16
+bidx = 0
+loc:initbottom
+put16(1, addr)
+inc16(addr)
+inc(bidx)
+lth(bidx, 32, to:initbottom)
+
+; left/right columns for rows 1..30: 2080..3008 step 32 and 2111..3039 step 32
+laddr = 2080u16
+raddr = 2111u16
+bidx = 0
+loc:initsides
+put16(1, laddr)
+put16(1, raddr)
+add16(laddr, K32, laddr)
+add16(raddr, K32, raddr)
+inc(bidx)
+lth(bidx, 30, to:initsides)
+
+; ===============================================================
+; frames of 64 DDA rays
+; ===============================================================
+frames = 0
+loc:frameloop
+rayi = 0
+cam = 65410u16              ; camera x = -126 (u16 two's complement), +4 per ray
+
+loc:rayloop
+; rayDir = fwd + plane * cam (signed 7.7, >> 7 with sign extension)
+mlt16(planeX, cam, rdx)
+xor16(rdx, K32768, rdx)
+bsr16(rdx, K7)
+add16(rdx, K65280, rdx)
+add16(fwdX, rdx, rdx)
+mlt16(planeY, cam, rdy)
+xor16(rdy, K32768, rdy)
+bsr16(rdy, K7)
+add16(rdy, K65280, rdy)
+add16(fwdY, rdy, rdy)
+
+; ---- X axis DDA setup ----
+cpy16(px, cellX)
+bsr16(cellX, K8)
+and16(px, K255, frac)
+gth16(rdx, K32767, flag)
+eql(flag, 1, to:dxneg)
+cpy16(rdx, absd)
+sub16(K255, frac, ntmp)
+cpy16(K1, stepX)
+jmp(to:dxdone)
+loc:dxneg
+not16(rdx, absd)
+inc16(absd)
+cpy16(frac, ntmp)
+cpy16(K65535, stepX)
+loc:dxdone
+eql16(absd, K0, flag)
+eql(flag, 0, to:dxnz)
+cpy16(K1, absd)
+loc:dxnz
+bsl16(ntmp, K7)
+div16(ntmp, absd, sideX)
+div16(K32768, absd, deltaX)
+
+; ---- Y axis DDA setup ----
+cpy16(py, cellY)
+bsr16(cellY, K8)
+and16(py, K255, frac)
+gth16(rdy, K32767, flag)
+eql(flag, 1, to:dyneg)
+cpy16(rdy, absd)
+sub16(K255, frac, ntmp)
+cpy16(K1, stepY)
+cpy16(K32, rowStep)
+jmp(to:dydone)
+loc:dyneg
+not16(rdy, absd)
+inc16(absd)
+cpy16(frac, ntmp)
+cpy16(K65535, stepY)
+cpy16(K65504, rowStep)
+loc:dydone
+eql16(absd, K0, flag)
+eql(flag, 0, to:dynz)
+cpy16(K1, absd)
+loc:dynz
+bsl16(ntmp, K7)
+div16(ntmp, absd, sideY)
+div16(K32768, absd, deltaY)
+cpy16(cellY, rowAddr)
+bsl16(rowAddr, K5)          ; * 32 columns
+add16(MAPBASE, rowAddr, rowAddr)
+
+; ---- DDA grid walk (solid border guarantees a hit) ----
+loc:dda
+lth16(sideX, sideY, flag)
+eql(flag, 0, to:stepy)
+add16(sideX, deltaX, sideX)
+add16(cellX, stepX, cellX)
+side = 0
+jmp(to:ddacheck)
+loc:stepy
+add16(sideY, deltaY, sideY)
+add16(cellY, stepY, cellY)
+add16(rowAddr, rowStep, rowAddr)
+side = 1
+loc:ddacheck
+add16(rowAddr, cellX, addr)
+ret16(addr, cell)
+eql(cell, 0, to:dda)
+
+; ---- perpendicular distance and checksum ----
+eql(side, 0, to:hitx)
+sub16(sideY, deltaY, dist)
+jmp(to:hitdist)
+loc:hitx
+sub16(sideX, deltaX, dist)
+loc:hitdist
+add16(acc, dist, acc)
+
+add16(cam, K4, cam)
+inc(rayi)
+neq(rayi, 64, to:rayloop)
+
+inc(frames)
+lth(frames, 4, to:frameloop)
+
+out16(acc)
+ext()

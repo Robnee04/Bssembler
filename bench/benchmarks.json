@@ -1,0 +1,31 @@
+{
+  "scale": 4,
+  "timeoutMs": 15000,
+  "benchmarks": [
+    { "id": "arith", "file": "scripts/arith.bs", "kind": "run", "repeats": 5 },
+    { "id": "memory", "file": "scripts/memory.bs", "kind": "run", "repeats": 5 },
+    { "id": "dda_short", "file": "scripts/dda_short.bs", "kind": "run", "repeats": 3 },
+    { "id": "dda_long", "file": "scripts/dda_long.bs", "kind": "run", "repeats": 3 },
+    { "id": "lft_vertical", "file": "scripts/lft_vertical.bs", "kind": "run", "repeats": 4, "flush": true, "hash": true },
+    { "id": "lft_horizontal", "file": "scripts/lft_horizontal.bs", "kind": "run", "repeats": 4, "flush": true, "hash": true },
+    { "id": "lft_mixed", "file": "scripts/lft_mixed.bs", "kind": "run", "repeats": 4, "flush": true, "hash": true },
+    { "id": "wall_columns", "file": "scripts/wall_columns.bs", "kind": "run", "repeats": 4, "flush": true, "hash": true },
+    { "id": "background_poly", "file": "scripts/background_poly.bs", "kind": "run", "repeats": 4, "flush": true, "hash": true },
+    { "id": "poly_fill_tris", "file": "scripts/poly_fill_tris.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "poly_fill_concave", "file": "scripts/poly_fill_concave.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "poly_stroke_tris", "file": "scripts/poly_stroke_tris.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "poly_stroke_clip", "file": "scripts/poly_stroke_clip.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "lft_diagonal", "file": "scripts/lft_diagonal.bs", "kind": "run", "repeats": 5, "flush": true, "hash": true },
+    { "id": "slice_10k", "file": "scripts/slice_10k.bs", "kind": "frames", "frames": 8, "warmup": 2 },
+    { "id": "slice_20k", "file": "scripts/slice_20k.bs", "kind": "frames", "frames": 8, "warmup": 2 },
+    { "id": "slice_30k", "file": "scripts/slice_30k.bs", "kind": "frames", "frames": 8, "warmup": 2 },
+    {
+      "id": "probes",
+      "file": "scripts/probes.bs",
+      "kind": "probes",
+      "address": 3000,
+      "length": 36,
+      "expected": [4, 0, 0, 255, 4, 0, 144, 0, 255, 2, 127, 2, 15, 48, 252, 204, 240, 48, 255, 85, 203, 0, 0, 90, 37, 44, 100, 113, 114, 229, 173, 0, 0, 77, 255, 255]
+    }
+  ]
+}

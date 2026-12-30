@@ -532,7 +532,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
           These instructions change the emulator&rsquo;s live machine settings while a program runs. Each updates the live control in the emulator popup. Reset/Execute re-applies the panel&rsquo;s overclock, target FPS and RAM height values before the program starts again (overclock and RAM height are session-only, while target FPS is saved). Note that <code>FPS16</code> currently writes its rate through to the saved target-FPS setting, so reloading the page before resetting adopts that rate as the new saved default; Reset/Execute in the same session restores the panel&rsquo;s earlier value.
         </p>
         <ul>
-          <li><code>oclk(flag)</code> &mdash; <code>0</code> is normal speed; any nonzero value runs up to 10,000 instructions per step. The Overclock button is highlighted while active.</li>
+          <li><code>oclk(flag)</code> &mdash; <code>0</code> is normal speed; any nonzero value runs in time-budgeted slices (about 75% of a target-FPS frame interval, clamped to 12&ndash;14 ms, or 8 ms for uncapped rAF; hard ceiling 100,000 instructions per slice). The Overclock button is highlighted while active.</li>
           <li><code>fps16(rate)</code> &mdash; sets the target render FPS. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); <code>1-360</code> sets a timer-based target rate, and larger values clamp to 360. It changes rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not real-time <code>TIME16</code> or <code>DLY</code>.</li>
           <li><code>ramh16(rows)</code> &mdash; sets RAM height in rows of 256 bits (32 bytes each). The default 128 rows is 4096 bytes; up to 2048 rows gives 65536 bytes (64 KB). Values above 2048 clamp to 2048 and 0 is ignored. Growing RAM preserves existing memory and zeroes new memory; shrinking truncates high memory. A change is ignored if it would not fit the loaded binary or current cursor.</li>
         </ul>
@@ -1880,7 +1880,7 @@ frame16(frame)</code></pre>
           <h4><code class="op-name">OCLK</code></h4>
           <span class="op-meta">Opcode 90 &middot; 1 operand</span>
         </div>
-        <p>Changes overclock mode while the program runs. <code>0</code> is normal speed (one instruction per timer step); any nonzero value runs up to 10,000 instructions per step. The emulator&rsquo;s Overclock button reflects the live state.</p>
+        <p>Changes overclock mode while the program runs. <code>0</code> is normal speed (one instruction per timer step); any nonzero value runs in time-budgeted slices (about 75% of a target-FPS frame interval, clamped to 12&ndash;14 ms, or 8 ms for uncapped rAF; hard ceiling 100,000 instructions per slice). The emulator&rsquo;s Overclock button reflects the live state.</p>
         <dl class="op-signatures">
           <div><dt>Bscript</dt><dd><code>oclk(flag)</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>OCLK flag</code></dd></div>
@@ -2133,7 +2133,7 @@ out16(x) ; logs 1000</code></pre>
           <h4><code class="op-name">EXE</code><span class="op-legacy-badge">Legacy</span></h4>
           <span class="op-meta">Opcode 28 &middot; 0 operands</span>
         </div>
-        <p>Deprecated placeholder opcode. Executing it raises a browser alert saying <code>EXE is deprecated</code> and does not advance the cursor, so running or stepping repeatedly re-raises the alert (up to 10,000 times per batch when overclocked).</p>
+        <p>Deprecated placeholder opcode. Executing it raises a browser alert saying <code>EXE is deprecated</code> and does not advance the cursor, so running or stepping repeatedly re-raises the alert during an overclocked execution slice.</p>
         <dl class="op-signatures">
           <div><dt>Bscript</dt><dd><code>not a supported API (legacy mnemonic; parser still accepts it if called)</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>EXE</code></dd></div>

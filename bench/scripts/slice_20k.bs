@@ -1,0 +1,22 @@
+; slice_20k.bs — execution-slice frame test (never exits).
+; Each steady-state frame executes exactly 19999 VM instructions:
+;   clr16(i) + 4999 * (add16, inc16, lth16, neq) + syn + jmp = 4*4999 + 3.
+; Uses 60 Hz timer frames and overclocked instruction batches; runner measures SYN.
+
+oclk(1)
+fps16(60)
+
+var KCOUNT:u16 = 4999u16
+var i:u16 = 0u16
+var acc:u16 = 0u16
+var flag = 0
+
+loc:frame
+clr16(i)
+loc:work
+add16(acc, i, acc)
+inc16(i)
+lth16(i, KCOUNT, flag)
+neq(flag, 0, to:work)
+syn()
+jmp(to:frame)

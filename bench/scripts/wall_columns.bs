@@ -1,0 +1,47 @@
+; wall_columns.bs — raycaster-style wall-column drawing benchmark (no DDA).
+; Draws 64 rays x 4 adjacent vertical LFT columns = 256 vertical LFTs.
+; For ray i = 0..63:
+;   height h = 32 + ((i * 13) mod 193), in 32..224;
+;   top = 128 - h/2, bottom = 128 + h/2 (top < bottom, both in 16..240);
+;   color = COL (i & 15);
+;   x = 4*i .. 4*i+3; LFT(x, top, x, bottom).
+; No output; ext() ends the run.
+
+oclk(1)
+
+var seed = 0      ; (i * 13) mod 193
+var rayi = 0      ; 0..63
+var x = 0         ; 0..255, increments 4 per ray
+var h = 0
+var half = 0
+var top = 0
+var bot = 0
+var cidx = 0
+
+loc:rayloop
+add(seed, 32, h)
+bsr(h, half)
+sub(128, half, top)
+add(128, half, bot)
+and(rayi, 15, cidx)
+col(cidx)
+
+lft(x, top, x, bot)
+inc(x)
+lft(x, top, x, bot)
+inc(x)
+lft(x, top, x, bot)
+inc(x)
+lft(x, top, x, bot)
+inc(x)
+
+; seed = (seed + 13) mod 193 (values stay <= 205 before conditional subtract)
+add(seed, 13, seed)
+lth(seed, 193, to:seedok)
+sub(seed, 193, seed)
+loc:seedok
+
+inc(rayi)
+lth(rayi, 64, to:rayloop)
+
+ext()

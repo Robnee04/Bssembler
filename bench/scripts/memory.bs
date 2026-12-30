@@ -1,0 +1,32 @@
+; memory.bs — RAM / pointer throughput benchmark.
+; 8,000 iterations over a 64-byte table at RAM 2048..2111:
+;   AND16(i, 63) -> offset; ADD16(base, offset) -> address; INC8 value;
+;   PUT16(value, address); RET16(address, readback); ADD8 checksum; loop.
+; Emits one 8-bit checksum at the end with out(ck).
+
+oclk(1)
+
+var BASE:u16 = 2048u16
+var MASK:u16 = 63u16
+var K8000:u16 = 8000u16
+var i:u16 = 0u16
+var off:u16 = 0u16
+var addr:u16 = 0u16
+var v = 0
+var r = 0
+var ck = 0
+var flag = 0
+
+loc:loop
+and16(i, MASK, off)
+add16(BASE, off, addr)
+inc(v)
+put16(v, addr)
+ret16(addr, r)
+add(ck, r, ck)
+inc16(i)
+lth16(i, K8000, flag)
+neq(flag, 0, to:loop)
+
+out(ck)
+ext()
