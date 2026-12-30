@@ -103,8 +103,9 @@ function ensureTexPolyBuffers() {
   texPolyPixels = new Uint32Array(texPolyImage.data.buffer);
 }
 
-function getTexPolyTexture(texAddr) {
-  const bankBase = romBank * ROM_BANK_SIZE;
+function getTexPolyTexture(texAddr, bank) {
+  const bankIndex = bank === undefined ? romBank : (bank & 0xFF);
+  const bankBase = bankIndex * ROM_BANK_SIZE;
   const key = bankBase + texAddr;
   if (texPolyCache.has(key)) return texPolyCache.get(key);
   let tex = null;
@@ -1324,6 +1325,7 @@ const OP_RECT = CMDs.indexOf("RECT");
 const OP_TXCOL = CMDs.indexOf("TXCOL");
 const OP_HALT = CMDs.indexOf("HALT");
 const OP_TEXPOLY = CMDs.indexOf("TEXPOLY");
+const OP_TEXMESHDEF = CMDs.indexOf("TEXMESHDEF");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -2076,6 +2078,19 @@ function execute() {
         readPointerNum(cursor+4)
       );
       cursor+=5;
+    break;
+    case OP_TEXMESHDEF://TEXMESHDEF
+      r3dTexMeshDefine(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointer16Num(cursor+4),
+        readPointer16Num(cursor+5),
+        readPointer16Num(cursor+6),
+        readPointerNum(cursor+7),
+        readPointer16Num(cursor+8)
+      );
+      cursor+=9;
     break;
     case OP_HALT: {
       // Debug breakpoint: leave the cursor on the next instruction so Step or
@@ -2857,6 +2872,7 @@ const R3D_DIFFUSE = 0.65;
 const R3D_TAU = Math.PI * 2;
 const R3D_VERT_BYTES = 6;      // 3 signed 16-bit little-endian fixed-point values
 const R3D_TRI_BYTES = 9;       // 3 u16 LE indices + R, G, B
+const R3D_UV_BYTES = 12;       // 3 corners * (u, v) u16 LE Q12.4 texel coordinates
 const R3D_LIGHT_X = -0.35;
 const R3D_LIGHT_Y = 0.80;
 const R3D_LIGHT_Z = -0.45;
@@ -2872,9 +2888,14 @@ const r3dView = new Float64Array(65536 * 3);
 const r3dClipX = new Float64Array(8);
 const r3dClipY = new Float64Array(8);
 const r3dClipZ = new Float64Array(8);
+const r3dClipU = new Float64Array(8);
+const r3dClipV = new Float64Array(8);
 const r3dTriX = new Float64Array(3);
 const r3dTriY = new Float64Array(3);
 const r3dTriZ = new Float64Array(3);
+const r3dTriU = new Float64Array(3);
+const r3dTriV = new Float64Array(3);
+const r3dTexPalette = new Uint32Array(16);
 
 const r3dScene = {
   cx: 0, cy: 0, cz: 0,
@@ -2950,6 +2971,43 @@ function r3dMeshDefine(slot, vaddr, vcount, taddr, tcount) {
     colors[i * 3 + 2]  = readByteNum(a + 8);
   }
   r3dMeshes[slot] = { vcount, tcount, verts, indices, colors };
+}
+
+function r3dTexMeshDefine(slot, vaddr, vcount, taddr, tcount, uvaddr, texBank, texAddr) {
+  if(slot < 0 || slot >= R3D_SLOTS) return;
+  if(vcount < 0 || tcount < 0 || vcount > 65535 || tcount > 65535) return;
+  if(texBank < 0 || texBank > 255 || texAddr < 0 || texAddr > 0xFFFF) return;
+  const ramBytes = (width * height) >> 3;
+  if(vaddr < 0 || taddr < 0 || uvaddr < 0) return;
+  if(vaddr + vcount * R3D_VERT_BYTES > ramBytes) return;
+  if(taddr + tcount * R3D_TRI_BYTES > ramBytes) return;
+  if(uvaddr + tcount * R3D_UV_BYTES > ramBytes) return;
+  const verts = new Float64Array(vcount * 3);
+  for(let i = 0, a = vaddr; i < vcount; i++, a += R3D_VERT_BYTES) {
+    verts[i * 3]     = r3dReadFixed16(a) / 256;
+    verts[i * 3 + 1] = r3dReadFixed16(a + 2) / 256;
+    verts[i * 3 + 2] = r3dReadFixed16(a + 4) / 256;
+  }
+  const indices = new Uint16Array(tcount * 3);
+  const colors = new Uint8Array(tcount * 3);
+  for(let i = 0, a = taddr; i < tcount; i++, a += R3D_TRI_BYTES) {
+    indices[i * 3]     = readByteNum(a) | (readByteNum(a + 1) << 8);
+    indices[i * 3 + 1] = readByteNum(a + 2) | (readByteNum(a + 3) << 8);
+    indices[i * 3 + 2] = readByteNum(a + 4) | (readByteNum(a + 5) << 8);
+    colors[i * 3]      = readByteNum(a + 6);
+    colors[i * 3 + 1]  = readByteNum(a + 7);
+    colors[i * 3 + 2]  = readByteNum(a + 8);
+  }
+  const uvs = new Float64Array(tcount * 6);
+  for(let i = 0, a = uvaddr; i < tcount; i++, a += R3D_UV_BYTES) {
+    for(let j = 0; j < 6; j++) {
+      uvs[i * 6 + j] = (readByteNum(a + j * 2) | (readByteNum(a + j * 2 + 1) << 8)) / 16;
+    }
+  }
+  r3dMeshes[slot] = {
+    vcount, tcount, verts, indices, colors,
+    textured: true, uvs, texBank, texAddr
+  };
 }
 
 function r3dBeginScene(x16, y16, z16, yawByte, pitchByte, fovByte) {
@@ -3056,6 +3114,143 @@ function r3dRenderTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, color) {
   }
 }
 
+function r3dBuildTexturePalette(tex, shade) {
+  const colors = tex.colors;
+  const paletteBase = tex.paletteBase;
+  for(let i = 0; i < colors; i++) {
+    const p = paletteBase + i * 3;
+    let r = (romImage[p] * shade) | 0;
+    let g = (romImage[p + 1] * shade) | 0;
+    let b = (romImage[p + 2] * shade) | 0;
+    if(r > 255) r = 255;
+    if(g > 255) g = 255;
+    if(b > 255) b = 255;
+    r3dTexPalette[i] = r3dPack(r, g, b);
+  }
+}
+
+// Textured variant of r3dRaster: perspective-correct UV interpolation with a
+// per-face shaded palette, sharing the same depth test and coverage rules.
+function r3dRasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, tex) {
+  let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+  if(area >= -1e-9) return;
+  let t = x1; x1 = x2; x2 = t;
+  t = y1; y1 = y2; y2 = t;
+  t = z1; z1 = z2; z2 = t;
+  t = u1; u1 = u2; u2 = t;
+  t = v1; v1 = v2; v2 = t;
+  area = -area;
+  let minX = Math.floor(Math.min(x0, x1, x2));
+  let maxX = Math.ceil(Math.max(x0, x1, x2));
+  let minY = Math.floor(Math.min(y0, y1, y2));
+  let maxY = Math.ceil(Math.max(y0, y1, y2));
+  if(maxX < 0 || maxY < 0 || minX > 255 || minY > 255) return;
+  if(minX < 0) minX = 0;
+  if(minY < 0) minY = 0;
+  if(maxX > 255) maxX = 255;
+  if(maxY > 255) maxY = 255;
+  const d0x = -(y2 - y1), d0y = x2 - x1;
+  const d1x = -(y0 - y2), d1y = x0 - x2;
+  const d2x = -(y1 - y0), d2y = x1 - x0;
+  const iz0 = z0 / area, iz1 = z1 / area, iz2 = z2 / area;
+  const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
+  const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
+  const mode = tex.mode;
+  const widthMask = tex.widthMask;
+  const heightMask = tex.heightMask;
+  const rowBytes = tex.rowBytes;
+  const dataBase = tex.dataBase;
+  const palette = r3dTexPalette;
+  const rom = romImage;
+  const pixels = r3dPixels;
+  const depth = r3dDepth;
+  for(let y = minY; y <= maxY; y++) {
+    const py = y + 0.5;
+    const px = minX + 0.5;
+    let w0 = d0y * (py - y1) + d0x * (px - x1);
+    let w1 = d1y * (py - y2) + d1x * (px - x2);
+    let w2 = d2y * (py - y0) + d2x * (px - x0);
+    let idx = y * R3D_SIZE + minX;
+    for(let x = minX; x <= maxX; x++, idx++) {
+      if(w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
+        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+        if(iz > depth[idx]) {
+          const u = (w0 * uz0 + w1 * uz1 + w2 * uz2) / iz;
+          const v = (w0 * vz0 + w1 * vz1 + w2 * vz2) / iz;
+          const tx = Math.floor(u) & widthMask;
+          const ty = Math.floor(v) & heightMask;
+          const row = dataBase + ty * rowBytes;
+          let ti;
+          if(mode === 0) {
+            const packed = rom[row + (tx >> 3)];
+            ti = (packed >> (7 - (tx & 7))) & 1;
+          } else if(mode === 1) {
+            const packed = rom[row + (tx >> 2)];
+            ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
+          } else {
+            const packed = rom[row + (tx >> 1)];
+            ti = (tx & 1) ? (packed & 15) : (packed >> 4);
+          }
+          depth[idx] = iz;
+          pixels[idx] = palette[ti];
+        }
+      }
+      w0 += d0x; w1 += d1x; w2 += d2x;
+    }
+  }
+}
+
+function r3dEmitTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex) {
+  const focal = r3dScene.focal;
+  const x0 = 128 + focal * ax / az, y0 = 128 - focal * ay / az, z0 = 1 / az;
+  const x1 = 128 + focal * bx / bz, y1 = 128 - focal * by / bz, z1 = 1 / bz;
+  const x2 = 128 + focal * cx / cz, y2 = 128 - focal * cy / cz, z2 = 1 / cz;
+  r3dRasterTextured(x0, y0, z0, au, av, x1, y1, z1, bu, bv, x2, y2, z2, cu, cv, tex);
+}
+
+function r3dRenderTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex) {
+  if(az >= R3D_NEAR && bz >= R3D_NEAR && cz >= R3D_NEAR) {
+    r3dEmitTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex);
+    return;
+  }
+  if(az < R3D_NEAR && bz < R3D_NEAR && cz < R3D_NEAR) return;
+  // Sutherland-Hodgman clip against z >= R3D_NEAR, carrying UVs along.
+  const px = r3dTriX, py = r3dTriY, pz = r3dTriZ;
+  const pu = r3dTriU, pv = r3dTriV;
+  px[0] = ax; py[0] = ay; pz[0] = az; pu[0] = au; pv[0] = av;
+  px[1] = bx; py[1] = by; pz[1] = bz; pu[1] = bu; pv[1] = bv;
+  px[2] = cx; py[2] = cy; pz[2] = cz; pu[2] = cu; pv[2] = cv;
+  const qx = r3dClipX, qy = r3dClipY, qz = r3dClipZ;
+  const qu = r3dClipU, qv = r3dClipV;
+  let count = 0;
+  for(let i = 0; i < 3; i++) {
+    const j = i === 2 ? 0 : i + 1;
+    const azIn = pz[i] >= R3D_NEAR, bzIn = pz[j] >= R3D_NEAR;
+    if(azIn) {
+      qx[count] = px[i]; qy[count] = py[i]; qz[count] = pz[i];
+      qu[count] = pu[i]; qv[count] = pv[i];
+      count++;
+    }
+    if(azIn !== bzIn) {
+      const t = (R3D_NEAR - pz[i]) / (pz[j] - pz[i]);
+      qx[count] = px[i] + (px[j] - px[i]) * t;
+      qy[count] = py[i] + (py[j] - py[i]) * t;
+      qz[count] = R3D_NEAR;
+      qu[count] = pu[i] + (pu[j] - pu[i]) * t;
+      qv[count] = pv[i] + (pv[j] - pv[i]) * t;
+      count++;
+    }
+  }
+  for(let i = 1; i + 1 < count; i++) {
+    r3dEmitTexturedTriangle(
+      qx[0], qy[0], qz[0], qu[0], qv[0],
+      qx[i], qy[i], qz[i], qu[i], qv[i],
+      qx[i + 1], qy[i + 1], qz[i + 1], qu[i + 1], qv[i + 1],
+      tex
+    );
+  }
+}
+
 function r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz) {
   const ux = bx - ax, uy = by - ay, uz = bz - az;
   const vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -3077,6 +3272,12 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
   if(!mesh) return;
   const vcount = mesh.vcount, tcount = mesh.tcount;
   if(vcount === 0 || tcount === 0) return;
+  const textured = !!mesh.textured;
+  let tex = null;
+  if(textured) {
+    tex = getTexPolyTexture(mesh.texAddr, mesh.texBank);
+    if(!tex) return;
+  }
   const sc = r3dScene;
   const ox = signed16(x16) / 256, oy = signed16(y16) / 256, oz = signed16(z16) / 256;
   const scale = scale16 / 256;
@@ -3120,6 +3321,7 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
     view[o + 2] = a20 * vx + a21 * vy + a22 * vz + tz;
   }
   const indices = mesh.indices, colors = mesh.colors;
+  const uvs = mesh.uvs;
   for(let t = 0, o = 0; t < tcount; t++, o += 3) {
     const i0 = indices[o], i1 = indices[o + 1], i2 = indices[o + 2];
     if(i0 >= vcount || i1 >= vcount || i2 >= vcount) continue;
@@ -3128,13 +3330,24 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
     const bx = view[p1], by = view[p1 + 1], bz = view[p1 + 2];
     const cx = view[p2], cy = view[p2 + 1], cz = view[p2 + 2];
     const shade = r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz);
-    let cr8 = (colors[o] * shade) | 0;
-    let cg8 = (colors[o + 1] * shade) | 0;
-    let cb8 = (colors[o + 2] * shade) | 0;
-    if(cr8 > 255) cr8 = 255;
-    if(cg8 > 255) cg8 = 255;
-    if(cb8 > 255) cb8 = 255;
-    r3dRenderTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, r3dPack(cr8, cg8, cb8));
+    if(textured) {
+      const uo = t * 6;
+      r3dBuildTexturePalette(tex, shade);
+      r3dRenderTexturedTriangle(
+        ax, ay, az, uvs[uo], uvs[uo + 1],
+        bx, by, bz, uvs[uo + 2], uvs[uo + 3],
+        cx, cy, cz, uvs[uo + 4], uvs[uo + 5],
+        tex
+      );
+    } else {
+      let cr8 = (colors[o] * shade) | 0;
+      let cg8 = (colors[o + 1] * shade) | 0;
+      let cb8 = (colors[o + 2] * shade) | 0;
+      if(cr8 > 255) cr8 = 255;
+      if(cg8 > 255) cg8 = 255;
+      if(cb8 > 255) cb8 = 255;
+      r3dRenderTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, r3dPack(cr8, cg8, cb8));
+    }
   }
 }
 

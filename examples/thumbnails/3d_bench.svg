@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1b24"/><stop offset="1" stop-color="#060b10"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <g fill="none" stroke="#45d4ff" stroke-width="1.5" opacity=".9">
+      <line x1="160" y1="90" x2="230.0" y2="90.0"/><line x1="160" y1="90" x2="225.8" y2="111.2"/><line x1="160" y1="90" x2="213.6" y2="129.9"/><line x1="160" y1="90" x2="195.0" y2="143.7"/><line x1="160" y1="90" x2="172.2" y2="151.1"/><line x1="160" y1="90" x2="147.8" y2="151.1"/><line x1="160" y1="90" x2="125.0" y2="143.7"/><line x1="160" y1="90" x2="106.4" y2="129.9"/><line x1="160" y1="90" x2="94.2" y2="111.2"/><line x1="160" y1="90" x2="90.0" y2="90.0"/><line x1="160" y1="90" x2="94.2" y2="68.8"/><line x1="160" y1="90" x2="106.4" y2="50.1"/><line x1="160" y1="90" x2="125.0" y2="36.3"/><line x1="160" y1="90" x2="147.8" y2="28.9"/><line x1="160" y1="90" x2="172.2" y2="28.9"/><line x1="160" y1="90" x2="195.0" y2="36.3"/><line x1="160" y1="90" x2="213.6" y2="50.1"/><line x1="160" y1="90" x2="225.8" y2="68.8"/>
+      <ellipse cx="160" cy="90" rx="72" ry="60" stroke="#9af2ff" stroke-width="2"/><ellipse cx="160" cy="90" rx="42" ry="60" stroke="#45d4ff"/>
+    </g>
+    <g fill="#0e1b24"><polygon points="160,36 213,63 182,94"/><polygon points="160,36 107,63 138,94"/><polygon points="160,144 213,117 182,86"/><polygon points="160,144 107,117 138,86"/></g>
+    <text x="12" y="20" fill="#b9f6ff" font-family="Consolas,monospace" font-size="12">3D BENCH · 320 TRIANGLES</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

@@ -1,0 +1,41 @@
+; Sprite drawing starter: an 8x8 1bpp texture written into RAM at boot and
+; drawn with TEX16. The bitmap is a simple smiling face.
+
+oclk(1)
+fps16(60)
+
+var x = 0
+var y = 0
+var dx = 1
+var dy = 1
+
+; 8x8 smiley (8 bytes, MSB-first row order) at RAM address 4096.
+put16(0x3C, 4096u16)
+put16(0x42, 4097u16)
+put16(0xA5, 4098u16)
+put16(0x99, 4099u16)
+put16(0x99, 4100u16)
+put16(0xA5, 4101u16)
+put16(0x42, 4102u16)
+put16(0x3C, 4103u16)
+
+loc:frame
+  clb()
+  rgb(90, 210, 255)
+  tex16(x, y, 8, 8, 4096u16)
+  add(x, dx, x)
+  add(y, dy, y)
+  gth(x, 247, to:flip_x)
+  lth(x, 1, to:flip_x)
+  jmp(to:check_y)
+  loc:flip_x
+  sub(0, dx, dx)
+  loc:check_y
+  gth(y, 247, to:flip_y)
+  lth(y, 1, to:flip_y)
+  jmp(to:done)
+  loc:flip_y
+  sub(0, dy, dy)
+  loc:done
+  syn()
+  jmp(to:frame)

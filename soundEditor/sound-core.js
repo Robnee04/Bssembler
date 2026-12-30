@@ -1,0 +1,1856 @@
+/* Bssembler Sound Studio core: project model, packing, and Bscript export.
+ * Works as a classic browser script (window.BssSoundCore) and as a Node
+ * CommonJS module for headless tests.
+ */
+(function (root) {
+  'use strict';
+
+  var FORMAT = 'bssound';
+  var VERSION = 1;
+  var SOUND_CHANNELS = 5;
+  var SOUND_WAVES = ['square', 'sawtooth', 'triangle', 'noise', 'sine'];
+  var WAVE_LABELS = ['Square', 'Sawtooth', 'Triangle', 'Noise', 'Sine'];
+  var WAVE_SHORT = ['SQR', 'SAW', 'TRI', 'NOI', 'SIN'];
+  var NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var ROLE_LABELS = { music: 'Music', sfx: 'SFX', reserved: 'Reserved' };
+  var ROLES = ['music', 'sfx', 'reserved'];
+  var MS_PER_TICK = 10;
+  var MAX_TICKS = 255;
+  var MAX_ROWS = 128;
+  var DEFAULT_ROWS = 16;
+  var DEFAULT_STEP_TICKS = 12;
+  var DEFAULT_BASE = 3200;
+
+  var CHANNEL_COLORS = ['#ffb86b', '#5da5ff', '#c792ea', '#ff6b9d', '#4fd6be'];
+
+  // Must stay in sync with the ARGs table in ../sketch.js (order defines opcodes).
+  var ARGS = {
+    'EXT': 0, 'SET': 2, 'CLR': 0, 'CPY': 2, 'ADD': 3, 'MLT': 3, 'INC': 1, 'JMP': 1,
+    'BMP': -3, 'CLB': 0, 'OUT': 1, 'INP': 1, 'DLY': 1, 'IPT': 6, 'STR': 0, 'GET': 0,
+    'SUB': 3, 'PUT': 3, 'RET': 3, 'EQL': 3, 'LFT': 4, 'LTH': 3, 'GTH': 3, 'DEC': 1,
+    'BTN': 2, 'RND': 3, 'BSL': 2, 'BSR': 2, 'EXE': 0, 'PNT': 2, 'TEX': 6, 'TXT': 3,
+    'DLT': 1, 'SYN': 0, 'COL': 1, 'RGB': 3, 'PSH': 1, 'POP': 0, 'NEQ': 3, 'SIN': 2,
+    'COS': 2, 'MPOS': 2, 'MBTN': 2, 'SND': 4, 'SET16': 3, 'CLR16': 1, 'CPY16': 2,
+    'INC16': 1, 'DEC16': 1, 'ADD16': 3, 'SUB16': 3, 'MLT16': 3, 'BSL16': 2, 'BSR16': 2,
+    'EQL16': 3, 'NEQ16': 3, 'LTH16': 3, 'GTH16': 3, 'INP16': 1, 'OUT16': 1,
+    'IPT16': 3, 'PUT16': 2, 'RET16': 2, 'TEX16': 5, 'TXT16': 4, 'PXL': 5, 'XPT16': 3,
+    'GPBTN': 3, 'GPJOY': 3, 'POLY': 3, 'POLYAT': 5, 'SNDC': 4, 'WAVE': 2, 'AND': 3,
+    'OR': 3, 'XOR': 3, 'NOT': 2, 'DIV': 3, 'MOD': 3, 'AND16': 3, 'OR16': 3, 'XOR16': 3,
+    'NOT16': 2, 'DIV16': 3, 'MOD16': 3, 'RND16': 3, 'SIN16': 2, 'COS16': 2,
+    'TIME16': 1, 'FRAME16': 1, 'OCLK': 1, 'FPS16': 1, 'RAMH16': 1, 'FONT': 1, 'ROMB': 1,
+    'MESHDEF': 5, 'SCENE': 6, 'MESH': 8, 'MSHOW': 0, 'RECT': 4, 'TXCOL': 7,
+    'HALT': 0, 'TEXPOLY': 4, 'TEXMESHDEF': 8,
+  };
+  var CMDS = Object.keys(ARGS);
+
+  // ---------------------------------------------------------------------------
+  // Small utilities
+  // ---------------------------------------------------------------------------
+
+  function clamp(n, min, max) {
+    n = Number(n);
+    if (!Number.isFinite(n)) n = min;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  }
+
+  function asInt(value, fallback, min, max) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) n = fallback;
+    n = Math.round(n);
+    if (min != null && n < min) n = min;
+    if (max != null && n > max) n = max;
+    return n;
+  }
+
+  function cleanText(value, fallback, maxLen) {
+    if (value == null) return fallback;
+    var s = String(value).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s) return fallback;
+    if (maxLen && s.length > maxLen) s = s.slice(0, maxLen).trim();
+    return s || fallback;
+  }
+
+  function cleanComment(value) {
+    return String(value == null ? '' : value).replace(/[\r\n]+/g, ' ').replace(/;/g, ',').trim();
+  }
+
+  function cleanId(value) {
+    if (value == null) return '';
+    var s = String(value).trim();
+    if (!/^[A-Za-z0-9_-]{1,24}$/.test(s)) return '';
+    return s;
+  }
+
+  function uniqueId(base, used) {
+    var id = base;
+    var n = 2;
+    while (used[id]) {
+      id = base + '_' + n;
+      n++;
+    }
+    used[id] = true;
+    return id;
+  }
+
+  function nextId(prefix, used) {
+    var n = 1;
+    while (used[prefix + n]) n++;
+    var id = prefix + n;
+    used[id] = true;
+    return id;
+  }
+
+  function clampBase(v, fallback) {
+    return asInt(v, fallback == null ? DEFAULT_BASE : fallback, 0, 65535);
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function hex(n, width) {
+    var s = (Math.round(Number(n)) || 0).toString(16).toUpperCase();
+    while (s.length < (width || 4)) s = '0' + s;
+    return s;
+  }
+
+  function pad(n, width) {
+    var s = String(n);
+    while (s.length < width) s = '0' + s;
+    return s;
+  }
+
+  function slugify(text, fallback) {
+    var s = String(text == null ? '' : text).toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s || (fallback || 'sound-project');
+  }
+
+  function bytesToBase64(bytes) {
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + chunk)));
+    }
+    if (typeof btoa === 'function') return btoa(bin);
+    if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+    throw new Error('No base64 encoder available');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data model
+  // ---------------------------------------------------------------------------
+
+  function normalizeCell(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var note = Number(raw.note);
+    if (!Number.isFinite(note)) return null;
+    var wave = null;
+    if (raw.wave !== null && raw.wave !== undefined && raw.wave !== '') {
+      var w = Number(raw.wave);
+      if (Number.isFinite(w)) wave = clamp(w, 0, 4);
+    }
+    return {
+      note: asInt(note, 0, 0, 11),
+      octave: asInt(raw.octave, 4, 0, 8),
+      duration: asInt(raw.duration, 10, 1, MAX_TICKS),
+      wave: wave,
+    };
+  }
+
+  function makeCell(note, octave, duration, wave) {
+    return normalizeCell({
+      note: note, octave: octave, duration: duration,
+      wave: wave === undefined ? null : wave,
+    });
+  }
+
+  function emptyRow() {
+    return [null, null, null, null, null];
+  }
+
+  function createPattern(id, name, rows) {
+    var out = [];
+    for (var r = 0; r < rows; r++) out.push(emptyRow());
+    return { id: id, name: name, rows: out };
+  }
+
+  function normalizePattern(raw, index, rowsPerPattern, usedIds) {
+    var baseId = cleanId(raw && raw.id) || ('p' + (index + 1));
+    var id = uniqueId(baseId, usedIds);
+    var name = cleanText(raw && raw.name, 'Pattern ' + (index + 1), 40);
+    var srcRows = raw && Array.isArray(raw.rows) ? raw.rows : [];
+    var rows = [];
+    for (var r = 0; r < rowsPerPattern; r++) {
+      var outRow = [];
+      var srcRow = Array.isArray(srcRows[r]) ? srcRows[r] : [];
+      for (var c = 0; c < SOUND_CHANNELS; c++) {
+        var cell = normalizeCell(srcRow[c]);
+        outRow.push(cell);
+      }
+      rows.push(outRow);
+    }
+    return { id: id, name: name, rows: rows };
+  }
+
+  function normalizeSfxEvent(raw, channelWaves) {
+    if (!raw || typeof raw !== 'object') return null;
+    var channel = asInt(raw.channel, 0, 0, 4);
+    var wave = null;
+    if (raw.wave !== null && raw.wave !== undefined && raw.wave !== '') {
+      var w = Number(raw.wave);
+      if (Number.isFinite(w)) wave = clamp(w, 0, 4);
+    }
+    return {
+      delay: asInt(raw.delay, 0, 0, MAX_TICKS),
+      channel: channel,
+      note: asInt(raw.note, 9, 0, 11),
+      octave: asInt(raw.octave, 4, 0, 8),
+      duration: asInt(raw.duration, 10, 1, MAX_TICKS),
+      wave: wave,
+    };
+  }
+
+  function normalizeSfx(raw, index, usedIds, channelWaves) {
+    var baseId = cleanId(raw && raw.id) || ('s' + (index + 1));
+    var id = uniqueId(baseId, usedIds);
+    var name = cleanText(raw && raw.name, 'SFX ' + (index + 1), 40);
+    var desc = cleanText(raw && raw.description, '', 160);
+    var srcEvents = raw && Array.isArray(raw.events) ? raw.events : [];
+    var events = [];
+    for (var i = 0; i < srcEvents.length && i < 512; i++) {
+      var ev = normalizeSfxEvent(srcEvents[i], channelWaves);
+      if (ev) events.push(ev);
+    }
+    return { id: id, name: name, description: desc, events: events };
+  }
+
+  function normalizeProject(raw) {
+    var src = raw && typeof raw === 'object' ? raw : {};
+    var rowsPerPattern = asInt(src.rowsPerPattern, DEFAULT_ROWS, 1, MAX_ROWS);
+    var stepTicks = asInt(src.stepTicks, DEFAULT_STEP_TICKS, 1, MAX_TICKS);
+    var title = cleanText(src.title, 'Untitled song', 80);
+
+    var wavesSrc = Array.isArray(src.channelWaves) ? src.channelWaves : [];
+    var channelWaves = [];
+    for (var c = 0; c < SOUND_CHANNELS; c++) {
+      channelWaves.push(asInt(wavesSrc[c], c, 0, 4));
+    }
+
+    var rolesSrc = Array.isArray(src.channelRoles) ? src.channelRoles : [];
+    var channelRoles = [];
+    for (var cr = 0; cr < SOUND_CHANNELS; cr++) {
+      var role = String(rolesSrc[cr] || 'music').toLowerCase();
+      if (ROLES.indexOf(role) === -1) role = 'music';
+      channelRoles.push(role);
+    }
+
+    var srcPatterns = Array.isArray(src.patterns) && src.patterns.length ? src.patterns : [];
+    if (!srcPatterns.length) {
+      srcPatterns = [{ id: 'p1', name: 'Pattern A', rows: [] }];
+    }
+    if (srcPatterns.length > 255) srcPatterns = srcPatterns.slice(0, 255);
+    var patternIds = {};
+    var patterns = [];
+    for (var p = 0; p < srcPatterns.length; p++) {
+      patterns.push(normalizePattern(srcPatterns[p], p, rowsPerPattern, patternIds));
+    }
+    var patternSet = {};
+    for (var pi = 0; pi < patterns.length; pi++) patternSet[patterns[pi].id] = patterns[pi];
+
+    var srcOrder = Array.isArray(src.order) ? src.order : [];
+    var order = [];
+    for (var oi = 0; oi < srcOrder.length && order.length < 255; oi++) {
+      var ref = srcOrder[oi];
+      var pid = '';
+      if (typeof ref === 'string') pid = ref;
+      else if (Number.isInteger(ref) && patterns[ref]) pid = patterns[ref].id;
+      if (pid && patternSet[pid]) order.push(pid);
+    }
+    if (!order.length) order.push(patterns[0].id);
+
+    var srcSfx = Array.isArray(src.sfx) ? src.sfx : [];
+    if (srcSfx.length > 255) srcSfx = srcSfx.slice(0, 255);
+    var sfxIds = {};
+    var sfx = [];
+    for (var s = 0; s < srcSfx.length; s++) {
+      sfx.push(normalizeSfx(srcSfx[s], s, sfxIds, channelWaves));
+    }
+
+    var expSrc = src.export && typeof src.export === 'object' ? src.export : {};
+    var exp = {
+      songBase: clampBase(expSrc.songBase, DEFAULT_BASE),
+      songBank: asInt(expSrc.songBank, 0, 0, 255),
+      songRomOffset: asInt(expSrc.songRomOffset, 0, 0, 65535),
+      sfxBase: clampBase(expSrc.sfxBase, DEFAULT_BASE),
+      sfxBank: asInt(expSrc.sfxBank, 0, 0, 255),
+      sfxRomOffset: asInt(expSrc.sfxRomOffset, 0, 0, 65535),
+    };
+
+    return {
+      format: FORMAT,
+      version: VERSION,
+      title: title,
+      stepTicks: stepTicks,
+      rowsPerPattern: rowsPerPattern,
+      loop: src.loop !== false,
+      channelWaves: channelWaves,
+      channelRoles: channelRoles,
+      patterns: patterns,
+      order: order,
+      sfx: sfx,
+      export: exp,
+    };
+  }
+
+  function createProject() {
+    return normalizeProject({
+      title: 'Untitled song',
+      stepTicks: DEFAULT_STEP_TICKS,
+      rowsPerPattern: DEFAULT_ROWS,
+      loop: true,
+      channelWaves: [0, 1, 2, 3, 4],
+      channelRoles: ['music', 'music', 'music', 'music', 'music'],
+      patterns: [{ id: 'p1', name: 'Pattern A' }],
+      order: ['p1'],
+      sfx: [],
+      export: {},
+    });
+  }
+
+  function buildDemoPatternA() {
+    var rows = [];
+    for (var r = 0; r < DEFAULT_ROWS; r++) rows.push(emptyRow());
+    // ch0 triangle bass: C2 / C2 / G2 / G2 (ringing per beat)
+    rows[0][0] = makeCell(0, 2, 18);
+    rows[4][0] = makeCell(0, 2, 18);
+    rows[8][0] = makeCell(7, 2, 18);
+    rows[12][0] = makeCell(7, 2, 18);
+    // ch1 square arpeggio, every 2 rows
+    var arpA = [[0, 4, 10], [4, 4, 10], [7, 4, 10], [0, 5, 10], [7, 4, 10], [4, 4, 10], [0, 4, 10], [4, 4, 10]];
+    for (var a = 0; a < arpA.length; a++) {
+      rows[a * 2][1] = makeCell(arpA[a][0], arpA[a][1], arpA[a][2]);
+    }
+    // ch2 sine lead
+    rows[0][2] = makeCell(4, 5, 30);
+    rows[4][2] = makeCell(2, 5, 30);
+    rows[8][2] = makeCell(0, 5, 30);
+    rows[12][2] = makeCell(7, 4, 30);
+    // ch3 noise drums
+    rows[0][3] = makeCell(9, 3, 7);
+    rows[2][3] = makeCell(0, 8, 2);
+    rows[4][3] = makeCell(4, 5, 5);
+    rows[6][3] = makeCell(0, 8, 2);
+    rows[8][3] = makeCell(9, 3, 7);
+    rows[10][3] = makeCell(0, 8, 2);
+    rows[12][3] = makeCell(4, 5, 5);
+    rows[14][3] = makeCell(0, 8, 2);
+    // ch4 saw pad
+    rows[0][4] = makeCell(0, 3, 30);
+    rows[8][4] = makeCell(7, 3, 30);
+    return { id: 'p1', name: 'Verse', rows: rows };
+  }
+
+  function buildDemoPatternB() {
+    var rows = [];
+    for (var r = 0; r < DEFAULT_ROWS; r++) rows.push(emptyRow());
+    // F / C bass movement
+    rows[0][0] = makeCell(5, 2, 18);
+    rows[4][0] = makeCell(5, 2, 18);
+    rows[8][0] = makeCell(0, 3, 18);
+    rows[12][0] = makeCell(0, 3, 18);
+    // F major arpeggio
+    var arpB = [[5, 4, 10], [9, 4, 10], [0, 5, 10], [5, 5, 10], [0, 5, 10], [9, 4, 10], [5, 4, 10], [9, 4, 10]];
+    for (var a = 0; a < arpB.length; a++) {
+      rows[a * 2][1] = makeCell(arpB[a][0], arpB[a][1], arpB[a][2]);
+    }
+    // lead variation
+    rows[0][2] = makeCell(9, 4, 30);
+    rows[4][2] = makeCell(0, 5, 30);
+    rows[8][2] = makeCell(5, 5, 30);
+    rows[12][2] = makeCell(4, 5, 30);
+    // drums same groove, last bar variation
+    rows[0][3] = makeCell(9, 3, 7);
+    rows[2][3] = makeCell(0, 8, 2);
+    rows[4][3] = makeCell(4, 5, 5);
+    rows[6][3] = makeCell(0, 8, 2);
+    rows[8][3] = makeCell(9, 3, 7);
+    rows[10][3] = makeCell(0, 8, 2);
+    rows[12][3] = makeCell(4, 5, 5);
+    rows[14][3] = makeCell(0, 8, 2);
+    // pad shift
+    rows[0][4] = makeCell(5, 3, 30);
+    rows[8][4] = makeCell(0, 4, 30);
+    return { id: 'p2', name: 'Lift', rows: rows };
+  }
+
+  function createDemoProject() {
+    return normalizeProject({
+      title: 'Neon Drive',
+      stepTicks: 12,
+      rowsPerPattern: DEFAULT_ROWS,
+      loop: true,
+      channelWaves: [2, 0, 4, 3, 1],
+      channelRoles: ['music', 'music', 'music', 'music', 'music'],
+      patterns: [buildDemoPatternA(), buildDemoPatternB()],
+      order: ['p1', 'p2', 'p1', 'p2'],
+      sfx: [
+        {
+          id: 'pickup', name: 'Pickup', description: 'Quick rising square arpeggio.',
+          events: [
+            { delay: 0, channel: 1, note: 0, octave: 5, duration: 4, wave: 0 },
+            { delay: 2, channel: 1, note: 4, octave: 5, duration: 4, wave: 0 },
+            { delay: 4, channel: 1, note: 7, octave: 5, duration: 8, wave: 0 },
+          ],
+        },
+        {
+          id: 'laser', name: 'Laser', description: 'Short saw falling zap.',
+          events: [
+            { delay: 0, channel: 4, note: 9, octave: 5, duration: 12, wave: 1 },
+            { delay: 2, channel: 4, note: 4, octave: 5, duration: 10, wave: 1 },
+          ],
+        },
+        {
+          id: 'impact', name: 'Impact', description: 'Noise burst layered with a low triangle thud.',
+          events: [
+            { delay: 0, channel: 3, note: 0, octave: 6, duration: 8, wave: 3 },
+            { delay: 0, channel: 0, note: 9, octave: 2, duration: 6, wave: 2 },
+          ],
+        },
+        {
+          id: 'blip', name: 'Blip', description: 'Short sine UI blip.',
+          events: [
+            { delay: 0, channel: 2, note: 0, octave: 5, duration: 4, wave: 4 },
+          ],
+        },
+      ],
+      export: {
+        songBase: 3200, songBank: 0, songRomOffset: 0,
+        sfxBase: 3200, sfxBank: 0, sfxRomOffset: 0,
+      },
+    });
+  }
+
+  function findPattern(project, patternId) {
+    for (var i = 0; i < project.patterns.length; i++) {
+      if (project.patterns[i].id === patternId) return project.patterns[i];
+    }
+    return null;
+  }
+
+  function findSfx(project, sfxId) {
+    for (var i = 0; i < project.sfx.length; i++) {
+      if (project.sfx[i].id === sfxId) return project.sfx[i];
+    }
+    return null;
+  }
+
+  function usedPatternIds(project) {
+    var used = {};
+    project.patterns.forEach(function (p) { used[p.id] = true; });
+    return used;
+  }
+
+  function usedSfxIds(project) {
+    var used = {};
+    project.sfx.forEach(function (s) { used[s.id] = true; });
+    return used;
+  }
+
+  function newPattern(project, name) {
+    var id = nextId('p', usedPatternIds(project));
+    return createPattern(id, name || ('Pattern ' + (project.patterns.length + 1)), project.rowsPerPattern);
+  }
+
+  function newSfx(project, name) {
+    return {
+      id: nextId('s', usedSfxIds(project)),
+      name: name || ('SFX ' + (project.sfx.length + 1)),
+      description: '',
+      events: [],
+    };
+  }
+
+  function newSfxEvent(project, sfx) {
+    var usedChannels = {};
+    var events = (sfx && sfx.events) || [];
+    events.forEach(function (e) { usedChannels[e.channel] = true; });
+    var channel = 0;
+    for (var c = 0; c < SOUND_CHANNELS; c++) {
+      if (!usedChannels[c]) { channel = c; break; }
+    }
+    return {
+      delay: 0,
+      channel: channel,
+      note: 0,
+      octave: 4,
+      duration: 10,
+      wave: null,
+    };
+  }
+
+  function formatNote(cell) {
+    if (!cell) return '···';
+    var name = NOTE_NAMES[cell.note];
+    return (name.length === 1 ? name + '-' : name) + cell.octave;
+  }
+
+  function noteToFrequency(note, octave) {
+    return 440 * Math.pow(2, (octave - 4) + (note - 9) / 12);
+  }
+
+  function effectiveWave(project, cell) {
+    if (!cell) return null;
+    return cell.wave == null ? project.channelWaves[cell.channel || 0] : cell.wave;
+  }
+
+  function cellWave(project, channel, cell) {
+    if (!cell) return project.channelWaves[channel];
+    return cell.wave == null ? project.channelWaves[channel] : cell.wave;
+  }
+
+  function waveLabel(wave) {
+    return WAVE_LABELS[clamp(wave, 0, 4)] || 'Square';
+  }
+
+  function countPatternEvents(pattern) {
+    var count = 0;
+    if (!pattern) return 0;
+    for (var r = 0; r < pattern.rows.length; r++) {
+      for (var c = 0; c < SOUND_CHANNELS; c++) {
+        if (pattern.rows[r][c]) count++;
+      }
+    }
+    return count;
+  }
+
+  function countProjectEvents(project) {
+    var count = 0;
+    project.patterns.forEach(function (p) { count += countPatternEvents(p); });
+    project.sfx.forEach(function (s) { count += s.events.length; });
+    return count;
+  }
+
+  function countEventsBeyondRows(project, rows) {
+    var count = 0;
+    project.patterns.forEach(function (p) {
+      for (var r = rows; r < p.rows.length; r++) {
+        for (var c = 0; c < SOUND_CHANNELS; c++) {
+          if (p.rows[r][c]) count++;
+        }
+      }
+    });
+    return count;
+  }
+
+  function resizeProjectRows(project, rows) {
+    var next = clone(project);
+    next.rowsPerPattern = asInt(rows, DEFAULT_ROWS, 1, MAX_ROWS);
+    next.patterns.forEach(function (p) {
+      if (p.rows.length > next.rowsPerPattern) p.rows.length = next.rowsPerPattern;
+      while (p.rows.length < next.rowsPerPattern) p.rows.push(emptyRow());
+    });
+    return normalizeProject(next);
+  }
+
+  /* Per-pattern ringing map. ringing[r][c] is true when an earlier note on the
+   * channel is still sounding at row r. overflow[r][c] is true when a note
+   * started at r extends past the end of the pattern. */
+  function patternRinging(project, pattern) {
+    var rows = pattern.rows.length;
+    var step = project.stepTicks;
+    var ringing = [];
+    var overflow = [];
+    var activeEnd = [-1, -1, -1, -1, -1];
+    for (var r = 0; r < rows; r++) {
+      var ringRow = [false, false, false, false, false];
+      var overRow = [false, false, false, false, false];
+      for (var c = 0; c < SOUND_CHANNELS; c++) {
+        var cell = pattern.rows[r][c];
+        if (cell) {
+          var end = r * step + cell.duration;
+          activeEnd[c] = end;
+          if (end > rows * step) overRow[c] = true;
+        } else if (activeEnd[c] > r * step) {
+          ringRow[c] = true;
+        }
+      }
+      ringing.push(ringRow);
+      overflow.push(overRow);
+    }
+    return { ringing: ringing, overflow: overflow };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Packing
+  // ---------------------------------------------------------------------------
+
+  /* Pattern stream format (uncompressed, row-oriented):
+   *   event mask byte (bits 0-4 = channel has an event)
+   *   wave-change mask byte (bits 0-4 = channel emits a wave byte before its note)
+   *   for each channel 0..4 with an event, in channel order:
+   *     pitch byte  = (octave << 4) | note
+   *     duration byte (1..255)
+   *     wave byte (0..4) only when the channel's wave-change bit is set
+   * Each pattern starts with every channel on its project default wave, so the
+   * packed wave changes are relative to those defaults. */
+  function packPattern(project, pattern) {
+    var out = [];
+    var currentWave = project.channelWaves.slice();
+    var rows = pattern.rows.length;
+    for (var r = 0; r < rows; r++) {
+      var eventMask = 0;
+      var waveMask = 0;
+      var rowBytes = [];
+      for (var c = 0; c < SOUND_CHANNELS; c++) {
+        var cell = pattern.rows[r][c];
+        if (!cell) continue;
+        eventMask |= (1 << c);
+        var desired = cell.wave == null ? project.channelWaves[c] : cell.wave;
+        var changed = desired !== currentWave[c];
+        if (changed) {
+          waveMask |= (1 << c);
+          currentWave[c] = desired;
+        }
+        rowBytes.push((cell.octave << 4) | cell.note);
+        rowBytes.push(cell.duration);
+        if (changed) rowBytes.push(desired);
+      }
+      out.push(eventMask, waveMask);
+      for (var b = 0; b < rowBytes.length; b++) out.push(rowBytes[b]);
+    }
+    return Uint8Array.from(out);
+  }
+
+  /* Song data block layout:
+   *   +0                   order length (u8)
+   *   +1                   order entries (pattern indices, u8)
+   *   +1+orderLen          pattern count (u8)
+   *   +2+orderLen          (patternCount + 1) * u16 LE offsets, relative to stream
+   *   patternStreamOffset  packed pattern streams concatenated
+   */
+  function packSong(project) {
+    var patterns = project.patterns.map(function (p) {
+      return { id: p.id, name: p.name, bytes: packPattern(project, p) };
+    });
+    if (patterns.length > 255) throw new Error('Too many patterns (maximum 255).');
+    var idToIndex = {};
+    patterns.forEach(function (p, i) { idToIndex[p.id] = i; });
+    var order = [];
+    project.order.forEach(function (id) {
+      if (Object.prototype.hasOwnProperty.call(idToIndex, id)) order.push(idToIndex[id]);
+    });
+    if (!order.length) order.push(0);
+    if (order.length > 255) throw new Error('Order list is too long (maximum 255 entries).');
+
+    var offsets = [];
+    var streamLen = 0;
+    patterns.forEach(function (p) {
+      offsets.push(streamLen);
+      streamLen += p.bytes.length;
+    });
+    offsets.push(streamLen);
+    if (streamLen > 65535) throw new Error('Packed song data is too large (pattern stream exceeds 65535 bytes).');
+
+    var bytes = [];
+    bytes.push(order.length);
+    for (var o = 0; o < order.length; o++) bytes.push(order[o]);
+    bytes.push(patterns.length);
+    for (var i = 0; i < offsets.length; i++) {
+      bytes.push(offsets[i] & 255);
+      bytes.push((offsets[i] >> 8) & 255);
+    }
+    var streamOffset = bytes.length;
+    for (var p = 0; p < patterns.length; p++) {
+      var arr = patterns[p].bytes;
+      for (var j = 0; j < arr.length; j++) bytes.push(arr[j]);
+    }
+    if (bytes.length > 65535) throw new Error('Packed song data is too large (maximum 65535 bytes).');
+
+    var outPatterns = patterns.map(function (p, idx) {
+      return {
+        id: p.id,
+        name: p.name,
+        offset: offsets[idx],
+        length: p.bytes.length,
+        bytes: p.bytes,
+        index: idx,
+      };
+    });
+    return {
+      bytes: Uint8Array.from(bytes),
+      order: order,
+      orderLength: order.length,
+      patternCount: patterns.length,
+      patternStreamOffset: streamOffset,
+      patternOffsets: offsets,
+      patterns: outPatterns,
+    };
+  }
+
+  /* SFX data block layout:
+   *   +0                 sfx count (u8)
+   *   +1                 (sfxCount + 1) * u16 LE offsets, relative to stream
+   *   sfxStreamOffset    events concatenated. Each event is 5 bytes:
+   *                      delay, channel, pitch ((octave<<4)|note), duration, wave
+   * Events are sorted by delay (stable) per SFX. Wave is resolved to 0..4.
+   */
+  function packSfxBank(project) {
+    var count = project.sfx.length;
+    if (count > 255) throw new Error('Too many SFX entries (maximum 255).');
+    var stream = [];
+    var offsets = [];
+    var entries = [];
+    project.sfx.forEach(function (sfx) {
+      offsets.push(stream.length);
+      var sorted = sfx.events.map(function (ev, idx) { return { ev: ev, idx: idx }; });
+      sorted.sort(function (a, b) {
+        if (a.ev.delay !== b.ev.delay) return a.ev.delay - b.ev.delay;
+        return a.idx - b.idx;
+      });
+      var start = stream.length;
+      sorted.forEach(function (item) {
+        var ev = item.ev;
+        var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
+        stream.push(ev.delay, ev.channel, (ev.octave << 4) | ev.note, ev.duration, wave);
+      });
+      var length = stream.length - start;
+      if (length > 65535) throw new Error('SFX "' + sfx.name + '" is too large.');
+      entries.push({
+        id: sfx.id,
+        name: sfx.name,
+        offset: start,
+        length: length,
+        eventCount: sorted.length,
+        events: sorted.map(function (item) { return item.ev; }),
+      });
+    });
+    offsets.push(stream.length);
+    if (stream.length > 65535) throw new Error('Packed SFX data is too large (maximum 65535 bytes).');
+    var bytes = [count];
+    for (var i = 0; i < offsets.length; i++) {
+      bytes.push(offsets[i] & 255, (offsets[i] >> 8) & 255);
+    }
+    var streamOffset = bytes.length;
+    for (var s = 0; s < stream.length; s++) bytes.push(stream[s]);
+    if (bytes.length > 65535) throw new Error('Packed SFX bank is too large (maximum 65535 bytes).');
+    return {
+      bytes: Uint8Array.from(bytes),
+      count: count,
+      streamOffset: streamOffset,
+      offsets: offsets,
+      entries: entries,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // BSROM 1 helper
+  // ---------------------------------------------------------------------------
+
+  function encodeBsrom(bytes, options) {
+    options = options || {};
+    var bank = asInt(options.bank, 0, 0, 255);
+    var offset = asInt(options.offset, 0, 0, 65535);
+    if (offset + bytes.length > 65536) {
+      throw new Error('ROM placement (bank ' + bank + ', offset ' + offset + ', ' + bytes.length + ' bytes) exceeds the 64 KB bank.');
+    }
+    var buffer = new Uint8Array(offset + bytes.length);
+    buffer.set(bytes, offset);
+    var len = buffer.length;
+    while (len > 0 && buffer[len - 1] === 0) len--;
+    var lines = ['BSROM 1', '; Bssembler Sound Studio - ' + cleanComment(options.comment || 'sound data')];
+    if (len > 0) {
+      lines.push('BANK ' + bank + ' ' + len);
+      var b64 = bytesToBase64(buffer.subarray(0, len));
+      for (var p = 0; p < b64.length; p += 76) lines.push(b64.slice(p, p + 76));
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bscript compiler bridge (parser + codegen + local assembler port)
+  // ---------------------------------------------------------------------------
+
+  function dec2bin(dec) {
+    var bin = ((dec << 2) >>> 2).toString(2);
+    return bin.padStart(Math.ceil(bin.length / 8) * 8, '0');
+  }
+
+  function hex2bin(h) {
+    return parseInt(h, 16).toString(2).padStart(8, '0');
+  }
+
+  function replaceP(str, regex, callback) {
+    var arr = str.split(/\s/);
+    for (var i = 0; i < arr.length; i++) arr[i] = arr[i].replace(regex, callback);
+    return arr.join('\n');
+  }
+
+  function assembleBssembly(code) {
+    if (code === '') return { bits: '', bytes: new Uint8Array(0) };
+    code = code.replace(/;.*?$/gm, '');
+    code = code.replace(/^\n+/, '').replace(/\n+$/, '');
+    code = code.replace(/(?<=^|\s|\n|\(|,)(\d+)([a-zA-Z]\d+)(?=$|\s|\n|\)|,)/ig, function (match, p1, p2) {
+      if (p2 === 'u16') {
+        var major = Math.floor(parseInt(p1) / 256);
+        var minor = parseInt(p1) % 256;
+        return major + ' ' + minor;
+      }
+      return p1;
+    });
+    code = replaceP(code, /^\d+$/g, function (match) {
+      var bin = dec2bin(match);
+      return bin.padStart(Math.ceil(bin.length / 8) * 8, '0').match(/.{1,8}/g).join('\n');
+    });
+    code = replaceP(code, /^[A-Z][0-9A-Z]{1,15}$/gi, function (match) {
+      if (CMDS.indexOf(match.toUpperCase()) !== -1) {
+        return dec2bin(CMDS.indexOf(match.toUpperCase())).padStart(8, '0');
+      }
+      return match;
+    });
+    code = replaceP(code, /^0x(([0-9A-Z]{1,2})+)$/ig, function (match, p1) {
+      var res = '';
+      for (var str of p1.match(/.{1,2}/gi)) res += hex2bin(str).padStart(8, '0') + '\n';
+      return res.slice(0, -1);
+    });
+    code = code.replace(/\n+/g, '\n');
+    var arr = code.split(/\n/);
+    var locs = {};
+    for (var i = 0; i < arr.length; i++) {
+      var numMatch = arr[i].match(/^TO:(-*\d+)$/i);
+      if (numMatch) {
+        var loc = dec2bin((parseInt(numMatch[1], 10) - i) + 32768).padStart(16, '0');
+        arr[i] = loc.slice(0, 8);
+        arr.splice(i + 1, 0, loc.slice(8, 16));
+        i++;
+      } else if (arr[i].match(/^TO:(.*)$/i)) {
+        arr.splice(i + 1, 0, 'REMOVE');
+        i++;
+      }
+      if (arr[i].match(/^LOC:(.*)$/i)) {
+        var found = arr[i].match(/^LOC:(.*)$/i);
+        locs[found[1]] = i;
+        arr.splice(i, 1);
+        i--;
+      }
+    }
+    for (var anchor of Object.keys(locs)) {
+      var ai = locs[anchor];
+      for (var j = 0; j < arr.length; j++) {
+        if (arr[j].match(new RegExp('TO:' + anchor + '$', 'i'))) {
+          var diff = ai - j;
+          var loc2 = dec2bin(diff + 32768).padStart(16, '0');
+          arr[j] = loc2.slice(0, 8);
+          arr[j + 1] = loc2.slice(8, 16);
+        }
+      }
+    }
+    arr = arr.filter(function (a) { return a !== 'REMOVE'; });
+    var bits = arr.join('\n');
+    var flat = bits.replace(/\n/g, '');
+    var bytes = new Uint8Array(Math.floor(flat.length / 8));
+    for (var b = 0; b < bytes.length; b++) {
+      bytes[b] = parseInt(flat.slice(b * 8, b * 8 + 8), 2);
+    }
+    return { bits: bits, bytes: bytes };
+  }
+
+  var compilerPromise = null;
+
+  function loadCompiler() {
+    if (!compilerPromise) {
+      compilerPromise = (async function () {
+        if (!globalThis.ARGs) globalThis.ARGs = ARGS;
+        var parserMod = await import('../parser.js');
+        var codegenMod = await import('../codegen.js');
+        return { Parser: parserMod.Parser, Bssemblygen: codegenMod.Bssemblygen };
+      })();
+      compilerPromise.catch(function () { compilerPromise = null; });
+    }
+    return compilerPromise;
+  }
+
+  async function assembleBscript(source) {
+    var mods = await loadCompiler();
+    var code = String(source);
+    code = code.replace(/;.*?$/gm, '');
+    code = code.replace(/^\n+/, '').replace(/\n+$/, '');
+    code = code.replace(/(?<=^|\s|\n|\(|,)0x(([0-9A-F]{1,2})+)(?=$|\s|\n|\)|,)/ig, function (match, p1) {
+      var res = '';
+      for (var str of p1.match(/.{1,4}/gi)) res += parseInt(str, 16) + ' ';
+      return res.slice(0, -1);
+    });
+    var Parser = mods.Parser;
+    var Bssemblygen = mods.Bssemblygen;
+    var ast = new Parser().parse(code);
+    var origLog = console.log;
+    var bssembly;
+    try {
+      console.log = function () {};
+      bssembly = new Bssemblygen().parse(ast);
+    } finally {
+      console.log = origLog;
+    }
+    var assembled = assembleBssembly(bssembly);
+    return { bssembly: bssembly, bits: assembled.bits, bytes: assembled.bytes };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Text generation helpers
+  // ---------------------------------------------------------------------------
+
+  function commentHeader(lines, title, extra) {
+    lines.push('; ' + '='.repeat(64));
+    lines.push('; ' + title);
+    lines.push('; Generated by Bssembler Sound Studio');
+    if (extra) {
+      for (var i = 0; i < extra.length; i++) lines.push('; ' + extra[i]);
+    }
+    lines.push('; ' + '='.repeat(64));
+  }
+
+  function dataSectionCommentsSong(base, packed) {
+    var marks = {};
+    marks[0] = 'order length + order list (' + packed.orderLength + ' entries)';
+    marks[1 + packed.orderLength] = 'pattern count + pattern directory';
+    marks[packed.patternStreamOffset] = 'packed pattern stream (' + (packed.bytes.length - packed.patternStreamOffset) + ' bytes)';
+    packed.patterns.forEach(function (p) {
+      marks[packed.patternStreamOffset + p.offset] = 'pattern ' + p.index + ': ' + cleanComment(p.name) + ' (' + p.length + ' bytes)';
+    });
+    var marksAt = {};
+    Object.keys(marks).forEach(function (k) { marksAt[Number(k)] = marks[k]; });
+    return marksAt;
+  }
+
+  function dataSectionCommentsSfx(packed) {
+    var marks = {};
+    marks[0] = 'SFX count + offset directory';
+    marks[packed.streamOffset] = 'SFX event stream (' + packed.count + ' effects)';
+    packed.entries.forEach(function (e) {
+      marks[packed.streamOffset + e.offset] = 'SFX ' + cleanComment(e.name) + ' (' + e.eventCount + ' events, ' + e.length + ' bytes)';
+    });
+    var out = {};
+    Object.keys(marks).forEach(function (k) { out[Number(k)] = marks[k]; });
+    return out;
+  }
+
+  function initLinesFromBytes(bytes, base, sectionComments) {
+    var lines = [];
+    for (var i = 0; i < bytes.length; i++) {
+      if (sectionComments && sectionComments[i]) lines.push('; --- ' + sectionComments[i]);
+      lines.push('put16(' + bytes[i] + ', ' + (base + i) + 'u16)');
+    }
+    return lines;
+  }
+
+  function manifestData(base, sections) {
+    return sections.map(function (s) {
+      return {
+        section: s.section,
+        offset: s.offset,
+        length: s.length,
+        address: base + s.offset,
+        end: base + s.offset + s.length - 1,
+      };
+    });
+  }
+
+  function songSections(packed) {
+    var list = [
+      { section: 'order header + order list', offset: 0, length: 1 + packed.orderLength },
+      { section: 'pattern count + offset directory', offset: 1 + packed.orderLength, length: 1 + 2 * (packed.patternCount + 1) },
+      { section: 'packed pattern stream', offset: packed.patternStreamOffset, length: packed.bytes.length - packed.patternStreamOffset },
+    ];
+    packed.patterns.forEach(function (p) {
+      list.push({
+        section: 'pattern ' + p.index + ' "' + p.name + '"',
+        offset: packed.patternStreamOffset + p.offset,
+        length: p.length,
+      });
+    });
+    return list;
+  }
+
+  function sfxSections(packed) {
+    var list = [
+      { section: 'SFX count + offset directory', offset: 0, length: packed.streamOffset },
+      { section: 'SFX event stream', offset: packed.streamOffset, length: packed.bytes.length - packed.streamOffset },
+    ];
+    packed.entries.forEach(function (e) {
+      list.push({
+        section: 'SFX "' + e.name + '" events',
+        offset: packed.streamOffset + e.offset,
+        length: e.length,
+      });
+    });
+    return list;
+  }
+
+  function requiredRamRows(endAddress) {
+    return Math.min(2048, Math.max(128, Math.ceil(endAddress / 32)));
+  }
+
+  function romPlacementWarnings(kind, base, length, bank, romOffset) {
+    var warnings = [];
+    var end = base + length;
+    if (end > 65536) warnings.push(kind + ' RAM destination (' + base + '..' + (end - 1) + ') exceeds the 64 KB address space.');
+    if (romOffset + length > 65536) warnings.push(kind + ' ROM placement (bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + length - 1) + ') exceeds the 64 KB bank.');
+    if (end > 4096 && end <= 65536) {
+      warnings.push(kind + ' ends at RAM byte ' + (end - 1) + ', beyond the default 4 KB; the snippet includes ramh16(' + requiredRamRows(end) + 'u16).');
+    }
+    return warnings;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Direct snippets
+  // ---------------------------------------------------------------------------
+
+  function buildDirectPattern(project, patternId) {
+    var pattern = findPattern(project, patternId) || project.patterns[0];
+    if (!pattern) return { ok: false, error: 'No pattern selected.' };
+    var lines = [];
+    commentHeader(lines, 'Direct pattern snippet - ' + cleanComment(pattern.name), [
+      'Song: ' + cleanComment(project.title),
+      'One pass of this pattern only; rows are separated by dly(' + project.stepTicks + ') (' + (project.stepTicks * MS_PER_TICK) + ' ms).',
+      'Resets all five channel waveforms to this project\'s defaults at the start.',
+    ]);
+    lines.push('');
+    var currentWave = project.channelWaves.slice();
+    for (var c = 0; c < SOUND_CHANNELS; c++) {
+      lines.push('wave(' + c + ', ' + project.channelWaves[c] + ') ; ch' + c + ' default ' + WAVE_SHORT[project.channelWaves[c]]);
+    }
+    var rows = project.rowsPerPattern;
+    var lastEventRow = -1;
+    for (var r = 0; r < rows; r++) {
+      for (var ch = 0; ch < SOUND_CHANNELS; ch++) {
+        if (pattern.rows[r][ch]) { lastEventRow = Math.max(lastEventRow, r); }
+      }
+    }
+    for (var r2 = 0; r2 < rows; r2++) {
+      var rowEvents = [];
+      for (var c2 = 0; c2 < SOUND_CHANNELS; c2++) {
+        var cell = pattern.rows[r2][c2];
+        if (!cell) continue;
+        var desired = cell.wave == null ? project.channelWaves[c2] : cell.wave;
+        if (desired !== currentWave[c2]) {
+          rowEvents.push('wave(' + c2 + ', ' + desired + ')');
+          currentWave[c2] = desired;
+        }
+        rowEvents.push('sndc(' + c2 + ', ' + cell.note + ', ' + cell.octave + ', ' + cell.duration + ')');
+      }
+      if (rowEvents.length) {
+        lines.push('');
+        lines.push('; row ' + pad(r2, 2));
+        for (var e = 0; e < rowEvents.length; e++) lines.push(rowEvents[e]);
+      } else if (r2 < lastEventRow) {
+        lines.push('');
+        lines.push('; row ' + pad(r2, 2) + ' (rest)');
+      }
+      if (r2 < rows - 1) lines.push('dly(' + project.stepTicks + ')');
+    }
+    if (lastEventRow === -1) {
+      lines.push('');
+      lines.push('; This pattern has no notes.');
+    }
+    return {
+      ok: true,
+      kind: 'direct-pattern',
+      title: 'Direct pattern snippet',
+      text: lines.join('\n') + '\n',
+      binary: null,
+      romText: null,
+      filename: slugify(project.title, 'song') + '-' + slugify(pattern.name, 'pattern') + '-pattern.bs',
+      manifest: { data: [], variables: [], labels: [], notes: ['One pass only. Loop it from your own code if needed.'] },
+      warnings: ['Direct snippets use one Bscript literal per distinct value; for long songs prefer the packed player.'],
+      summary: {
+        pattern: pattern.name,
+        rows: rows,
+        events: countPatternEvents(pattern),
+        stepTicks: project.stepTicks,
+        stepMs: project.stepTicks * MS_PER_TICK,
+      },
+    };
+  }
+
+  function sfxEventText(ev, project) {
+    var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
+    return {
+      wave: wave,
+      lines: [
+        'wave(' + ev.channel + ', ' + wave + ')',
+        'sndc(' + ev.channel + ', ' + ev.note + ', ' + ev.octave + ', ' + ev.duration + ')',
+      ],
+    };
+  }
+
+  function groupSfxEvents(sfx) {
+    var sorted = sfx.events.map(function (ev, idx) { return { ev: ev, idx: idx }; });
+    sorted.sort(function (a, b) {
+      if (a.ev.delay !== b.ev.delay) return a.ev.delay - b.ev.delay;
+      return a.idx - b.idx;
+    });
+    var groups = [];
+    sorted.forEach(function (item) {
+      var last = groups.length ? groups[groups.length - 1] : null;
+      if (!last || last.delay !== item.ev.delay) {
+        last = { delay: item.ev.delay, events: [] };
+        groups.push(last);
+      }
+      last.events.push(item.ev);
+    });
+    return groups;
+  }
+
+  function buildDirectSfx(project, sfxId) {
+    var sfx = findSfx(project, sfxId) || project.sfx[0];
+    if (!sfx) return { ok: false, error: 'Add an SFX entry first.' };
+    var lines = [];
+    commentHeader(lines, 'Direct SFX snippet - ' + cleanComment(sfx.name), [
+      'Song: ' + cleanComment(project.title),
+      'Delay between event groups uses blocking dly() calls.',
+    ]);
+    lines.push('');
+    var groups = groupSfxEvents(sfx);
+    var warnings = [];
+    if (!groups.length) {
+      lines.push('; This SFX has no events (silent).');
+    } else {
+      var current = 0;
+      var overlaps = {};
+      groups.forEach(function (group, gi) {
+        var delta = group.delay - current;
+        if (delta > 0) {
+          lines.push('dly(' + delta + ') ; ' + (delta * MS_PER_TICK) + ' ms');
+        }
+        current = group.delay;
+        lines.push('');
+        lines.push('; delay ' + group.delay + ' ticks' + (gi === 0 ? '' : ' (+' + (group.delay - groups[gi - 1].delay) + ')'));
+        group.events.forEach(function (ev) {
+          if (overlaps[ev.channel + ':' + group.delay]) {
+            warnings.push('Two events target channel ' + ev.channel + ' at delay ' + group.delay + '; the later one cuts the earlier one.');
+          }
+          overlaps[ev.channel + ':' + group.delay] = true;
+          var info = sfxEventText(ev, project);
+          info.lines.forEach(function (line) { lines.push(line); });
+        });
+      });
+    }
+    var totalTicks = groups.length ? Math.max.apply(null, groups.map(function (g) { return g.delay; })) : 0;
+    return {
+      ok: true,
+      kind: 'direct-sfx',
+      title: 'Direct SFX snippet',
+      text: lines.join('\n') + '\n',
+      binary: null,
+      romText: null,
+      filename: slugify(sfx.name, 'sfx') + '-sfx.bs',
+      manifest: {
+        data: [], variables: {}, labels: [],
+        notes: ['Blocking total delay: ' + totalTicks + ' ticks (' + (totalTicks * MS_PER_TICK) + ' ms).'],
+      },
+      warnings: warnings,
+      summary: {
+        sfx: sfx.name,
+        events: sfx.events.length,
+        totalDelayTicks: totalTicks,
+        totalDelayMs: totalTicks * MS_PER_TICK,
+      },
+    };
+  }
+
+  function buildSfxBankSnippet(project) {
+    if (!project.sfx.length) return { ok: false, error: 'The SFX bank is empty. Add an SFX entry first.' };
+    var lines = [];
+    commentHeader(lines, 'Callable SFX bank snippet', [
+      'Song/project: ' + cleanComment(project.title),
+      'Call an effect by ID:  _snd_sfx_id = N  then  psh(3) / jmp(to:_snd_sfx_play)',
+      'Or call an effect directly:  psh(3) / jmp(to:_snd_sfx_<index>)',
+      'Editing _snd_sfx_id and calling _snd_sfx_play uses one variable slot.',
+      'Delayed events use blocking DLY; simultaneous layers share the 5 channels.',
+    ]);
+    lines.push('');
+    lines.push('var _snd_sfx_id = 0');
+    lines.push('');
+    lines.push('; --- play by ID ---');
+    lines.push('loc:_snd_sfx_play');
+    project.sfx.forEach(function (sfx, i) {
+      lines.push('eql(_snd_sfx_id, ' + i + ', to:_snd_sfx_' + i + ')');
+    });
+    lines.push('jmp(to:_snd_sfx_done)');
+    lines.push('');
+    var warnings = [];
+    project.sfx.forEach(function (sfx, i) {
+      lines.push('; --- ' + i + ': ' + cleanComment(sfx.name) + ' ---');
+      lines.push('loc:_snd_sfx_' + i);
+      var groups = groupSfxEvents(sfx);
+      if (!groups.length) {
+        lines.push('; (no events)');
+      } else {
+        var current = 0;
+        var overlaps = {};
+        groups.forEach(function (group) {
+          var delta = group.delay - current;
+          if (delta > 0) lines.push('dly(' + delta + ')');
+          current = group.delay;
+          group.events.forEach(function (ev) {
+            if (overlaps[ev.channel + ':' + group.delay]) {
+              warnings.push(sfx.name + ': two events on channel ' + ev.channel + ' at delay ' + group.delay + '; the later cuts the earlier.');
+            }
+            overlaps[ev.channel + ':' + group.delay] = true;
+            var info = sfxEventText(ev, project);
+            info.lines.forEach(function (line) { lines.push(line); });
+          });
+        });
+      }
+      lines.push('jmp(to:_snd_sfx_done)');
+      lines.push('');
+    });
+    lines.push('loc:_snd_sfx_done');
+    lines.push('pop()');
+    return {
+      ok: true,
+      kind: 'sfx-bank',
+      title: 'Callable SFX bank snippet',
+      text: lines.join('\n') + '\n',
+      binary: null,
+      romText: null,
+      filename: slugify(project.title, 'sound') + '-sfx-bank.bs',
+      manifest: {
+        data: [],
+        variables: [{ name: '_snd_sfx_id', width: 'u8', purpose: 'SFX ID for _snd_sfx_play (0..' + (project.sfx.length - 1) + ')' }],
+        labels: [{ name: '_snd_sfx_play', purpose: 'call with psh(3)/jmp; uses _snd_sfx_id' }].concat(
+          project.sfx.map(function (s, i) {
+            return { name: '_snd_sfx_' + i, purpose: 'call directly: ' + s.name };
+          })
+        ),
+        notes: project.sfx.map(function (s, i) {
+          var total = s.events.length ? Math.max.apply(null, s.events.map(function (e) { return e.delay; })) : 0;
+          return i + ' = ' + s.name + ' (' + s.events.length + ' events, ' + total + ' tick delay = ' + (total * MS_PER_TICK) + ' ms)';
+        }),
+      },
+      warnings: warnings.concat(['Delayed events block with DLY; for non-blocking game SFX use the SFX data export in a scheduler.']),
+      summary: {
+        sfxCount: project.sfx.length,
+        events: project.sfx.reduce(function (n, s) { return n + s.events.length; }, 0),
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Song player generation
+  // ---------------------------------------------------------------------------
+
+  var PLAYER_VARS = [
+    { name: '_snd_row', width: 'u8', purpose: 'current row (0..rowsPerPattern-1)' },
+    { name: '_snd_order', width: 'u8', purpose: 'current order-list position' },
+    { name: '_snd_mask', width: 'u8', purpose: 'row event bitmask (bits 0-4)' },
+    { name: '_snd_wavemask', width: 'u8', purpose: 'row wave-change bitmask (bits 0-4)' },
+    { name: '_snd_pitch', width: 'u8', purpose: 'packed (octave << 4) | note byte' },
+    { name: '_snd_note', width: 'u8', purpose: 'note 0..11 passed to sndc' },
+    { name: '_snd_oct', width: 'u8', purpose: 'octave 0..8 passed to sndc' },
+    { name: '_snd_dur', width: 'u8', purpose: 'duration ticks passed to sndc' },
+    { name: '_snd_wave', width: 'u8', purpose: 'waveform override byte' },
+    { name: '_snd_tmp', width: 'u8', purpose: 'branch/bit test scratch' },
+    { name: '_snd_done', width: 'u8', purpose: '1 when a non-looping song finishes' },
+    { name: '_snd_rowptr', width: 'u16', purpose: 'read pointer into the packed pattern stream' },
+  ];
+
+  function playerVariableLines(lines) {
+    lines.push('; --- generated variables (reserved names) ---');
+    PLAYER_VARS.forEach(function (v) {
+      lines.push(v.width === 'u16' ? 'var ' + v.name + ':u16 = 0u16' : 'var ' + v.name + ' = 0');
+    });
+  }
+
+  function playerBodyLines(project, packed, mode, patternBase) {
+    var lines = [];
+    var order = packed.order;
+    var orderLen = packed.orderLength;
+    var rowsPerPattern = project.rowsPerPattern;
+    var stepTicks = project.stepTicks;
+    var stepMs = stepTicks * MS_PER_TICK;
+    lines.push('; --- initialize playback state ---');
+    lines.push('_snd_order = 0');
+    lines.push('_snd_row = 0');
+    lines.push('_snd_done = 0');
+    lines.push('jmp(to:_snd_start)');
+    lines.push('');
+    lines.push('; --- row-step routine: call once every ' + stepMs + ' ms (' + stepTicks + ' ticks) ---');
+    lines.push(';     psh(3)');
+    lines.push(';     jmp(to:_snd_tick)');
+    lines.push('loc:_snd_tick');
+    lines.push('eql(_snd_done, 0, to:_snd_tick_live)');
+    lines.push('jmp(to:_snd_return)');
+    lines.push('loc:_snd_tick_live');
+    lines.push('eql(_snd_row, 0, to:_snd_row0)');
+    lines.push('jmp(to:_snd_process)');
+    lines.push('');
+    lines.push('loc:_snd_row0');
+    lines.push('lth(_snd_order, ' + orderLen + ', to:_snd_order_ok)');
+    if (project.loop) {
+      lines.push('_snd_order = 0');
+      lines.push('jmp(to:_snd_order_ok)');
+    } else {
+      lines.push('jmp(to:_snd_finish)');
+    }
+    lines.push('loc:_snd_order_ok');
+    for (var oi = 0; oi < orderLen; oi++) {
+      lines.push('eql(_snd_order, ' + oi + ', to:_snd_order_' + oi + ')');
+    }
+    lines.push('jmp(to:_snd_finish)');
+    lines.push('');
+    for (var oj = 0; oj < orderLen; oj++) {
+      var patIndex = order[oj];
+      var pat = packed.patterns[patIndex];
+      var addr = patternBase + pat.offset;
+      lines.push('loc:_snd_order_' + oj);
+      lines.push('_snd_rowptr = ' + addr + 'u16');
+      lines.push('jmp(to:_snd_pattern_start)');
+    }
+    lines.push('');
+    lines.push('loc:_snd_pattern_start');
+    for (var c = 0; c < SOUND_CHANNELS; c++) {
+      lines.push('wave(' + c + ', ' + project.channelWaves[c] + ')');
+    }
+    lines.push('jmp(to:_snd_process)');
+    lines.push('');
+    lines.push('loc:_snd_process');
+    lines.push('ret16(_snd_rowptr, _snd_mask)');
+    lines.push('inc16(_snd_rowptr)');
+    lines.push('ret16(_snd_rowptr, _snd_wavemask)');
+    lines.push('inc16(_snd_rowptr)');
+    for (var ch = 0; ch < SOUND_CHANNELS; ch++) {
+      var maskBit = 1 << ch;
+      var waveBit = 1 << ch;
+      lines.push('; channel ' + ch);
+      lines.push('and(_snd_mask, ' + maskBit + ', _snd_tmp)');
+      lines.push('eql(_snd_tmp, 0, to:_snd_skip_' + ch + ')');
+      lines.push('ret16(_snd_rowptr, _snd_pitch)');
+      lines.push('inc16(_snd_rowptr)');
+      lines.push('ret16(_snd_rowptr, _snd_dur)');
+      lines.push('inc16(_snd_rowptr)');
+      lines.push('and(_snd_wavemask, ' + waveBit + ', _snd_tmp)');
+      lines.push('eql(_snd_tmp, 0, to:_snd_nowave_' + ch + ')');
+      lines.push('ret16(_snd_rowptr, _snd_wave)');
+      lines.push('inc16(_snd_rowptr)');
+      lines.push('wave(' + ch + ', _snd_wave)');
+      lines.push('loc:_snd_nowave_' + ch);
+      lines.push('and(_snd_pitch, 15, _snd_note)');
+      lines.push('div(_snd_pitch, 16, _snd_oct)');
+      lines.push('sndc(' + ch + ', _snd_note, _snd_oct, _snd_dur)');
+      lines.push('loc:_snd_skip_' + ch);
+      lines.push('');
+    }
+    lines.push('inc(_snd_row)');
+    lines.push('lth(_snd_row, ' + rowsPerPattern + ', to:_snd_return)');
+    lines.push('_snd_row = 0');
+    lines.push('inc(_snd_order)');
+    lines.push('jmp(to:_snd_return)');
+    lines.push('');
+    lines.push('loc:_snd_finish');
+    lines.push('_snd_done = 1');
+    lines.push('loc:_snd_return');
+    lines.push('pop()');
+    lines.push('');
+    lines.push('loc:_snd_start');
+    if (mode === 'standalone') {
+      lines.push('; --- standalone playback loop ---');
+      lines.push('loc:_snd_demo_loop');
+      lines.push('psh(3)');
+      lines.push('jmp(to:_snd_tick)');
+      lines.push('eql(_snd_done, 0, to:_snd_demo_wait)');
+      lines.push('ext()');
+      lines.push('loc:_snd_demo_wait');
+      lines.push('dly(' + stepTicks + ')');
+      lines.push('jmp(to:_snd_demo_loop)');
+    } else {
+      lines.push('; Playback is initialized. Continue with your program here.');
+      lines.push('; Call _snd_tick once per ' + stepMs + ' ms step using psh(3) / jmp(to:_snd_tick).');
+      lines.push('; When _snd_done becomes 1 (non-looping songs) stop calling it.');
+    }
+    return lines;
+  }
+
+  function estimatedPlayerConstants(packed) {
+    // u16 pattern addresses use 2 register slots, each order index uses 1;
+    // small mask/extract literals share roughly 20 slots. Used for warnings only.
+    var uniquePatternAddresses = {};
+    packed.order.forEach(function (idx) { uniquePatternAddresses[idx] = true; });
+    return Object.keys(uniquePatternAddresses).length * 2 + packed.orderLength + 24;
+  }
+
+  function buildStandaloneProgram(project, packed, patternBase, dataBytes, ramRows) {
+    var lines = [];
+    commentHeader(lines, 'Standalone song - ' + cleanComment(project.title), [
+      'Step: ' + project.stepTicks + ' ticks (' + (project.stepTicks * MS_PER_TICK) + ' ms) | rows/pattern: ' + project.rowsPerPattern,
+      'Order: ' + packed.orderLength + ' entries over ' + packed.patternCount + ' patterns | loop: ' + (project.loop ? 'yes' : 'no'),
+      'Packed data (' + dataBytes.length + ' bytes) is embedded after ext()/bmp and loads with the binary.',
+    ]);
+    if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
+    lines.push('oclk(1) ; keep the song loop running between DLY waits');
+    lines.push('');
+    playerVariableLines(lines);
+    lines.push('');
+    lines.push('; --- packed data is appended after EXT at the end of this file ---');
+    lines.push('');
+    var body = playerBodyLines(project, packed, 'standalone', patternBase);
+    // Insert the skipped-if-data comment not needed; append body then EXT + BMP.
+    for (var i = 0; i < body.length; i++) lines.push(body[i]);
+    lines.push('');
+    lines.push('; --- embedded song data (do not move or edit) ---');
+    lines.push('ext()');
+    var dataLine = 'bmp(1, 8, ' + Array.from(dataBytes).join(', ') + ')';
+    lines.push(dataLine);
+    return lines.join('\n') + '\n';
+  }
+
+  function buildRomPlayerProgram(project, packed, base, bank, romOffset, ramRows) {
+    var lines = [];
+    commentHeader(lines, 'Reusable song player - ' + cleanComment(project.title), [
+      'Step: ' + project.stepTicks + ' ticks (' + (project.stepTicks * MS_PER_TICK) + ' ms) | rows/pattern: ' + project.rowsPerPattern,
+      'Order: ' + packed.orderLength + ' entries over ' + packed.patternCount + ' patterns | loop: ' + (project.loop ? 'yes' : 'no'),
+      'Paste this block before your program code. Its init runs once, then execution jumps over the routine.',
+      'Data lives in ROM bank ' + bank + ' at offset ' + romOffset + ' (' + packed.bytes.length + ' bytes) and is copied to RAM ' + base + ' by ipt16.',
+      'After reset, call _snd_tick once every ' + (project.stepTicks * MS_PER_TICK) + ' ms: psh(3) / jmp(to:_snd_tick).',
+      'Tip: enable overclock (oclk(1) once at startup) so row steps do not drift behind the game loop.',
+    ]);
+    if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
+    lines.push('');
+    playerVariableLines(lines);
+    lines.push('');
+    lines.push('; --- one-time init: load packed song data from ROM ---');
+    lines.push('romb(' + bank + ')');
+    lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + packed.bytes.length + 'u16)');
+    lines.push('');
+    var body = playerBodyLines(project, packed, 'player', base + packed.patternStreamOffset);
+    for (var i = 0; i < body.length; i++) lines.push(body[i]);
+    return lines.join('\n') + '\n';
+  }
+
+  function variableManifest() {
+    return PLAYER_VARS.map(function (v) {
+      return { name: v.name, width: v.width, purpose: v.purpose };
+    });
+  }
+
+  function songPlayerManifest(project, packed, base, patternBase, extraLabels, extraNotes) {
+    return {
+      data: manifestData(base, songSections(packed)),
+      variables: variableManifest(),
+      labels: [
+        { name: '_snd_tick', purpose: 'call with psh(3) / jmp(to:_snd_tick) once per step' },
+        { name: '_snd_start', purpose: 'after init, execution continues here' },
+      ].concat(extraLabels || []),
+      notes: [
+        'Packed data base: RAM ' + base + ' (0x' + hex(base) + '), ' + packed.bytes.length + ' bytes, ends at ' + (base + packed.bytes.length - 1) + ' (0x' + hex(base + packed.bytes.length - 1) + ').',
+        'Pattern stream starts at RAM ' + patternBase + ' (0x' + hex(patternBase) + '); order table at +0, directory at +' + (1 + packed.orderLength) + ', stream at +' + packed.patternStreamOffset + '.',
+        'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave.',
+        'Every pattern entry resets channels 0-4 to project default waves (' + project.channelWaves.join(', ') + ').',
+      ].concat(extraNotes || []),
+    };
+  }
+
+  function buildSongData(project, options) {
+    options = options || {};
+    var packed;
+    try { packed = packSong(project); } catch (e) { return { ok: false, error: e.message }; }
+    var exp = project.export;
+    var base = asInt(options.base != null ? options.base : exp.songBase, exp.songBase, 0, 65535);
+    var bank = asInt(options.bank != null ? options.bank : exp.songBank, exp.songBank, 0, 255);
+    var romOffset = asInt(options.romOffset != null ? options.romOffset : exp.songRomOffset, exp.songRomOffset, 0, 65535);
+    var bytes = packed.bytes;
+    var end = base + bytes.length;
+    if (end > 65536) return { ok: false, error: 'RAM base ' + base + ' + ' + bytes.length + ' data bytes exceeds 64 KB. Lower the base address.' };
+    if (romOffset + bytes.length > 65536) return { ok: false, error: 'ROM bank ' + bank + ' offset ' + romOffset + ' + ' + bytes.length + ' data bytes exceeds the 64 KB bank. Lower the ROM offset.' };
+    var ramRows = requiredRamRows(end);
+    var lines = [];
+    commentHeader(lines, 'Song data-only export - ' + cleanComment(project.title), [
+      'Data block: ' + bytes.length + ' bytes | RAM base: ' + base + ' (0x' + hex(base) + ') | ROM: bank ' + bank + ' offset ' + romOffset + ' (0x' + hex(romOffset) + ')',
+      'Layout: order table, pattern directory, packed pattern stream. See manifest in the editor.',
+    ]);
+    lines.push('');
+    if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
+    lines.push('; Loader only - pair this with your own playback routine.');
+    lines.push('romb(' + bank + ')');
+    lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + bytes.length + 'u16)');
+    var romText;
+    try {
+      romText = encodeBsrom(bytes, { bank: bank, offset: romOffset, comment: 'Sound Studio song data - ' + project.title });
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+    var patternBase = base + packed.patternStreamOffset;
+    var notes = [
+      'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Download the .bsrom and import it in the emulator or ROM Editor.',
+      'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + '.',
+      'Pattern stream starts at RAM ' + patternBase + ' (0x' + hex(patternBase) + ').',
+      'Song data layout: order length at +0, order entries at +1, pattern count at +' + (1 + packed.orderLength) + ', ' + (packed.patternCount + 1) + ' offsets at +' + (2 + packed.orderLength) + ', pattern stream at +' + packed.patternStreamOffset + '.',
+      'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave. Each pattern starts on project default waves.',
+    ];
+    return {
+      ok: true,
+      kind: 'song-data',
+      title: 'Song data + loader',
+      text: lines.join('\n') + '\n',
+      binary: bytes,
+      romText: romText,
+      filename: slugify(project.title, 'song') + '-song-data.bs',
+      binaryFilename: slugify(project.title, 'song') + '-song-data.bin',
+      romFilename: slugify(project.title, 'song') + '-song-data.bsrom',
+      manifest: {
+        data: manifestData(base, songSections(packed)),
+        variables: [],
+        labels: [],
+        notes: notes,
+      },
+      warnings: romPlacementWarnings('Song', base, bytes.length, bank, romOffset),
+      summary: {
+        dataBytes: bytes.length,
+        ramBase: base,
+        ramEnd: end - 1,
+        romBank: bank,
+        romOffset: romOffset,
+        patternCount: packed.patternCount,
+        orderLength: packed.orderLength,
+        patternStreamOffset: packed.patternStreamOffset,
+        patternAddresses: packed.patterns.map(function (p) {
+          return { index: p.index, name: p.name, address: patternBase + p.offset, length: p.length };
+        }),
+        ramRows: ramRows,
+      },
+    };
+  }
+
+  function buildSongPlayer(project, options) {
+    options = options || {};
+    var packed;
+    try { packed = packSong(project); } catch (e) { return { ok: false, error: e.message }; }
+    var exp = project.export;
+    var base = asInt(options.base != null ? options.base : exp.songBase, exp.songBase, 0, 65535);
+    var bank = asInt(options.bank != null ? options.bank : exp.songBank, exp.songBank, 0, 255);
+    var romOffset = asInt(options.romOffset != null ? options.romOffset : exp.songRomOffset, exp.songRomOffset, 0, 65535);
+    var bytes = packed.bytes;
+    var end = base + bytes.length;
+    if (end > 65536) return { ok: false, error: 'RAM base ' + base + ' + ' + bytes.length + ' data bytes exceeds 64 KB. Lower the base address.' };
+    if (romOffset + bytes.length > 65536) return { ok: false, error: 'ROM bank ' + bank + ' offset ' + romOffset + ' + ' + bytes.length + ' data bytes exceeds the 64 KB bank. Lower the ROM offset.' };
+    var ramRows = requiredRamRows(end);
+    var text = buildRomPlayerProgram(project, packed, base, bank, romOffset, ramRows);
+    var romText;
+    try {
+      romText = encodeBsrom(bytes, { bank: bank, offset: romOffset, comment: 'Sound Studio song data - ' + project.title });
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+    var warnings = romPlacementWarnings('Song', base, bytes.length, bank, romOffset);
+    var est = estimatedPlayerConstants(packed);
+    if (est > 225) warnings.push('This song uses many patterns/order entries; Bscript literal constants may exhaust the 256-register limit when compiled. If that happens, shorten the order list or use the data-only export.');
+    var patternBase = base + packed.patternStreamOffset;
+    return {
+      ok: true,
+      kind: 'song-player',
+      title: 'Reusable song player',
+      text: text,
+      binary: bytes,
+      romText: romText,
+      filename: slugify(project.title, 'song') + '-player.bs',
+      binaryFilename: slugify(project.title, 'song') + '-song-data.bin',
+      romFilename: slugify(project.title, 'song') + '-song-data.bsrom',
+      manifest: songPlayerManifest(project, packed, base, patternBase, [], [
+        'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Import the .bsrom before running.',
+      ]),
+      warnings: warnings,
+      summary: {
+        dataBytes: bytes.length,
+        ramBase: base,
+        ramEnd: end - 1,
+        romBank: bank,
+        romOffset: romOffset,
+        patternCount: packed.patternCount,
+        orderLength: packed.orderLength,
+        patternStreamOffset: packed.patternStreamOffset,
+        patternAddresses: packed.patterns.map(function (p) {
+          return { index: p.index, name: p.name, address: patternBase + p.offset, length: p.length };
+        }),
+        stepTicks: project.stepTicks,
+        stepMs: project.stepTicks * MS_PER_TICK,
+        ramRows: ramRows,
+      },
+    };
+  }
+
+  function placeholderData(length) {
+    var out = new Array(length);
+    for (var i = 0; i < length; i++) out[i] = 0;
+    return out;
+  }
+
+  async function buildSongStandalone(project) {
+    var packed;
+    try { packed = packSong(project); } catch (e) { return { ok: false, error: e.message }; }
+    var bytes = packed.bytes;
+    var data = Array.from(bytes);
+    var dataLen = data.length;
+    var ramRows = 128;
+    var attempts = 0;
+
+    while (attempts < 8) {
+      attempts++;
+      // Pass A: measure the assembled program with the same data length and a
+      // non-zero placeholder pattern base (zero initializers are omitted).
+      var placeholder = placeholderData(dataLen);
+      var passA = buildStandaloneProgram(project, packed, 1, placeholder, ramRows);
+      var asmA;
+      try {
+        asmA = await assembleBscript(passA);
+      } catch (e) {
+        return { ok: false, error: 'Bscript compiler rejected the generated player: ' + e.message };
+      }
+      var totalA = asmA.bytes.length;
+      if (totalA > ramRows * 32 && ramRows < 2048) {
+        ramRows = Math.min(2048, Math.ceil(totalA / 32));
+        continue;
+      }
+      if (totalA > 2048 * 32) return { ok: false, error: 'Generated song program is larger than the emulator\'s 64 KB RAM limit.' };
+      var dataStart = totalA - dataLen;
+      if (dataStart < 0) return { ok: false, error: 'Could not locate embedded song data in the generated program.' };
+      var patternBase = dataStart + packed.patternStreamOffset;
+
+      // Pass B: write real pattern addresses and real embedded data.
+      var program = buildStandaloneProgram(project, packed, patternBase, data, ramRows);
+      var asmB;
+      try {
+        asmB = await assembleBscript(program);
+      } catch (e) {
+        return { ok: false, error: 'Bscript compiler rejected the generated player: ' + e.message };
+      }
+      var totalB = asmB.bytes.length;
+      if (totalB > ramRows * 32 && ramRows < 2048) {
+        ramRows = Math.min(2048, Math.ceil(totalB / 32));
+        continue;
+      }
+      if (totalB > 2048 * 32) return { ok: false, error: 'Generated song program is larger than the emulator\'s 64 KB RAM limit.' };
+      var measured = totalB - dataLen;
+      if (measured !== dataStart) {
+        // Code size shifted (for example, a ramh16 threshold); retry so both
+        // passes agree on where the data begins.
+        continue;
+      }
+      var tailOk = true;
+      for (var i = 0; i < dataLen; i++) {
+        if (asmB.bytes[dataStart + i] !== data[i]) { tailOk = false; break; }
+      }
+      if (!tailOk) return { ok: false, error: 'Internal verification failed: embedded song data did not match the packed bytes.' };
+      var warnings = [];
+      var end = totalB;
+      if (end > 4096) warnings.push('Program + data is ' + end + ' bytes; the program includes ramh16(' + ramRows + 'u16) to expand RAM.');
+      var est = estimatedPlayerConstants(packed);
+      if (est > 225) warnings.push('This song uses many patterns/order entries; if compilation fails with a register-limit error, shorten the order list or use the reusable/data export.');
+      var manifest = songPlayerManifest(project, packed, dataStart, patternBase, [], [
+        'Packed data is embedded after ext() at RAM ' + dataStart + '..' + (dataStart + dataLen - 1) + '.',
+        'Installed program size: ' + totalB + ' bytes; RAM rows used: ' + ramRows + ' (' + (ramRows * 32) + ' bytes).',
+      ]);
+      return {
+        ok: true,
+        kind: 'song-standalone',
+        title: 'Standalone song program',
+        text: program,
+        binary: asmB.bytes,
+        romText: null,
+        filename: slugify(project.title, 'song') + '-standalone.bs',
+        binaryFilename: slugify(project.title, 'song') + '-standalone.bin',
+        manifest: manifest,
+        warnings: warnings,
+        summary: {
+          programBytes: totalB,
+          dataStart: dataStart,
+          dataBytes: dataLen,
+          patternBase: patternBase,
+          patternCount: packed.patternCount,
+          orderLength: packed.orderLength,
+          patternStreamOffset: packed.patternStreamOffset,
+          patternAddresses: packed.patterns.map(function (p) {
+            return { index: p.index, name: p.name, address: patternBase + p.offset, length: p.length };
+          }),
+          stepTicks: project.stepTicks,
+          stepMs: project.stepTicks * MS_PER_TICK,
+          ramRows: ramRows,
+          ramBytes: ramRows * 32,
+        },
+      };
+    }
+    return { ok: false, error: 'Could not stabilize the generated program size while embedding data. Try the reusable player export.' };
+  }
+
+  // ---------------------------------------------------------------------------
+  // SFX data export
+  // ---------------------------------------------------------------------------
+
+  function buildSfxData(project, options) {
+    options = options || {};
+    if (!project.sfx.length) return { ok: false, error: 'The SFX bank is empty. Add an SFX entry first.' };
+    var packed;
+    try { packed = packSfxBank(project); } catch (e) { return { ok: false, error: e.message }; }
+    var exp = project.export;
+    var base = asInt(options.base != null ? options.base : exp.sfxBase, exp.sfxBase, 0, 65535);
+    var bank = asInt(options.bank != null ? options.bank : exp.sfxBank, exp.sfxBank, 0, 255);
+    var romOffset = asInt(options.romOffset != null ? options.romOffset : exp.sfxRomOffset, exp.sfxRomOffset, 0, 65535);
+    var bytes = packed.bytes;
+    var end = base + bytes.length;
+    if (end > 65536) return { ok: false, error: 'RAM base ' + base + ' + ' + bytes.length + ' data bytes exceeds 64 KB. Lower the base address.' };
+    if (romOffset + bytes.length > 65536) return { ok: false, error: 'ROM bank ' + bank + ' offset ' + romOffset + ' + ' + bytes.length + ' data bytes exceeds the 64 KB bank. Lower the ROM offset.' };
+    var ramRows = requiredRamRows(end);
+    var lines = [];
+    commentHeader(lines, 'SFX bank data-only export - ' + cleanComment(project.title), [
+      'Data block: ' + bytes.length + ' bytes | RAM base: ' + base + ' (0x' + hex(base) + ') | ROM: bank ' + bank + ' offset ' + romOffset + ' (0x' + hex(romOffset) + ')',
+      'Events are sorted by delay per effect; each event is 5 bytes: delay, channel, (oct<<4)|note, duration, wave.',
+    ]);
+    lines.push('');
+    if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
+    lines.push('; Loader only - pair this with your own SFX scheduler.');
+    lines.push('romb(' + bank + ')');
+    lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + bytes.length + 'u16)');
+    var romText;
+    try {
+      romText = encodeBsrom(bytes, { bank: bank, offset: romOffset, comment: 'Sound Studio SFX data - ' + project.title });
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+    var notes = [
+      'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Download the .bsrom and import it in the emulator or ROM Editor.',
+      'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + '.',
+      'Layout: count at +0, (count+1) u16 LE stream offsets at +1, event stream at +' + packed.streamOffset + '. Each event is 5 bytes: delay, channel, pitch ((oct<<4)|note), duration, wave.',
+      'Event count for SFX i = (offset[i+1] - offset[i]) / 5. Wave is fully resolved (0..4).',
+    ];
+    return {
+      ok: true,
+      kind: 'sfx-data',
+      title: 'SFX bank data + loader',
+      text: lines.join('\n') + '\n',
+      binary: bytes,
+      romText: romText,
+      filename: slugify(project.title, 'sound') + '-sfx-data.bs',
+      binaryFilename: slugify(project.title, 'sound') + '-sfx-data.bin',
+      romFilename: slugify(project.title, 'sound') + '-sfx-data.bsrom',
+      manifest: {
+        data: manifestData(base, sfxSections(packed)),
+        variables: [],
+        labels: [],
+        notes: notes,
+      },
+      warnings: romPlacementWarnings('SFX bank', base, bytes.length, bank, romOffset),
+      summary: {
+        dataBytes: bytes.length,
+        ramBase: base,
+        ramEnd: end - 1,
+        romBank: bank,
+        romOffset: romOffset,
+        sfxCount: packed.count,
+        streamOffset: packed.streamOffset,
+        entries: packed.entries.map(function (e) {
+          return {
+            id: e.id, name: e.name, eventCount: e.eventCount,
+            offset: e.offset, length: e.length,
+            address: base + packed.streamOffset + e.offset,
+          };
+        }),
+        ramRows: ramRows,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Export dispatcher
+  // ---------------------------------------------------------------------------
+
+  async function exportProject(project, kind, options) {
+    options = options || {};
+    try {
+      switch (kind) {
+        case 'song-standalone':
+          return await buildSongStandalone(project);
+        case 'song-player':
+          return buildSongPlayer(project, options);
+        case 'song-data':
+          return buildSongData(project, options);
+        case 'sfx-bank':
+          return buildSfxBankSnippet(project);
+        case 'sfx-data':
+          return buildSfxData(project, options);
+        case 'direct-pattern':
+          return buildDirectPattern(project, options.patternId);
+        case 'direct-sfx':
+          return buildDirectSfx(project, options.sfxId);
+        default:
+          return { ok: false, error: 'Unknown export kind: ' + kind };
+      }
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  var api = {
+    FORMAT: FORMAT,
+    VERSION: VERSION,
+    SOUND_CHANNELS: SOUND_CHANNELS,
+    SOUND_WAVES: SOUND_WAVES,
+    WAVE_LABELS: WAVE_LABELS,
+    WAVE_SHORT: WAVE_SHORT,
+    NOTE_NAMES: NOTE_NAMES,
+    ROLE_LABELS: ROLE_LABELS,
+    ROLES: ROLES,
+    CHANNEL_COLORS: CHANNEL_COLORS,
+    MAX_TICKS: MAX_TICKS,
+    MAX_ROWS: MAX_ROWS,
+    DEFAULT_ROWS: DEFAULT_ROWS,
+    DEFAULT_STEP_TICKS: DEFAULT_STEP_TICKS,
+    DEFAULT_BASE: DEFAULT_BASE,
+    ARGS: ARGS,
+    clamp: clamp,
+    asInt: asInt,
+    cleanText: cleanText,
+    clone: clone,
+    hex: hex,
+    pad: pad,
+    slugify: slugify,
+    normalizeCell: normalizeCell,
+    makeCell: makeCell,
+    emptyRow: emptyRow,
+    createPattern: createPattern,
+    createProject: createProject,
+    createDemoProject: createDemoProject,
+    normalizeProject: normalizeProject,
+    findPattern: findPattern,
+    findSfx: findSfx,
+    usedPatternIds: usedPatternIds,
+    usedSfxIds: usedSfxIds,
+    newPattern: newPattern,
+    newSfx: newSfx,
+    newSfxEvent: newSfxEvent,
+    formatNote: formatNote,
+    noteToFrequency: noteToFrequency,
+    waveLabel: waveLabel,
+    cellWave: cellWave,
+    countPatternEvents: countPatternEvents,
+    countProjectEvents: countProjectEvents,
+    countEventsBeyondRows: countEventsBeyondRows,
+    resizeProjectRows: resizeProjectRows,
+    patternRinging: patternRinging,
+    packPattern: packPattern,
+    packSong: packSong,
+    packSfxBank: packSfxBank,
+    encodeBsrom: encodeBsrom,
+    assembleBssembly: assembleBssembly,
+    assembleBscript: assembleBscript,
+    buildDirectPattern: buildDirectPattern,
+    buildDirectSfx: buildDirectSfx,
+    buildSfxBankSnippet: buildSfxBankSnippet,
+    buildSongData: buildSongData,
+    buildSongPlayer: buildSongPlayer,
+    buildSongStandalone: buildSongStandalone,
+    buildSfxData: buildSfxData,
+    exportProject: exportProject,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.BssSoundCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

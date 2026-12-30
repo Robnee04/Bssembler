@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163b57"/><stop offset="1" stop-color="#081420"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <rect x="0" y="142" width="320" height="38" fill="#7c5b2d"/><path d="M0 142h320" stroke="#e7b95c" stroke-width="4" stroke-dasharray="10 6"/>
+    <rect x="198" y="18" width="44" height="86" fill="#2f9c63"/><rect x="190" y="94" width="60" height="18" fill="#55d68b"/><rect x="198" y="112" width="44" height="34" fill="#2f9c63"/>
+    <rect x="272" y="18" width="38" height="58" fill="#2f9c63"/><rect x="266" y="66" width="50" height="16" fill="#55d68b"/>
+    <g transform="translate(128 86) rotate(-14)"><ellipse cx="0" cy="0" rx="28" ry="20" fill="#ffd447"/><polygon points="-26,0 -46,7 -26,12" fill="#ff8d3b"/><circle cx="10" cy="-6" r="8" fill="#fff"/><circle cx="12" cy="-6" r="3" fill="#111"/><polygon points="-4,6 18,14 -4,18" fill="#f06a55"/></g>
+    <text x="12" y="22" fill="#e9fbff" font-family="Consolas,monospace" font-size="12">FLAPPY 3D · SPACE</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Bssembler Sprite &amp; Tile Studio - sprite sheets, animations, tilesets, tilemaps and raycaster level data for Bscript.">
+  <title>Sprite &amp; Tile Studio - Bssembler</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./sprite-core.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">ST</span>
+      <div class="brand-text">
+        <h1>Sprite &amp; Tile Studio</h1>
+        <p>Bssembler sprite sheets, tilesets, tilemaps and raycaster levels</p>
+      </div>
+    </div>
+    <nav class="top-actions" aria-label="Project actions">
+      <span id="autosave-state" class="pill" title="Saved in this browser under localStorage key bsSpriteStudio.project.v1">Autosave ready</span>
+      <button type="button" id="btn-undo" class="btn ghost" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button type="button" id="btn-redo" class="btn ghost" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>Redo</button>
+      <button type="button" id="btn-new-project" class="btn ghost" title="Start a new empty project">New</button>
+      <button type="button" id="btn-save-project" class="btn ghost" title="Download a .bssprites.json project">Save .json</button>
+      <button type="button" id="btn-load-project" class="btn ghost" title="Open a .bssprites.json project">Load</button>
+      <a class="btn ghost" href="../index.html">Bssembler</a>
+      <a class="btn ghost" href="../documentation.html#sprite-studio" target="_blank" rel="noopener">Docs</a>
+    </nav>
+  </header>
+
+  <nav class="mode-bar" aria-label="Studio workspace" role="tablist">
+    <button type="button" class="mode-tab active" id="mode-sprites" data-mode="sprites" role="tab" aria-selected="true">
+      <span class="mode-title">Sprites</span>
+      <span class="mode-tag">frames &amp; anim</span>
+      <span class="mode-desc">Multi-frame sprite sheet, per-frame timing, animation playback and PNG slicing</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-tileset" data-mode="tileset" role="tab" aria-selected="false">
+      <span class="mode-title">Tileset</span>
+      <span class="mode-tag">TEX16 / TXCOL / TEXPOLY</span>
+      <span class="mode-desc">Palette-indexed tiles with solid, door and wall-texture flags</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-map" data-mode="map" role="tab" aria-selected="false">
+      <span class="mode-title">Tilemap</span>
+      <span class="mode-tag">level</span>
+      <span class="mode-desc">Paint tiles, place entities and set the player spawn point</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-export" data-mode="export" role="tab" aria-selected="false">
+      <span class="mode-title">Export</span>
+      <span class="mode-tag">Bscript / ROM</span>
+      <span class="mode-desc">put16 RAM loaders, compact tables, BSROM blocks and raycaster data</span>
+    </button>
+  </nav>
+
+  <main>
+    <!-- ============================================================= SPRITES -->
+    <section id="workspace-sprites" class="workspace" aria-label="Sprites workspace">
+      <aside class="sidebar left" aria-label="Sprite settings and tools">
+        <section class="card">
+          <div class="card-head"><h2>Sprite sheet</h2><span class="muted" id="sprite-sheet-summary"></span></div>
+          <div class="card-body">
+            <label class="field">Project title
+              <input type="text" id="project-title" maxlength="80" spellcheck="false" autocomplete="off">
+            </label>
+            <div class="field-grid three" style="margin-top:7px">
+              <label>Width
+                <input type="number" id="sprite-width" min="1" max="255" step="1" inputmode="numeric">
+              </label>
+              <label>Height
+                <input type="number" id="sprite-height" min="1" max="255" step="1" inputmode="numeric">
+              </label>
+              <label>Depth
+                <select id="sprite-bpp">
+                  <option value="1">1bpp (2 colors)</option>
+                  <option value="2">2bpp (4 colors)</option>
+                  <option value="4">4bpp (16 colors)</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint" id="sprite-size-info"></p>
+            <p class="hint">1bpp frames use continuous MSB-first bits (TEX16-compatible). 2/4bpp frames use row-aligned MSB-first bytes (TEXPOLY-compatible). Resizing keeps the top-left overlap.</p>
+          </div>
+        </section>
+
+        <section class="card palette-card" data-palette-card>
+          <div class="card-head"><h2>Palette</h2><span class="muted" data-palette-badge></span></div>
+          <div class="card-body">
+            <div class="field-row wrap">
+              <label class="inline">Preset
+                <select class="palette-preset">
+                  <option value="builtin">Bssembler COL 0-15</option>
+                  <option value="grayscale">Grayscale ramp</option>
+                  <option value="rainbow">Rainbow ramp</option>
+                </select>
+              </label>
+              <button type="button" class="btn palette-apply">Apply preset</button>
+            </div>
+            <div class="palette-editor" data-palette-editor aria-label="Palette entries"></div>
+            <div class="field-row wrap palette-edit-row">
+              <label class="inline">Draw index <span class="palette-index-label mono" data-palette-active></span></label>
+              <input type="color" class="palette-color" title="Edit the selected palette color">
+              <input type="text" class="palette-hex" size="7" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Selected palette color hex">
+            </div>
+            <p class="hint" data-palette-hint></p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Pixel tools</h2><span class="muted" id="sprite-tool-label">Pencil</span></div>
+          <div class="card-body">
+            <div class="tool-grid" id="sprite-tools" role="toolbar" aria-label="Sprite drawing tools">
+              <button type="button" class="tool-btn active" data-tool="pencil">Pencil</button>
+              <button type="button" class="tool-btn" data-tool="eraser">Eraser</button>
+              <button type="button" class="tool-btn" data-tool="fill">Fill</button>
+              <button type="button" class="tool-btn" data-tool="line">Line</button>
+              <button type="button" class="tool-btn" data-tool="rect">Rect</button>
+              <button type="button" class="tool-btn" data-tool="rectFill">Fill rect</button>
+              <button type="button" class="tool-btn" data-tool="ellipse">Ellipse</button>
+              <button type="button" class="tool-btn" data-tool="picker">Picker</button>
+            </div>
+            <div class="field-row wrap view-controls">
+              <label class="check-label"><input type="checkbox" id="sprite-grid" checked> Grid</label>
+              <button type="button" class="btn tiny" id="sprite-zoom-out" title="Zoom out">-</button>
+              <button type="button" class="btn tiny" id="sprite-zoom-in" title="Zoom in">+</button>
+              <span class="mono muted" id="sprite-zoom-label"></span>
+            </div>
+            <p class="hint">Left-drag draws the selected palette index. Right-drag draws index 0. Shape tools preview live and commit on release; <kbd>Esc</kbd> cancels an active stroke. Shortcuts: <kbd>P</kbd> pencil, <kbd>E</kbd> eraser, <kbd>F</kbd> fill, <kbd>I</kbd> picker, <kbd>L</kbd> line, <kbd>R</kbd> rect.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Import &amp; handoff</h2></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="sprite-import-btn" class="btn">Import PNG sheet...</button>
+              <button type="button" id="frame-to-bitmap" class="btn">Open frame in Bitmap Drawer</button>
+            </div>
+            <p class="hint">PNG slicing supports fixed grids or automatic alpha-gap slicing. Handoff copies the current frame into Bitmap Drawer (BMP/TXCOL/TEXPOLY mode chosen from its size and depth).</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Sprite editor">
+        <div class="card pixel-card">
+          <div class="pixel-toolbar">
+            <span class="toolbar-label" id="sprite-canvas-title">Frame 1</span>
+            <label class="inline grow">Name <input type="text" id="sprite-frame-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+            <label class="inline">Duration <input type="number" id="sprite-frame-duration" min="10" max="10000" step="10" inputmode="numeric"> ms</label>
+            <button type="button" id="sprite-frame-dup-top" class="btn" title="Duplicate the current frame">Duplicate</button>
+          </div>
+          <div class="pixel-stage" id="sprite-stage">
+            <canvas id="sprite-canvas" class="pixel-canvas" aria-label="Editable sprite frame pixel grid" tabindex="0"></canvas>
+          </div>
+          <div class="status-bar" aria-live="off">
+            <span id="sprite-status-pos">x: --, y: --</span>
+            <span id="sprite-status-value">index: --</span>
+            <span id="sprite-status-dims"></span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Frames, animation and preview">
+        <section class="card">
+          <div class="card-head"><h2>Frames</h2><span class="muted" id="frame-count"></span></div>
+          <div class="card-body">
+            <div id="frame-list" class="frame-list" role="listbox" aria-label="Sprite frames"></div>
+            <div class="button-row wrap">
+              <button type="button" id="sprite-frame-add" class="btn">+ New</button>
+              <button type="button" id="sprite-frame-dup" class="btn">Duplicate</button>
+              <button type="button" id="sprite-frame-del" class="btn danger">Delete</button>
+            </div>
+            <p class="hint">Each frame has its own duration in milliseconds. Click a frame to edit it.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Animation</h2><span class="muted" id="anim-count"></span></div>
+          <div class="card-body">
+            <label class="field">Animation
+              <select id="anim-select" aria-label="Selected animation"></select>
+            </label>
+            <div class="two-col">
+              <label class="field">Name <input type="text" id="anim-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+              <label class="check-label anim-loop"><input type="checkbox" id="anim-loop"> Loop</label>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="anim-add" class="btn">+ New</button>
+              <button type="button" id="anim-dup" class="btn">Duplicate</button>
+              <button type="button" id="anim-del" class="btn danger">Delete</button>
+            </div>
+            <div class="anim-section-title">Sequence</div>
+            <div id="anim-sequence" class="anim-sequence"></div>
+            <div class="button-row wrap">
+              <button type="button" id="anim-add-frame" class="btn">+ Add current frame</button>
+              <button type="button" id="anim-clear" class="btn">Clear</button>
+            </div>
+            <p class="hint">Sequence entries play in order; frame durations come from each frame. Repeat a frame freely.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Preview</h2><span class="muted" id="anim-preview-info">Stopped</span></div>
+          <div class="card-body preview-body">
+            <canvas id="anim-preview" class="anim-preview" width="256" height="256" aria-label="Animation preview"></canvas>
+            <div class="button-row wrap">
+              <button type="button" id="anim-play" class="btn primary">Play animation</button>
+              <button type="button" id="anim-stop" class="btn">Stop</button>
+            </div>
+            <p class="hint">Plays the selected animation at each frame's duration. Frames draw through the project 16-color palette like the emulator.</p>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================================= TILESET -->
+    <section id="workspace-tileset" class="workspace hidden" aria-label="Tileset workspace">
+      <aside class="sidebar left" aria-label="Tileset settings and tools">
+        <section class="card">
+          <div class="card-head"><h2>Tileset</h2><span class="muted" id="tile-set-summary"></span></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label>Tile W
+                <select id="tile-width">
+                  <option value="2">2</option>
+                  <option value="4">4</option>
+                  <option value="8">8</option>
+                  <option value="16" selected>16</option>
+                  <option value="32">32</option>
+                  <option value="64">64</option>
+                  <option value="128">128</option>
+                </select>
+              </label>
+              <label>Tile H
+                <select id="tile-height">
+                  <option value="2">2</option>
+                  <option value="4">4</option>
+                  <option value="8">8</option>
+                  <option value="16" selected>16</option>
+                  <option value="32">32</option>
+                  <option value="64">64</option>
+                  <option value="128">128</option>
+                </select>
+              </label>
+              <label>Depth
+                <select id="tile-bpp">
+                  <option value="1">1bpp</option>
+                  <option value="2">2bpp</option>
+                  <option value="4">4bpp</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint" id="tile-size-info"></p>
+            <p class="hint">16x16 at 4bpp exports directly as 176-byte TXCOL blocks and TEXPOLY textures. Changing tile size rebuilds every tile (top-left overlap kept).</p>
+          </div>
+        </section>
+
+        <section class="card palette-card" data-palette-card>
+          <div class="card-head"><h2>Palette</h2><span class="muted" data-palette-badge></span></div>
+          <div class="card-body">
+            <div class="field-row wrap">
+              <label class="inline">Preset
+                <select class="palette-preset">
+                  <option value="builtin">Bssembler COL 0-15</option>
+                  <option value="grayscale">Grayscale ramp</option>
+                  <option value="rainbow">Rainbow ramp</option>
+                </select>
+              </label>
+              <button type="button" class="btn palette-apply">Apply preset</button>
+            </div>
+            <div class="palette-editor" data-palette-editor aria-label="Palette entries"></div>
+            <div class="field-row wrap palette-edit-row">
+              <label class="inline">Draw index <span class="palette-index-label mono" data-palette-active></span></label>
+              <input type="color" class="palette-color" title="Edit the selected palette color">
+              <input type="text" class="palette-hex" size="7" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Selected palette color hex">
+            </div>
+            <p class="hint" data-palette-hint></p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Pixel tools</h2><span class="muted" id="tile-tool-label">Pencil</span></div>
+          <div class="card-body">
+            <div class="tool-grid" id="tile-tools" role="toolbar" aria-label="Tile drawing tools">
+              <button type="button" class="tool-btn active" data-tool="pencil">Pencil</button>
+              <button type="button" class="tool-btn" data-tool="eraser">Eraser</button>
+              <button type="button" class="tool-btn" data-tool="fill">Fill</button>
+              <button type="button" class="tool-btn" data-tool="line">Line</button>
+              <button type="button" class="tool-btn" data-tool="rect">Rect</button>
+              <button type="button" class="tool-btn" data-tool="rectFill">Fill rect</button>
+              <button type="button" class="tool-btn" data-tool="ellipse">Ellipse</button>
+              <button type="button" class="tool-btn" data-tool="picker">Picker</button>
+            </div>
+            <div class="field-row wrap view-controls">
+              <label class="check-label"><input type="checkbox" id="tile-grid" checked> Grid</label>
+              <button type="button" class="btn tiny" id="tile-zoom-out" title="Zoom out">-</button>
+              <button type="button" class="btn tiny" id="tile-zoom-in" title="Zoom in">+</button>
+              <span class="mono muted" id="tile-zoom-label"></span>
+            </div>
+            <p class="hint">Right-drag draws index 0. Shape tools preview live and commit on release; <kbd>Esc</kbd> cancels. The same palette is shared with sprites and map exports.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Import &amp; handoff</h2></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="tile-import-btn" class="btn">Import PNG tilesheet...</button>
+              <button type="button" id="tile-to-bitmap" class="btn">Open tile in Bitmap Drawer</button>
+            </div>
+            <p class="hint">Imported slices become tiles at the current tile size and depth. Handoff opens the selected tile in Bitmap Drawer (16x16 4bpp becomes a TXCOL block).</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Tile editor">
+        <div class="card pixel-card">
+          <div class="pixel-toolbar">
+            <span class="toolbar-label" id="tile-canvas-title">Tile 0</span>
+            <label class="inline grow">Name <input type="text" id="tile-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+            <label class="check-label"><input type="checkbox" id="tile-solid"> Solid</label>
+            <label class="check-label"><input type="checkbox" id="tile-door"> Door</label>
+            <label class="check-label" title="Include this tile in raycaster wall-texture exports"><input type="checkbox" id="tile-wall"> Wall texture</label>
+          </div>
+          <div class="pixel-stage" id="tile-stage">
+            <canvas id="tile-canvas" class="pixel-canvas" aria-label="Editable tileset tile pixel grid" tabindex="0"></canvas>
+          </div>
+          <div class="status-bar" aria-live="off">
+            <span id="tile-status-pos">x: --, y: --</span>
+            <span id="tile-status-value">index: --</span>
+            <span id="tile-status-dims"></span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Tile list and preview">
+        <section class="card">
+          <div class="card-head"><h2>Tiles</h2><span class="muted" id="tile-count"></span></div>
+          <div class="card-body">
+            <div id="tile-list" class="tile-list" role="listbox" aria-label="Tileset tiles"></div>
+            <div class="button-row wrap">
+              <button type="button" id="tile-add" class="btn">+ New</button>
+              <button type="button" id="tile-dup" class="btn">Duplicate</button>
+              <button type="button" id="tile-del" class="btn danger">Delete</button>
+            </div>
+            <p class="hint">Tile index is the map cell byte. Tile 0 is the empty base tile and cannot be deleted. Deleting another tile shifts higher map cell codes down.</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Tile preview</h2><span class="muted">3 x 3 repeat</span></div>
+          <div class="card-body preview-body">
+            <canvas id="tile-repeat-preview" class="tile-preview" width="256" height="256" aria-label="Repeated tile preview"></canvas>
+            <p class="hint" id="tile-preview-info"></p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Hardware formats</h2></div>
+          <div class="card-body">
+            <ul class="rules-list">
+              <li><strong>TEX16:</strong> 1bpp continuous bitstream in RAM, 0 bits transparent.</li>
+              <li><strong>TXCOL:</strong> fixed 16x16 4bpp block, 48 palette bytes + 128 pixel bytes = 176 bytes.</li>
+              <li><strong>TEXPOLY:</strong> 1/2/4bpp power-of-two texture up to 256x256 in ROM: 8-byte header + palette + row bytes.</li>
+              <li><strong>Tile maps</strong> store one tile-index byte per cell; the tileset export stores flags and pixels.</li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ================================================================ MAP -->
+    <section id="workspace-map" class="workspace hidden" aria-label="Tilemap workspace">
+      <aside class="sidebar left" aria-label="Map settings and tools">
+        <section class="card">
+          <div class="card-head"><h2>Map</h2><span class="muted" id="map-summary"></span></div>
+          <div class="card-body">
+            <label class="field">Name <input type="text" id="map-name" maxlength="60" spellcheck="false" autocomplete="off"></label>
+            <div class="field-grid two">
+              <label>Width (cells) <input type="number" id="map-width" min="1" max="64" step="1" inputmode="numeric"></label>
+              <label>Height (cells) <input type="number" id="map-height" min="1" max="64" step="1" inputmode="numeric"></label>
+            </div>
+            <p class="hint" id="map-size-info"></p>
+            <p class="hint">Resizing keeps the top-left overlap. Cells outside the new bounds drop entities; clamp spawn coordinates.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Tile brush</h2><span class="muted" id="map-brush-label"></span></div>
+          <div class="card-body">
+            <div id="map-tile-palette" class="tile-list compact" role="listbox" aria-label="Map tile palette"></div>
+            <p class="hint">Click a tile to paint it. Empty cell is tile 0. The tinted corner mark identifies solid tiles; a door mark identifies door tiles.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Map tools</h2><span class="muted" id="map-tool-label">Paint</span></div>
+          <div class="card-body">
+            <div class="tool-grid" id="map-tools" role="toolbar" aria-label="Map tools">
+              <button type="button" class="tool-btn active" data-map-tool="paint">Paint</button>
+              <button type="button" class="tool-btn" data-map-tool="fill">Fill</button>
+              <button type="button" class="tool-btn" data-map-tool="rect">Fill rect</button>
+              <button type="button" class="tool-btn" data-map-tool="pick">Pick tile</button>
+              <button type="button" class="tool-btn" data-map-tool="entity">Place entity</button>
+              <button type="button" class="tool-btn" data-map-tool="spawn">Set spawn</button>
+            </div>
+            <label class="field tool-option" id="map-entity-type-row">New entity type
+              <input type="number" id="map-entity-type" min="1" max="255" step="1" value="1" inputmode="numeric">
+              <span class="hint" id="map-entity-type-label">Coin</span>
+            </label>
+            <div class="field-row wrap view-controls">
+              <label class="check-label"><input type="checkbox" id="map-grid" checked> Grid</label>
+              <button type="button" class="btn tiny" id="map-zoom-out" title="Zoom out">-</button>
+              <button type="button" class="btn tiny" id="map-zoom-in" title="Zoom in">+</button>
+              <span class="mono muted" id="map-zoom-label"></span>
+            </div>
+            <p class="hint">Left-drag applies the current tool; right-click with Place entity removes the nearest entity, right-click with Paint/Fill/Rect paints tile 0. Entity positions are stored in 1/16-cell units, matching raycaster.bs. The spawn arrow shows the heading byte (0 = right).</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Tilemap editor">
+        <div class="card map-card">
+          <div class="map-toolbar">
+            <span class="toolbar-label" id="map-canvas-title">Level 1</span>
+            <span class="hint" id="map-hover-info"></span>
+          </div>
+          <div class="map-stage" id="map-stage">
+            <canvas id="map-canvas" class="map-canvas" aria-label="Editable tilemap level canvas" tabindex="0"></canvas>
+          </div>
+          <div class="status-bar" aria-live="off">
+            <span id="map-status-cell">cell: --</span>
+            <span id="map-status-tile">tile: --</span>
+            <span id="map-status-entity">entity: --</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Entities and spawn">
+        <section class="card">
+          <div class="card-head"><h2>Entities</h2><span class="muted" id="entity-count"></span></div>
+          <div class="card-body">
+            <div class="field-row wrap">
+              <button type="button" id="entity-add" class="btn">+ Add entity</button>
+              <button type="button" id="entity-delete" class="btn danger">Delete</button>
+            </div>
+            <div id="entity-list" class="entity-list" role="listbox" aria-label="Map entities"></div>
+            <div id="entity-props" class="entity-props">
+              <div class="field-grid two">
+                <label>Type <input type="number" id="entity-type" min="1" max="255" step="1" inputmode="numeric"></label>
+                <label>Label <input type="text" id="entity-type-label" readonly tabindex="-1"></label>
+              </div>
+              <div class="field-grid two">
+                <label>X (cell) <input type="number" id="entity-x" min="0" step="0.0625"></label>
+                <label>Y (cell) <input type="number" id="entity-y" min="0" step="0.0625"></label>
+              </div>
+            </div>
+            <p class="hint">Entity record export: x16, y16, type bytes. 1/16-cell units means cell 7.5 = 120 (used by examples/raycaster.bs: type 1 coin, 2 key, 3 gun).</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Player spawn</h2></div>
+          <div class="card-body">
+            <div class="field-grid three">
+              <label>X (cell) <input type="number" id="spawn-x" min="0" step="0.0625"></label>
+              <label>Y (cell) <input type="number" id="spawn-y" min="0" step="0.0625"></label>
+              <label>Angle <input type="number" id="spawn-angle" min="0" max="255" step="1" inputmode="numeric"></label>
+            </div>
+            <p class="hint" id="spawn-info"></p>
+            <p class="hint">Exports Q8.8 px = x16 * 16, py = y16 * 16 and pang = angle. Use the Set spawn tool on the map to click a new position.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Level summary</h2></div>
+          <div class="card-body" id="map-summary-card"></div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================================= EXPORT -->
+    <section id="workspace-export" class="workspace hidden" aria-label="Export workspace">
+      <aside class="sidebar left" aria-label="Export options">
+        <section class="card">
+          <div class="card-head"><h2>Export</h2></div>
+          <div class="card-body">
+            <label class="field">Format
+              <select id="export-kind">
+                <option value="sprites-ram">Sprite sheet RAM data + loader</option>
+                <option value="sprites-texpoly">Sprite frames as TEXPOLY blocks</option>
+                <option value="tileset-ram">Tileset RAM data + loader</option>
+                <option value="tileset-texpoly">Tileset as TEXPOLY blocks</option>
+                <option value="tileset-txcol">Tileset as TXCOL blocks</option>
+                <option value="map-ram">Tilemap data + loader</option>
+                <option value="raycaster">Raycaster map + entities + wall textures</option>
+              </select>
+            </label>
+            <p class="hint" id="export-kind-desc"></p>
+            <div class="field-grid three export-fields">
+              <label>RAM base
+                <input type="number" id="export-base" min="0" max="65535" step="1" inputmode="numeric">
+              </label>
+              <label>ROM bank
+                <input type="number" id="export-bank" min="0" max="255" step="1" inputmode="numeric">
+              </label>
+              <label>ROM offset
+                <input type="number" id="export-rom-offset" min="0" max="65535" step="1" inputmode="numeric">
+              </label>
+            </div>
+            <p class="hint" id="export-settings-note"></p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Checks</h2><span class="muted" id="export-check-state"></span></div>
+          <div class="card-body">
+            <div id="export-warnings" class="warnings"></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Round-trip</h2></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="export-to-bitmap" class="btn">Open current frame in Bitmap Drawer</button>
+              <button type="button" id="export-to-tile-bitmap" class="btn">Open current tile in Bitmap Drawer</button>
+              <button type="button" id="export-to-rom" class="btn">Send .bsrom to ROM Editor</button>
+            </div>
+            <p class="hint">Handoffs use browser localStorage and open a new tab in the matching editor. The project autosaves here first.</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Project</h2></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="btn-demo" class="btn">Load demo project</button>
+            </div>
+            <p class="hint" id="export-project-info"></p>
+            <p class="hint">Generated Bscript uses only documented instructions: <code>put16</code>, <code>inc16</code>, <code>ramh16</code>, <code>romb</code>, <code>ipt16</code>, plus plain variables. No new opcodes or VM changes are needed.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Generated Bscript">
+        <div class="card export-card">
+          <div class="pixel-toolbar export-toolbar">
+            <div class="export-heading">
+              <h2 id="export-title">Generated output</h2>
+              <p class="hint" id="export-summary"></p>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="export-copy" class="btn">Copy .bs</button>
+              <button type="button" id="export-download-bs" class="btn primary">Download .bs</button>
+              <button type="button" id="export-download-rom" class="btn">Download .bsrom</button>
+              <button type="button" id="export-download-bin" class="btn">Download .bin</button>
+            </div>
+          </div>
+          <textarea id="export-text" class="export-text" readonly spellcheck="false" wrap="off" aria-label="Generated Bscript output"></textarea>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Export manifest and stats">
+        <section class="card">
+          <div class="card-head"><h2>Stats</h2></div>
+          <div class="card-body" id="export-stats"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Manifest</h2></div>
+          <div class="card-body" id="export-manifest"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <!-- =============================================================== MODAL -->
+  <div id="import-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="import-title">Import sprite sheet</h2>
+        <button type="button" id="import-close" class="btn tiny" aria-label="Close">x</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row wrap">
+          <input type="file" id="import-file" accept="image/png,image/*" hidden>
+          <button type="button" id="import-choose" class="btn primary">Choose image...</button>
+          <span class="hint" id="import-file-info">No image loaded.</span>
+        </div>
+        <div class="field-grid three">
+          <label>Slice mode
+            <select id="import-slice-mode">
+              <option value="grid">Grid cells</option>
+              <option value="auto">Auto alpha bounds</option>
+            </select>
+          </label>
+          <label>Alpha threshold <input type="number" id="import-alpha" min="0" max="255" step="1" value="128"></label>
+          <label>Merge gap (auto px) <input type="number" id="import-merge-gap" min="0" max="64" step="1" value="0"></label>
+        </div>
+        <div class="field-grid three" id="import-grid-fields">
+          <label>Columns <input type="number" id="import-cols" min="1" max="64" step="1" value="4"></label>
+          <label>Rows <input type="number" id="import-rows" min="1" max="64" step="1" value="1"></label>
+          <label>Spacing (px) <input type="number" id="import-spacing" min="0" max="255" step="1" value="0"></label>
+        </div>
+        <div class="field-grid three" id="import-grid-fields-2">
+          <label>Left margin (px) <input type="number" id="import-margin-x" min="0" max="255" step="1" value="0"></label>
+          <label>Top margin (px) <input type="number" id="import-margin-y" min="0" max="255" step="1" value="0"></label>
+          <label>Right/bottom margin (px) <input type="number" id="import-margin-end" min="0" max="255" step="1" value="0"></label>
+        </div>
+        <label class="check-label"><input type="checkbox" id="import-replace" checked> Replace existing frames/tiles (unchecked appends)</label>
+        <p class="hint" id="import-slice-info">Choose an image to slice. Opaque pixels map to the nearest palette entry; transparent pixels (alpha below threshold) become index 0.</p>
+        <canvas id="import-preview" class="import-preview" width="512" height="256" aria-label="Import preview"></canvas>
+        <div class="button-row wrap modal-actions">
+          <button type="button" id="import-apply" class="btn primary" disabled>Import slices</button>
+          <button type="button" id="import-cancel" class="btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="file-project" accept=".bssprites.json,.json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -97,6 +97,7 @@ const U16_ARG_INSTRUCTIONS = {
   'SCENE': [0, 1, 2],
   'MESH': [1, 2, 3, 7],
   'TEXPOLY': [1, 2],
+  'TEXMESHDEF': [1, 2, 3, 4, 5, 7],
 };
 
 export class Bssemblygen {

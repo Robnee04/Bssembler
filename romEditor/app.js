@@ -2880,6 +2880,18 @@
   /* Init                                                                */
   /* ------------------------------------------------------------------ */
 
+  function consumeSpriteStudioHandoff() {
+    if (!/[?&]handoff=1(?:&|$)/.test(window.location.search)) return false;
+    var raw;
+    try { raw = localStorage.getItem("bsRomEditorHandoff"); } catch (e) { return false; }
+    if (!raw) return false;
+    try { localStorage.removeItem("bsRomEditorHandoff"); } catch (e) { /* ignore */ }
+    var payload;
+    try { payload = JSON.parse(raw); } catch (e) { return false; }
+    if (!payload || payload.v !== 1 || typeof payload.bsrom !== "string" || !payload.bsrom.trim()) return false;
+    return importBsromText(payload.bsrom, payload.name || "Sprite & Tile Studio.bsrom", { merge: false });
+  }
+
   function init() {
     cacheDom();
     if (!dom.romSummary) {
@@ -2898,6 +2910,7 @@
     resetViewState(0);
     setClean();
     setStatus("Ready. Import a .bsrom file, drop one on the page, or start editing bank 0.", "info");
+    consumeSpriteStudioHandoff();
   }
 
   init();

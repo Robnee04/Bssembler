@@ -49,6 +49,7 @@
             <li><a href="#meshes">3D meshes</a></li>
             <li><a href="#text-guide">Text and fonts</a></li>
             <li><a href="#sound-guide">Sound</a></li>
+            <li><a href="#sprite-studio">Sprites &amp; levels</a></li>
             <li><a href="#timers-guide">Timers and machine control</a></li>
             <li><a href="#rom-guide">ROM banking and storage</a></li>
             <li><a href="#debugging">Debugging</a></li>
@@ -134,7 +135,7 @@
         <h1>Documentation</h1>
         <p class="lede">Everything you need to write, read and debug Bscript programs for the Bssembler virtual machine: the programming model, focused guides for graphics, sound, text, timing and ROM, and a complete reference entry for every instruction.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><strong>96</strong><span>active opcodes</span></div>
+          <div class="hero-stat"><strong>97</strong><span>active opcodes</span></div>
           <div class="hero-stat"><strong>256</strong><span>8-bit registers</span></div>
           <div class="hero-stat"><strong>16 MB</strong><span>banked ROM</span></div>
           <div class="hero-stat"><strong>256&times;256</strong><span>24-bit pixel screen</span></div>
@@ -479,10 +480,13 @@ texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code
 
         <h3 id="meshes">3D meshes</h3>
         <p>
-          <code>MESHDEF</code>, <code>SCENE</code>, <code>MESH</code> and <code>MSHOW</code> drive a software z-buffered triangle renderer with flat shading. It draws into its own 256&times;256 software color framebuffer and depth buffer, separate from the visible canvas: <code>SCENE</code> starts a frame, <code>MESH</code> renders meshes into the software buffers, and <code>MSHOW</code> copies the result to the screen. The existing 2D drawing instructions are unchanged and do not touch the software buffers.
+          <code>MESHDEF</code>, <code>TEXMESHDEF</code>, <code>SCENE</code>, <code>MESH</code> and <code>MSHOW</code> drive a software z-buffered triangle renderer with flat or texture-mapped shading. It draws into its own 256&times;256 software color framebuffer and depth buffer, separate from the visible canvas: <code>SCENE</code> starts a frame, <code>MESH</code> renders meshes into the software buffers, and <code>MSHOW</code> copies the result to the screen. The existing 2D drawing instructions are unchanged and do not touch the software buffers.
         </p>
         <p>
           Mesh geometry is uploaded from RAM with <code>meshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)</code> into one of 16 slots (0-15). A vertex record is 6 bytes: three signed 16-bit little-endian Q8.8 values X, Y, Z (low byte first). A triangle record is 9 bytes: three little-endian <code>u16</code> vertex indices <code>v0, v1, v2</code>, followed by R, G and B display color bytes. Counts are 16-bit (0-65535). <code>MESHDEF</code> copies and decodes the tables when called, so later RAM changes do not alter the slot until <code>MESHDEF</code> is called again, and a new definition replaces the slot. A definition that would exceed the current RAM byte size is ignored; out-of-range triangle indices are skipped when drawing.
+        </p>
+        <p>
+          <code>texmeshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress, texBank, texAddr)</code> defines a textured mesh using the same vertex and triangle tables plus a UV table of <code>triangleCount * 12</code> bytes (six little-endian <code>u16</code> Q12.4 texel coordinates per triangle, in corner order <code>u0, v0, u1, v1, u2, v2</code>, where 16 = 1 texel). The triangle RGB bytes are ignored for textured slots. The texture is a <code>TEXPOLY</code>-format block at offset <code>texAddr</code> in ROM bank <code>texBank</code> (explicit bank, independent of <code>ROMB</code>); a malformed or out-of-bank texture draws nothing. Textured faces use the same lighting shade as flat faces, multiply the sampled palette colour by that shade (truncating to a byte), and interpolate UVs perspective-correctly with the same near clipping, backface culling and inverse-depth z-buffer. Calling <code>MESHDEF</code> or <code>TEXMESHDEF</code> again replaces the slot, including switching between flat and textured.
         </p>
         <p>
           A typical frame sets the sky color with <code>RGB</code>, calls <code>SCENE</code> to set the camera and clear the software color buffer to the current drawing color (black if the color is invalid) and clear the depth buffer, calls <code>MESH</code> once per object, and finally calls <code>MSHOW</code>. <code>MSHOW</code> blits the software framebuffer to the <code>#screen</code> canvas at the current display scale with nearest-neighbor sampling, overwriting the visible canvas. Draw 2D HUD or text after <code>MSHOW</code> (set <code>RGB</code> and use <code>PXL</code>/<code>TXT16</code> etc. on top); <code>PXL</code> reads the visible canvas and works after <code>MSHOW</code>. <code>CLB</code> clears only the Canvas2D canvas, not the software color or depth buffers&mdash;use <code>SCENE</code> to clear those. Multiple <code>MESH</code> calls in one scene accumulate in the software framebuffer, and drawing order does not matter for opaque depth.
@@ -491,11 +495,11 @@ texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code
           <li><strong>Fixed-point coordinates:</strong> world positions, vertex coordinates, camera position and object translation are signed 16-bit Q8.8 values (256 = 1 world unit). Vertex-table entries are stored little-endian in memory. <code>MESH</code> <code>scale</code> is unsigned 16-bit Q8.8 (256 = 1&times;).</li>
           <li><strong>Angles:</strong> yaw, pitch and roll are byte angles where 0-255 spans one full turn. Camera yaw 0 looks along +Z and increasing yaw turns toward +X (<code>forward = (sin(yaw), 0, cos(yaw))</code>). Camera pitch is a signed byte angle: 0 is level, 64 is straight up, and 192 (-64) is straight down; values clamp to -64..64 after sign interpretation. Camera <code>fov</code> is in degrees and clamps to 20-140. Y is up.</li>
           <li><strong>Object rotation:</strong> <code>MESH</code> applies roll about Z, then pitch about X, then yaw about Y: <code>R = Ry(yaw) &middot; Rx(pitch) &middot; Rz(roll)</code>.</li>
-          <li><strong>Shading and visibility:</strong> perspective projection with near-plane clipping at 0.0625 world units and backface culling (front faces are counter-clockwise when viewed from outside). Flat color is multiplied by <code>shade = 0.35 + 0.65 * max(0, dot(normal, light))</code> against a fixed normalized world light direction of (-0.35, 0.80, -0.45). Depth uses an inverse-depth z-buffer.</li>
-          <li><strong>Reset/Execute:</strong> clears all 16 mesh slots and resets the software framebuffer, depth buffer and camera state.</li>
+          <li><strong>Shading and visibility:</strong> perspective projection with near-plane clipping at 0.0625 world units and backface culling (front faces are counter-clockwise when viewed from outside). Flat color and texture palette entries are multiplied by <code>shade = 0.35 + 0.65 * max(0, dot(normal, light))</code> against a fixed normalized world light direction of (-0.35, 0.80, -0.45). Textured faces sample a <code>TEXPOLY</code> texture block (1/2/4 bpp, power-of-two 2-256 dimensions) with Q12.4 UVs that wrap with a bitmask. Depth uses an inverse-depth z-buffer.</li>
+          <li><strong>Reset/Execute:</strong> clears all 16 mesh slots (flat and textured) and resets the software framebuffer, depth buffer and camera state.</li>
         </ul>
         <p>
-          In Bscript, the 16-bit operand positions of these instructions (<code>MESHDEF</code> arguments 2-5, <code>SCENE</code> arguments 1-3, and <code>MESH</code> arguments 2-4 and 8) accept plain numeric literals and auto-convert them to <code>u16</code>; <code>u16</code> variables or <code>u16</code>-suffixed literals also work. Yaw, pitch and roll are byte values.
+          In Bscript, the 16-bit operand positions of these instructions (<code>MESHDEF</code> arguments 2-5, <code>TEXMESHDEF</code> arguments 2-6 and 8, <code>SCENE</code> arguments 1-3, and <code>MESH</code> arguments 2-4 and 8) accept plain numeric literals and auto-convert them to <code>u16</code>; <code>u16</code> variables or <code>u16</code>-suffixed literals also work. Yaw, pitch and roll are byte values; <code>slot</code> and <code>texBank</code> are byte values.
         </p>
         <pre><code data-lang="bscript">; vertex table at RAM 512, triangle table at RAM 530 (see MESHDEF)
 meshdef(0, 512u16, 3u16, 530u16, 1u16) ; slot 0 = one triangle
@@ -513,7 +517,10 @@ jmp(to:frame)</code></pre>
           <strong>Working example:</strong> <code>examples/3d_mesh_demo.bs</code> builds a checker floor and spinning flat-shaded cubes, with HUD text drawn after <code>MSHOW</code>. Remember that mesh tables live in RAM: either place them after the program&rsquo;s code (after <code>EXT</code>) or write them with <code>put16</code>, and keep counts within the current RAM size.
         </div>
         <div class="note">
-          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms), validates winding, indices and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code> lines to paste into an existing program. Projects can also be saved as <code>.bsmesh</code> or converted to/from <code>.obj</code>.
+          <strong>Textured working example:</strong> <code>examples/3d_textured_mesh_demo.bs</code> with <code>examples/3d_textured_mesh_demo.bsrom</code> renders a spinning crate-textured cube above a tiled 2bpp floor and draws HUD bars and text after <code>MSHOW</code>. Import the <code>.bsrom</code> before compiling/running the program; the ROM image places a 16&times;16 4bpp crate block at bank 0 offset 0 and a 16&times;16 2bpp floor tile at bank 0 offset 512.
+        </div>
+        <div class="note">
+          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model flat and textured meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms, perspective-correct textured sampling), validates winding, indices, UVs, textures, ROM-bank layout and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle/UV tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>TEXMESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code>/<code>texmeshdef</code> lines to paste into an existing program. Textured projects also export a <code>.bsrom</code> image that merges referenced <code>TEXPOLY</code> texture blocks per used bank; flat projects do not need a ROM image. Use the Textures tab to create or import PNG textures and quantize/edit their 1/2/4 bpp palettes and bank/offset placement, and the UV tab to drag corners or triangles, transform UVs, and run planar/box/cylindrical/spherical projections. Projects can also be saved as <code>.bsmesh</code> (v2 includes textures and UV tables) or imported/exported as geometry-only <code>.obj</code>.
         </div>
       </section>
 
@@ -594,6 +601,42 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
         <div class="note">
           Sound starts through Web Audio when the first valid note plays. If the audio context is suspended, starting a valid note resumes it; ignored calls do not. The Volume slider sets the gain for voices started after you move it; notes already playing keep the volume they started with.
         </div>
+        <p>
+          <strong>Sound Studio:</strong> open <a href="./soundEditor/">Sound studio</a> (also linked from the main page&rsquo;s Reference panel) to write tracker music and SFX banks for this five-voice hardware. The tracker has five channel columns, per-channel default waveforms, per-note waveform overrides, 10&nbsp;ms tick durations, patterns with an order list and loop, and an order/ring display so notes that outlast their row stay visible. The SFX Bank layers note events across channels with relative delays, warns when events share a channel and delay or steal a channel marked Music, and auditions through the same oscillator and noise math as the emulator. A shared Web Audio preview engine matches the emulator&rsquo;s note frequency (<code>440 &times; 2<sup>(octave-4)+(note-9)/12</sup></code>), waveform types, band-passed noise, retrigger fade and fixed-at-start volume.
+        </p>
+        <p>
+          Sound Studio projects save as <code>.bssound.json</code> (and autosave in the browser). Exports use only existing instructions and never require new opcodes:
+        </p>
+        <ul>
+          <li><strong>Standalone song (.bs):</strong> a runnable program with the packed pattern data embedded after <code>EXT</code>/<code>BMP</code> (so it loads with the binary), addresses computed automatically, <code>ramh16</code> added when needed, and <code>oclk(1)</code> enabled so the row loop keeps time with <code>dly</code>.</li>
+          <li><strong>Reusable player + ROM data (.bs + .bsrom):</strong> a pasteable init and <code>_snd_tick</code> routine plus a sparse BSROM image. Import the <code>.bsrom</code>, paste the block before your program code, then call <code>_snd_tick</code> once per step using <code>psh(3)</code>/<code>jmp(to:_snd_tick)</code>. Init copies the tables to a configurable RAM base with <code>romb</code>/<code>ipt16</code>; the manifest lists reserved variable names, RAM ranges, pattern addresses and the packed layout.</li>
+          <li><strong>Song data / SFX data + loader:</strong> raw packed bytes in <code>.bin</code> and <code>.bsrom</code> form plus a loader snippet and manifest for your own playback or SFX scheduler, including non-blocking event tables.</li>
+          <li><strong>Callable SFX bank (.bs):</strong> <code>_snd_sfx_play</code> (select an ID in <code>_snd_sfx_id</code>) and <code>_snd_sfx_0..N</code> routines; delayed events use blocking <code>dly</code>. <strong>Direct snippets</strong> emit readable <code>wave</code>/<code>sndc</code> calls for one pattern or effect.</li>
+        </ul>
+        <p>
+          Packed songs reset each channel to the project default waveform at every pattern entry, so patterns are reusable regardless of order. Within a pattern, a note&rsquo;s waveform override carries forward until another override or a note using channel default. <code>examples/sound_demo.bs</code> is a generated standalone example built from the built-in <em>Neon Drive</em> demo project. Remember the hardware limits: no per-note volume, envelope, duty cycle, vibrato, pitch bend, true note-off or arbitrary waveforms; a rest does not stop a ringing note, and durations longer than 255 ticks (2.55&nbsp;s) must be split or shortened.
+        </p>
+      </section>
+
+      <section id="sprite-studio" class="doc-section">
+        <h2>Sprites, tilesets, tilemaps and levels</h2>
+        <p>
+          <strong>Sprite &amp; Tile Studio:</strong> open <a href="./spriteEditor/">Sprite &amp; tile studio</a> (also linked from the main page&rsquo;s Reference panel) to author multi-frame sprites, palette-indexed tilesets, tilemaps and raycaster levels in one project. Projects autosave in the browser and save as <code>.bssprites.json</code>; <code>examples/sprite_demo.bssprites.json</code> is the built-in <em>Crystal Vault</em> demo (the 16&times;16 raycaster map and its 10 entities, plus a 4-frame spinning coin spritesheet and 10 tiles).
+        </p>
+        <ul>
+          <li><strong>Sprites workspace:</strong> fixed-size frames at 1/2/4bpp on a shared 16-color palette, per-frame durations in milliseconds, animation sequences with repeat/loop and live preview, pixel tools (pencil, eraser, fill, line, rectangle, ellipse, picker), undo/redo and browser autosave. Frames are drawn with the same palette colors the emulator uses; 1bpp frames preview index 0 as transparent.</li>
+          <li><strong>Tileset workspace:</strong> configurable tile size (2-128px, with 8/16/32/64 quick sizes) and 1/2/4bpp palette-indexed tiles. Each tile has solid, door and wall-texture flags. Tile 0 is the empty base tile; deleting a tile shifts higher map cell codes down. 16&times;16 4bpp tiles are exactly TXCOL-compatible and any power-of-two tile is TEXPOLY-compatible.</li>
+          <li><strong>Tilemap workspace:</strong> paint, fill, fill-rect and pick tools, a tile brush palette, entity placement (with configurable type 1-255 and default labels coin/key/gun/enemy/pickup), and one player spawn with a heading byte. Entities and spawns store 1/16-cell positions so cell 7.5 is 120, matching <code>examples/raycaster.bs</code>. Right-click removes the nearest entity with the entity tool and paints tile 0 with tile tools.</li>
+          <li><strong>PNG import and slicing:</strong> import a sprite sheet or tilesheet as fixed grid cells (columns, rows, margins, spacing) or automatic alpha-gap bounding boxes (connected components optionally merged by a pixel gap). Opaque pixels map to the nearest active palette entry (1bpp uses luminance); pixels below the alpha threshold become index 0. Replacement keeps tile 0 as an empty base tile for tilesets.</li>
+          <li><strong>Packing:</strong> 1bpp pixels are packed as a continuous MSB-first bitstream (direct <code>TEX16</code> streams and <code>BMP</code>-compatible), while 2/4bpp pixels are row-aligned MSB-first bytes (TEXPOLY/TXCOL-compatible). Sprite sheet data is <code>frame data | frame table (offset u16, length u16) | duration table (u16 ms) | animation table</code>. Tileset data is <code>palette (48 B) | tile pixel data | tile table (offset u16, length u16, flags u8)</code>. Map data is <code>cells | 5-byte entities (x16 u16, y16 u16, type u8) | 5-byte spawn</code>.</li>
+          <li><strong>Exports:</strong> every export produces a Bscript loader snippet (repeated <code>put16</code> + <code>inc16</code> with a <code>ramh16</code> call when needed), a <code>.bsrom</code> BSROM 1 block, a raw <code>.bin</code>, a variable/offset manifest and placement checks. Formats cover sprite sheet RAM tables, sprite TEXPOLY blocks, tileset RAM tables, tileset TEXPOLY blocks, tileset TXCOL blocks, tilemap data, and a raycaster-specific export (map bytes, 3-byte entity records, TXCOL wall blocks, Q8.8 spawn coordinates and address constants).</li>
+          <li><strong>Loader notes:</strong> the repeated <code>put16</code> loader is itself machine code (about 8 bytes per data byte for direct literals, more when bytes are composed from nibbles to stay under the compiler&rsquo;s register limit), so choose a RAM base above your program plus loader code; the Checks panel warns when the base looks too low or the destination crosses 4 KB. Each snippet also includes a compact commented <code>romb</code>/<code>ipt16</code> ROM-copy loader alternative for the generated .bsrom.</li>
+          <li><strong>Raycaster export:</strong> keeps the exact shapes used by <code>examples/raycaster.bs</code>: 16&times;16 tile-index map bytes, 3-byte entity records (x16, y16, type), one 176-byte TXCOL block per tile marked Wall, and spawn constants <code>px</code>/<code>py</code>/<code>pang</code> (Q8.8 and heading byte). Tile 9 &ldquo;Exit Door&rdquo; is flagged as a wall/door tile in the demo. The manifest lists every wall texture slot and address.</li>
+          <li><strong>Round-tripping:</strong> &ldquo;Open frame/tile in Bitmap Drawer&rdquo; hands the current pixels to <a href="./bitmapDrawer/">Bitmap Drawer</a> (1bpp opens in BMP/TEX16 mode, 16&times;16 4bpp opens in TXCOL mode, other power-of-two 2/4bpp opens in TEXPOLY mode). &ldquo;Send .bsrom to ROM Editor&rdquo; opens the generated ROM block in <a href="./romEditor/">ROM Editor</a>. Both handoffs use a one-shot browser localStorage key and consume it on load.</li>
+        </ul>
+        <p>
+          New exports use only existing instructions (<code>put16</code>, <code>inc16</code>, <code>ramh16</code>, <code>romb</code>, <code>ipt16</code>, <code>ret16</code>, <code>tex16</code>, <code>txcol</code>, <code>texpoly</code>) and require no new opcodes or VM changes. The file format is plain JSON and is never executed when imported.
+        </p>
       </section>
 
       <section id="timers-guide" class="doc-section">
@@ -672,7 +715,7 @@ BANK 2 128
       <section id="instruction-index" class="doc-section">
         <h2>Instruction index</h2>
         <p>
-          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (96 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
+          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (97 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
         </p>
         <div class="op-index-grid">
       <section class="op-index-group">
@@ -688,8 +731,8 @@ BANK 2 128
         <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-halt">HALT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Display & graphics <span>21 entries</span></h3>
-        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li><li><a href="#op-texpoly">TEXPOLY</a></li></ul>
+        <h3>Display & graphics <span>22 entries</span></h3>
+        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-texmeshdef">TEXMESHDEF</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li><li><a href="#op-texpoly">TEXPOLY</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Input <span>7 entries</span></h3>
@@ -726,7 +769,7 @@ BANK 2 128
         <div class="shortcut-list" aria-label="Reference conventions">
           <div class="shortcut-row"><span>Byte value / target operand</span><span><code>0-255</code> in one register</span></div>
           <div class="shortcut-row"><span>16-bit value / address operand</span><span><code>0-65535</code> in a register pair</span></div>
-          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code>, <code>texpoly</code></span></div>
+          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code>, <code>texpoly</code>, <code>texmeshdef</code></span></div>
           <div class="shortcut-row"><span>Numbers written in Bscript examples</span><span><code>5u16</code> is a 16-bit literal; plain numbers are bytes</span></div>
         </div>
       </section>
@@ -1940,6 +1983,32 @@ pixels    row-major, each row byte-aligned, MSB-first, at block + dataOffset:
 ; vertex x/y: 128 = 1 px, u/v: 16 = 1 texel. (Vertex bytes omitted.)
 romb(0)
 texpoly(2, 2048u16, 0u16, 0)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-texmeshdef">
+        <div class="op-card-head">
+          <h4><code class="op-name">TEXMESHDEF</code></h4>
+          <span class="op-meta">Opcode 103 &middot; 8 operands</span>
+        </div>
+        <p>Defines a textured triangle mesh in one of 16 slots (0-15) for the software 3D renderer. It uses the same 6-byte vertex and 9-byte triangle table layouts as <code>MESHDEF</code>, adds a per-triangle-corner UV table, and binds the slot to a <code>TEXPOLY</code>-format texture block in a chosen ROM bank. Calling <code>TEXMESHDEF</code> replaces any flat or textured definition in the slot; calling <code>MESHDEF</code> on the same slot replaces it with a flat-coloured mesh.</p>
+        <p>Vertices are three signed 16-bit little-endian Q8.8 values X, Y, Z (256 = 1 world unit). Triangles are three little-endian <code>u16</code> vertex indices <code>v0, v1, v2</code> followed by R, G and B bytes; the RGB bytes are ignored for textured slots. The UV table at <code>uvAddress</code> is <code>triangleCount * 12</code> bytes: for each triangle, six little-endian <code>u16</code> values in corner order <code>(u0, v0, u1, v1, u2, v2)</code>. UVs use Q12.4 texel coordinates (16 = 1 texel, range 0 to 4095.9375) and wrap modulo the texture dimensions with a bitmask, so they can tile.</p>
+        <p>The texture block at <code>texAddr</code> in ROM bank <code>texBank</code> uses the exact same 8-byte header, 2/4/16-colour palette and MSB-first row packing as <code>TEXPOLY</code> (see <a href="#op-texpoly">TEXPOLY</a>). The bank and offset are stored with the slot, so drawing does not depend on the active bank selected by <code>ROMB</code>. <code>MESH</code> draws textured slots with perspective-correct UV interpolation, near-plane clipping, backface culling, the same inverse-depth z-buffer and the same light/shade value as flat meshes; each sampled palette colour is multiplied by the face shade and truncated to an integer byte.</p>
+        <p>A definition that would place the vertex, triangle or UV tables past the current RAM byte size is ignored. A missing or malformed texture block at draw time causes that mesh to draw nothing. All tables are decoded when <code>TEXMESHDEF</code> is called, and reset/execute clears all slots.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>texmeshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress, texBank, texAddr)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>TEXMESHDEF slot vertexAddress vertexCount triangleAddress triangleCount uvAddress texBank texAddr</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> and <code>texBank</code> are byte operands (<code>slot</code> 0-15, <code>texBank</code> 0-255). <code>vertexAddress</code>, <code>vertexCount</code>, <code>triangleAddress</code>, <code>triangleCount</code>, <code>uvAddress</code> and <code>texAddr</code> are 16-bit operands; in Bscript, plain numeric literals in arguments 2-6 and 8 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. <code>examples/3d_textured_mesh_demo.bs</code> with <code>examples/3d_textured_mesh_demo.bsrom</code> demonstrates textured cube and floor meshes using two ROM blocks; the Mesh Builder can generate both the program and <code>.bsrom</code> from a textured project.</p>
+        <pre><code data-lang="bscript">; texture block at bank 0, offset 0 (import its .bsrom first)
+; vertex table (6 bytes each) at 512, triangle table (9 bytes each) at 530,
+; UV table (12 bytes per triangle) at 548
+var vaddr:u16 = 512u16
+var vcnt:u16 = 3u16
+var taddr:u16 = 530u16
+var tcnt:u16 = 1u16
+var uvaddr:u16 = 548u16
+texmeshdef(0, vaddr, vcnt, taddr, tcnt, uvaddr, 0, 0u16)
+mesh(0, 0, 0, 512, 0, 0, 0, 256)</code></pre>
       </article>
     </section>
 

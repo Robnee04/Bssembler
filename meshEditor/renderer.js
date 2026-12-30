@@ -15,10 +15,39 @@ export const R3D = Object.freeze({
   TAU: Math.PI * 2,
   VERT_BYTES: 6,
   TRI_BYTES: 9,
+  UV_BYTES: 12,
   LIGHT_X: -0.35,
   LIGHT_Y: 0.80,
   LIGHT_Z: -0.45,
 });
+
+// Parse a TEXPOLY texture block (the editor's packed block bytes). Mirrors
+// getTexPolyTexture() in emulator.js with the block itself acting as the ROM
+// image, so preview sampling uses the exact same header fields and packing.
+export function parseTextureBlock(bytes) {
+  const rom = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []);
+  if (rom.length < 8) return null;
+  const mode = rom[0] & 3;
+  const logW = rom[1], logH = rom[2];
+  if (mode > 2 || logW < 1 || logW > 8 || logH < 1 || logH > 8) return null;
+  const width = 1 << logW, height = 1 << logH;
+  const bpp = mode === 0 ? 1 : mode === 1 ? 2 : 4;
+  const colors = 1 << bpp;
+  const paletteOffset = rom[4] | (rom[5] << 8);
+  const dataOffset = rom[6] | (rom[7] << 8);
+  const rowBytes = ((width * bpp) + 7) >> 3;
+  const paletteBytes = colors * 3;
+  if (paletteOffset + paletteBytes > rom.length) return null;
+  if (dataOffset + rowBytes * height > rom.length) return null;
+  return {
+    rom, mode, bpp, width, height, colors,
+    widthMask: width - 1,
+    heightMask: height - 1,
+    rowBytes,
+    paletteBase: paletteOffset,
+    dataBase: dataOffset,
+  };
+}
 
 export function signed16(v) {
   v = v & 0xFFFF;
@@ -30,8 +59,10 @@ export function unsigned16(v) {
 }
 
 // Decode a mesh { verts: [[x,y,z] Q8.8 ints], tris: [{a,b,c,color}] } into the
-// same layout r3dMeshDefine builds after reading RAM.
-export function decodeMesh(mesh) {
+// same layout r3dMeshDefine builds after reading RAM. When a parsed texture is
+// supplied and mesh.uvs has one 6-value entry per triangle, decode the UV table
+// like r3dTexMeshDefine (raw Q12.4 / 16 = texels).
+export function decodeMesh(mesh, texture = null) {
   const vcount = mesh.verts.length;
   const tcount = mesh.tris.length;
   const verts = new Float64Array(vcount * 3);
@@ -53,7 +84,19 @@ export function decodeMesh(mesh) {
     colors[i * 3 + 1] = rgb.g;
     colors[i * 3 + 2] = rgb.b;
   }
-  return { vcount, tcount, verts, indices, colors };
+  let uvs = null;
+  let textured = false;
+  if (texture && Array.isArray(mesh.uvs) && mesh.uvs.length === tcount) {
+    uvs = new Float64Array(tcount * 6);
+    let ok = true;
+    for (let i = 0; i < tcount; i++) {
+      const u = mesh.uvs[i];
+      if (!Array.isArray(u) || u.length < 6) { ok = false; break; }
+      for (let k = 0; k < 6; k++) uvs[i * 6 + k] = (u[k] & 0xFFFF) / 16;
+    }
+    if (ok) textured = true; else uvs = null;
+  }
+  return { vcount, tcount, verts, indices, colors, textured, uvs, texture: textured ? texture : null };
 }
 
 export function hexToRgb(hex) {
@@ -101,9 +144,14 @@ export class SoftwareRenderer {
     this.clipX = new Float64Array(8);
     this.clipY = new Float64Array(8);
     this.clipZ = new Float64Array(8);
+    this.clipU = new Float64Array(8);
+    this.clipV = new Float64Array(8);
     this.triX = new Float64Array(3);
     this.triY = new Float64Array(3);
     this.triZ = new Float64Array(3);
+    this.triU = new Float64Array(3);
+    this.triV = new Float64Array(3);
+    this.texPalette = new Uint32Array(16);
     this.scene = {
       cx: 0, cy: 0, cz: 0,
       yaw: 0, pitch: 0, fov: 60,
@@ -287,6 +335,144 @@ export class SoftwareRenderer {
     }
   }
 
+  buildTexturePalette(tex, shade) {
+    const colors = tex.colors;
+    const paletteBase = tex.paletteBase;
+    const rom = tex.rom;
+    const palette = this.texPalette;
+    for (let i = 0; i < colors; i++) {
+      const p = paletteBase + i * 3;
+      let r = (rom[p] * shade) | 0;
+      let g = (rom[p + 1] * shade) | 0;
+      let b = (rom[p + 2] * shade) | 0;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      palette[i] = this.pack(r, g, b);
+    }
+  }
+
+  // Textured variant of raster(): perspective-correct UV interpolation with a
+  // per-face shaded palette, sharing the same depth test and coverage rules.
+  rasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, tex) {
+    let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (area >= -1e-9) return;
+    let t = x1; x1 = x2; x2 = t;
+    t = y1; y1 = y2; y2 = t;
+    t = z1; z1 = z2; z2 = t;
+    t = u1; u1 = u2; u2 = t;
+    t = v1; v1 = v2; v2 = t;
+    area = -area;
+    let minX = Math.floor(Math.min(x0, x1, x2));
+    let maxX = Math.ceil(Math.max(x0, x1, x2));
+    let minY = Math.floor(Math.min(y0, y1, y2));
+    let maxY = Math.ceil(Math.max(y0, y1, y2));
+    if (maxX < 0 || maxY < 0 || minX > 255 || minY > 255) return;
+    if (minX < 0) minX = 0;
+    if (minY < 0) minY = 0;
+    if (maxX > 255) maxX = 255;
+    if (maxY > 255) maxY = 255;
+    const d0x = -(y2 - y1), d0y = x2 - x1;
+    const d1x = -(y0 - y2), d1y = x0 - x2;
+    const d2x = -(y1 - y0), d2y = x1 - x0;
+    const iz0 = z0 / area, iz1 = z1 / area, iz2 = z2 / area;
+    const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
+    const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
+    const mode = tex.mode;
+    const widthMask = tex.widthMask;
+    const heightMask = tex.heightMask;
+    const rowBytes = tex.rowBytes;
+    const dataBase = tex.dataBase;
+    const palette = this.texPalette;
+    const rom = tex.rom;
+    const pixels = this.pixels;
+    const depth = this.depth;
+    for (let y = minY; y <= maxY; y++) {
+      const py = y + 0.5;
+      const px = minX + 0.5;
+      let w0 = d0y * (py - y1) + d0x * (px - x1);
+      let w1 = d1y * (py - y2) + d1x * (px - x2);
+      let w2 = d2y * (py - y0) + d2x * (px - x0);
+      let idx = y * 256 + minX;
+      for (let x = minX; x <= maxX; x++, idx++) {
+        if (w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
+          const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+          if (iz > depth[idx]) {
+            const u = (w0 * uz0 + w1 * uz1 + w2 * uz2) / iz;
+            const v = (w0 * vz0 + w1 * vz1 + w2 * vz2) / iz;
+            const tx = Math.floor(u) & widthMask;
+            const ty = Math.floor(v) & heightMask;
+            const row = dataBase + ty * rowBytes;
+            let ti;
+            if (mode === 0) {
+              const packed = rom[row + (tx >> 3)];
+              ti = (packed >> (7 - (tx & 7))) & 1;
+            } else if (mode === 1) {
+              const packed = rom[row + (tx >> 2)];
+              ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
+            } else {
+              const packed = rom[row + (tx >> 1)];
+              ti = (tx & 1) ? (packed & 15) : (packed >> 4);
+            }
+            depth[idx] = iz;
+            pixels[idx] = palette[ti];
+          }
+        }
+        w0 += d0x; w1 += d1x; w2 += d2x;
+      }
+    }
+  }
+
+  emitTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex) {
+    const focal = this.scene.focal;
+    const x0 = 128 + focal * ax / az, y0 = 128 - focal * ay / az, z0 = 1 / az;
+    const x1 = 128 + focal * bx / bz, y1 = 128 - focal * by / bz, z1 = 1 / bz;
+    const x2 = 128 + focal * cx / cz, y2 = 128 - focal * cy / cz, z2 = 1 / cz;
+    this.rasterTextured(x0, y0, z0, au, av, x1, y1, z1, bu, bv, x2, y2, z2, cu, cv, tex);
+  }
+
+  renderTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex) {
+    if (az >= R3D.NEAR && bz >= R3D.NEAR && cz >= R3D.NEAR) {
+      this.emitTexturedTriangle(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, tex);
+      return;
+    }
+    if (az < R3D.NEAR && bz < R3D.NEAR && cz < R3D.NEAR) return;
+    const px = this.triX, py = this.triY, pz = this.triZ;
+    const pu = this.triU, pv = this.triV;
+    px[0] = ax; py[0] = ay; pz[0] = az; pu[0] = au; pv[0] = av;
+    px[1] = bx; py[1] = by; pz[1] = bz; pu[1] = bu; pv[1] = bv;
+    px[2] = cx; py[2] = cy; pz[2] = cz; pu[2] = cu; pv[2] = cv;
+    const qx = this.clipX, qy = this.clipY, qz = this.clipZ;
+    const qu = this.clipU, qv = this.clipV;
+    let count = 0;
+    for (let i = 0; i < 3; i++) {
+      const j = i === 2 ? 0 : i + 1;
+      const azIn = pz[i] >= R3D.NEAR, bzIn = pz[j] >= R3D.NEAR;
+      if (azIn) {
+        qx[count] = px[i]; qy[count] = py[i]; qz[count] = pz[i];
+        qu[count] = pu[i]; qv[count] = pv[i];
+        count++;
+      }
+      if (azIn !== bzIn) {
+        const t = (R3D.NEAR - pz[i]) / (pz[j] - pz[i]);
+        qx[count] = px[i] + (px[j] - px[i]) * t;
+        qy[count] = py[i] + (py[j] - py[i]) * t;
+        qz[count] = R3D.NEAR;
+        qu[count] = pu[i] + (pu[j] - pu[i]) * t;
+        qv[count] = pv[i] + (pv[j] - pv[i]) * t;
+        count++;
+      }
+    }
+    for (let i = 1; i + 1 < count; i++) {
+      this.emitTexturedTriangle(
+        qx[0], qy[0], qz[0], qu[0], qv[0],
+        qx[i], qy[i], qz[i], qu[i], qv[i],
+        qx[i + 1], qy[i + 1], qz[i + 1], qu[i + 1], qv[i + 1],
+        tex
+      );
+    }
+  }
+
   shade(ax, ay, az, bx, by, bz, cx, cy, cz) {
     const ux = bx - ax, uy = by - ay, uz = bz - az;
     const vx = cx - ax, vy = cy - ay, vz = cz - az;
@@ -326,6 +512,18 @@ export class SoftwareRenderer {
       const bx = view[p1], by = view[p1 + 1], bz = view[p1 + 2];
       const cx = view[p2], cy = view[p2 + 1], cz = view[p2 + 2];
       const shade = this.shade(ax, ay, az, bx, by, bz, cx, cy, cz);
+      if (decoded.textured && decoded.texture) {
+        const uo = t * 6;
+        const uvs = decoded.uvs;
+        this.buildTexturePalette(decoded.texture, shade);
+        this.renderTexturedTriangle(
+          ax, ay, az, uvs[uo], uvs[uo + 1],
+          bx, by, bz, uvs[uo + 2], uvs[uo + 3],
+          cx, cy, cz, uvs[uo + 4], uvs[uo + 5],
+          decoded.texture
+        );
+        continue;
+      }
       let cr8 = (colors[o] * shade) | 0;
       let cg8 = (colors[o + 1] * shade) | 0;
       let cb8 = (colors[o + 2] * shade) | 0;

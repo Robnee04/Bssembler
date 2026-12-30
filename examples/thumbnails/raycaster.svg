@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b3a"/><stop offset="1" stop-color="#0a0d12"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <rect x="0" y="16" width="320" height="112" fill="#2f3f4f"/>
+    <polygon points="0,16 90,42 90,128 0,128" fill="#7a3b32"/><polygon points="0,16 90,42 90,128 0,128" fill="none" stroke="#c06a55" stroke-width="3"/>
+    <polygon points="230,42 320,16 320,128 230,128" fill="#4f5f78"/><polygon points="230,42 320,16 320,128 230,128" fill="none" stroke="#8ca4c8" stroke-width="3"/>
+    <rect x="90" y="42" width="140" height="86" fill="#161b22"/><rect x="122" y="58" width="76" height="70" rx="4" fill="#c89b30"/>
+    <rect x="0" y="128" width="320" height="52" fill="#1a2028"/>
+    <circle cx="160" cy="90" r="14" fill="#ffe082" fill-opacity=".85"/><circle cx="160" cy="90" r="4" fill="#fff"/>
+    <rect x="42" y="146" width="236" height="22" rx="4" fill="#242c36" stroke="#3d4856"/><rect x="50" y="153" width="70" height="8" fill="#e96a6a"/><rect x="128" y="153" width="58" height="8" fill="#5da5ff"/>
+    <text x="12" y="174" fill="#edf2f7" font-family="Consolas,monospace" font-size="11">CRYSTAL VAULT · 60 FPS</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

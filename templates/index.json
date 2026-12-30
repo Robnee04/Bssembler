@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "blank",
+      "title": "Blank Starter",
+      "category": "Basics",
+      "file": "blank.bs",
+      "description": "Minimal clear/draw/sync loop to start any Bscript program.",
+      "tags": ["starter", "loop"]
+    },
+    {
+      "id": "game_loop",
+      "title": "Input Game Loop",
+      "category": "Games",
+      "file": "game_loop.bs",
+      "description": "Move a block with WASD or the arrow keys, clamped to the screen with a 60 Hz frame target.",
+      "tags": ["game", "input", "loop"]
+    },
+    {
+      "id": "effect_plasma",
+      "title": "Animated Sine Waves",
+      "category": "Effects",
+      "file": "effect_plasma.bs",
+      "description": "A lightweight per-column sine wave drawing effect using SIN, PNT and SYN.",
+      "tags": ["effect", "drawing", "sin"]
+    },
+    {
+      "id": "sound_fx",
+      "title": "Sound Arpeggio & Percussion",
+      "category": "Sound",
+      "file": "sound_fx.bs",
+      "description": "Five-channel WAVE/SNDC arpeggio with DLY timing and noise percussion.",
+      "tags": ["sound", "music", "sndc"]
+    },
+    {
+      "id": "rom_assets",
+      "title": "ROM Asset Loader",
+      "category": "ROM Assets",
+      "file": "rom_assets.bs",
+      "description": "Select ROM bank 0, copy a 32-byte block into RAM with IPT16 and print it with OUT.",
+      "tags": ["rom", "data", "ipt16"]
+    },
+    {
+      "id": "sprite_draw",
+      "title": "Bouncing Bitmap Sprite",
+      "category": "Graphics",
+      "file": "sprite_draw.bs",
+      "description": "Write an 8x8 1bpp smiley into RAM with PUT16 and bounce it around the screen with TEX16.",
+      "tags": ["sprite", "tex16", "loop"]
+    }
+  ]
+}

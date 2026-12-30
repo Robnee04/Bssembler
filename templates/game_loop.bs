@@ -1,0 +1,53 @@
+; Game loop starter: move a block with arrow keys / WASD.
+var x = 120
+var y = 116
+var left = 0
+var right = 0
+var up = 0
+var down = 0
+var speed = 2
+
+oclk(1)
+fps16(60)
+
+loc:loop
+  btn(37, left)
+  btn(65, left)
+  btn(39, right)
+  btn(68, right)
+  btn(38, up)
+  btn(87, up)
+  btn(40, down)
+  btn(83, down)
+
+  eql(left, 0, to:no_left)
+  sub(x, speed, x)
+  lth(x, 8, to:no_left)
+  x = 8
+  loc:no_left
+
+  eql(right, 0, to:no_right)
+  add(x, speed, x)
+  gth(x, 239, to:no_right)
+  x = 239
+  loc:no_right
+
+  eql(up, 0, to:no_up)
+  sub(y, speed, y)
+  lth(y, 8, to:no_up)
+  y = 8
+  loc:no_up
+
+  eql(down, 0, to:no_down)
+  add(y, speed, y)
+  gth(y, 239, to:no_down)
+  y = 239
+  loc:no_down
+
+  clb()
+  rgb(40, 150, 255)
+  rect(x, y, x + 16, y + 16)
+  rgb(255, 220, 80)
+  pnt(x + 8, y + 8)
+  syn()
+  jmp(to:loop)

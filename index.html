@@ -130,6 +130,8 @@
                 <a href="./bitmapDrawer/" target="_blank" rel="noopener"><span>Bitmap drawer</span><span aria-hidden="true">↗</span></a>
                 <a href="./romEditor/" target="_blank" rel="noopener"><span>ROM editor</span><span aria-hidden="true">↗</span></a>
                 <a href="./meshEditor/" target="_blank" rel="noopener"><span>Mesh builder</span><span aria-hidden="true">↗</span></a>
+                <a href="./soundEditor/" target="_blank" rel="noopener"><span>Sound studio</span><span aria-hidden="true">↗</span></a>
+                <a href="./spriteEditor/" target="_blank" rel="noopener"><span>Sprite &amp; tile studio</span><span aria-hidden="true">↗</span></a>
               </div>
             </section>
 
@@ -198,6 +200,7 @@ PNT - point &lt;posx&gt; &lt;posy&gt;
 POLY - polygon &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;}
 POLYAT - polygon at signed 16-bit offset &lt;mode&gt; &lt;count&gt; {&lt;vertices&gt;} &lt;originX&gt; &lt;originY&gt;
 MESHDEF - define mesh &lt;slot 0-15&gt; {&lt;vertex-address&gt;} {&lt;vertex-count&gt;} {&lt;triangle-address&gt;} {&lt;triangle-count&gt;}
+TEXMESHDEF - define textured mesh &lt;slot 0-15&gt; {&lt;vertex-address&gt;} {&lt;vertex-count&gt;} {&lt;triangle-address&gt;} {&lt;triangle-count&gt;} {&lt;uv-address&gt;} &lt;tex-bank&gt; {&lt;tex-address&gt;}
 SCENE - set 3D camera &lt;camX&gt; &lt;camY&gt; &lt;camZ&gt; (signed Q8.8) &lt;yaw&gt; &lt;pitch&gt; &lt;fov&gt; (degrees, 20-140)
 MESH - draw mesh &lt;slot 0-15&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; (signed Q8.8) &lt;yaw&gt; &lt;pitch&gt; &lt;roll&gt; {&lt;scale Q8.8&gt;}
 MSHOW - present 3D framebuffer to screen

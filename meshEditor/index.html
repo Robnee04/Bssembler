@@ -14,7 +14,7 @@
         <span class="mark">3D</span>
         <div>
           <h1>Mesh Builder</h1>
-          <span class="sub">MESHDEF &middot; SCENE &middot; MESH &middot; MSHOW</span>
+          <span class="sub">MESHDEF &middot; TEXMESHDEF &middot; SCENE &middot; MESH &middot; MSHOW</span>
         </div>
       </div>
       <nav class="top-actions">
@@ -32,6 +32,13 @@
           <div class="field-grid compact">
             <label>Name <input type="text" id="mesh-name" spellcheck="false" maxlength="24"></label>
             <label>Slot <input type="number" id="mesh-slot" min="0" max="15" step="1"></label>
+          </div>
+          <div class="field-grid compact">
+            <label>Texture <select id="mesh-texture" title="Assign a ROM texture to the current mesh (TEXMESHDEF)"><option value="">None (flat)</option></select></label>
+            <label>Tiles/unit <input type="number" id="mesh-uv-tiles" min="0.0625" max="64" step="0.25" value="1" title="Texture repeats per world unit for Box-project UVs"></label>
+          </div>
+          <div class="row wrap">
+            <button id="mesh-uv-box" title="Box-project UVs for the current mesh with the assigned texture">Box-project UVs</button>
           </div>
           <div class="row wrap">
             <label class="check"><input type="checkbox" id="mesh-visible" checked> Visible</label>
@@ -181,6 +188,8 @@
         <div class="tabs" role="tablist">
           <button class="tab active" data-tab="verts">Vertices <span id="tab-verts-count"></span></button>
           <button class="tab" data-tab="tris">Triangles <span id="tab-tris-count"></span></button>
+          <button class="tab" data-tab="uv" title="Texture &amp; UV editor">UV</button>
+          <button class="tab" data-tab="textures">Textures <span id="tab-textures-count"></span></button>
           <button class="tab" data-tab="export">Export</button>
           <button class="tab" data-tab="check">Check <span id="tab-check-badge" class="badge hidden"></span></button>
         </div>
@@ -203,13 +212,151 @@
           <div id="tri-list" class="table-wrap"></div>
         </div>
 
+        <div class="tab-body hidden" id="tab-uv">
+          <div id="uv-empty" class="hint-text">Select a mesh and assign a texture in the Model card to edit its UVs. Use Box-project UVs to create an initial mapping.</div>
+          <div id="uv-editor" class="uv-editor hidden">
+            <div class="uv-header">
+              <span id="uv-mesh-info" class="mono"></span>
+              <span class="uv-view-buttons">
+                <button id="uv-fit-tex" class="small" title="Fit the first texture tile in view">Fit texture</button>
+                <button id="uv-fit-tri" class="small" title="Fit the selected UV triangle (or all UVs) in view">Fit selection</button>
+              </span>
+            </div>
+            <canvas id="uv-canvas" width="512" height="512" tabindex="0" aria-label="UV editor canvas showing the assigned texture and selected triangle UVs"></canvas>
+            <div id="uv-info" class="uv-info mono"></div>
+            <div class="field-grid compact uv-scope-row">
+              <label>Apply tools to
+                <select id="uv-scope">
+                  <option value="selected">Selected triangle</option>
+                  <option value="mesh">Whole mesh</option>
+                </select>
+              </label>
+              <label>Tri # <input type="number" id="uv-tri-index" min="0" step="1"></label>
+            </div>
+            <div class="uv-corner-grid">
+              <div class="uv-corner">
+                <div class="uv-corner-title">Corner 0 <span id="uv-corner-v0" class="mono"></span></div>
+                <label>U <input type="number" id="uv-u0" step="0.0625"></label>
+                <label>V <input type="number" id="uv-v0" step="0.0625"></label>
+              </div>
+              <div class="uv-corner">
+                <div class="uv-corner-title">Corner 1 <span id="uv-corner-v1" class="mono"></span></div>
+                <label>U <input type="number" id="uv-u1" step="0.0625"></label>
+                <label>V <input type="number" id="uv-v1" step="0.0625"></label>
+              </div>
+              <div class="uv-corner">
+                <div class="uv-corner-title">Corner 2 <span id="uv-corner-v2" class="mono"></span></div>
+                <label>U <input type="number" id="uv-u2" step="0.0625"></label>
+                <label>V <input type="number" id="uv-v2" step="0.0625"></label>
+              </div>
+            </div>
+            <div class="uv-section">Transform</div>
+            <div class="row wrap">
+              <button id="uv-flip-u" title="Mirror U of the affected UVs in place">Flip U</button>
+              <button id="uv-flip-v" title="Mirror V of the affected UVs in place">Flip V</button>
+              <button id="uv-rot90" title="Rotate 90 degrees clockwise (Shift-click for counter-clockwise)">Rotate 90&deg;</button>
+              <button id="uv-fit-range" title="Stretch the affected UVs to fill the texture 0..1">Fit 0..1</button>
+              <button id="uv-snap" title="Round UVs to whole texels">Snap texels</button>
+              <button id="uv-reset" title="Regenerate affected faces with box projection">Reset UVs</button>
+            </div>
+            <div class="row wrap">
+              <label class="inline">Scale &times; <input type="number" id="uv-scale-factor" value="2" min="0.01" max="256" step="0.25"></label>
+              <button id="uv-scale-apply" title="Multiply UVs around texel 0,0 (tile/repeat multiplier)">Apply scale</button>
+            </div>
+            <div class="row wrap">
+              <label class="inline">Offset U <input type="number" id="uv-offset-u" value="0" step="0.5"></label>
+              <label class="inline">V <input type="number" id="uv-offset-v" value="0" step="0.5"></label>
+              <button id="uv-offset-apply" title="Add the offset in texels to affected UVs">Add offset</button>
+            </div>
+            <div class="uv-section">Projection <span class="hint-text">(also uses Offset U/V above)</span></div>
+            <div class="row wrap">
+              <label class="inline">Tiles/unit <input type="number" id="uv-proj-tiles" min="0.0625" max="64" step="0.25" value="1"></label>
+              <span class="hint-text">Synced with Model card</span>
+            </div>
+            <div class="row wrap">
+              <button id="uv-proj-x" title="Planar projection along X (uses Z/Y coordinates)">Planar X</button>
+              <button id="uv-proj-y" title="Planar projection along Y (uses X/Z coordinates)">Planar Y</button>
+              <button id="uv-proj-z" title="Planar projection along Z (uses X/Y coordinates)">Planar Z</button>
+              <button id="uv-proj-box" title="Box projection: pick the axis per face from its normal">Box</button>
+              <button id="uv-proj-cyl" title="Cylindrical wrap around the Y axis">Cylindrical</button>
+              <button id="uv-proj-sph" title="Spherical wrap around the Y axis">Spherical</button>
+            </div>
+            <p class="hint-text">Drag a corner handle to move one UV corner; drag inside the cyan triangle to slide all three. Wheel zooms, middle/right-drag pans. Coordinates are in texels at Q12.4 precision (16 raw units = 1 texel); the texture repeats/tiles when UVs leave 0..1.</p>
+          </div>
+        </div>
+
+        <div class="tab-body hidden" id="tab-textures">
+          <div class="row wrap">
+            <button id="tex-new" title="Create a blank 16x16 4bpp texture">New blank</button>
+            <button id="tex-import" title="Import a PNG and quantize it to the selected bit depth">Import PNG</button>
+            <button id="tex-duplicate">Duplicate</button>
+            <button id="tex-delete" class="danger">Delete</button>
+          </div>
+          <input type="file" id="input-texture" accept="image/*" hidden>
+          <div id="texture-list" class="texture-list"></div>
+          <div id="texture-editor" class="texture-editor">
+            <div id="tex-empty" class="hint-text">No textures yet. Create a blank texture or import a PNG to assign it to a mesh.</div>
+            <div id="tex-controls" class="hidden">
+              <div class="field-grid compact">
+                <label>Name <input type="text" id="tex-name" spellcheck="false" maxlength="32" title="Texture name used in mesh and export labels"></label>
+                <label>Bank <input type="number" id="tex-bank" min="0" max="255" step="1" title="ROM bank 0-255; must fit the exported TEXPOLY block"></label>
+              </div>
+              <div class="field-grid compact three">
+                <label>Width
+                  <select id="tex-width">
+                    <option value="2">2</option><option value="4">4</option><option value="8">8</option>
+                    <option value="16">16</option><option value="32">32</option><option value="64">64</option>
+                    <option value="128">128</option><option value="256">256</option>
+                  </select>
+                </label>
+                <label>Height
+                  <select id="tex-height">
+                    <option value="2">2</option><option value="4">4</option><option value="8">8</option>
+                    <option value="16">16</option><option value="32">32</option><option value="64">64</option>
+                    <option value="128">128</option><option value="256">256</option>
+                  </select>
+                </label>
+                <label>bpp
+                  <select id="tex-bpp" title="Bits per pixel: 1 (2 colors), 2 (4 colors), or 4 (16 colors)">
+                    <option value="1">1 bpp</option>
+                    <option value="2">2 bpp</option>
+                    <option value="4">4 bpp</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid compact">
+                <label>Offset (bytes) <input type="number" id="tex-offset" min="0" max="65535" step="1" title="Byte offset within the 64 KB ROM bank; blocks in one bank cannot overlap"></label>
+                <button id="tex-auto" title="Re-quantize the current image to the selected bpp">Auto palette</button>
+              </div>
+              <div class="tex-preview-row">
+                <div class="tex-thumbs">
+                  <canvas id="tex-preview" class="tex-preview" width="16" height="16" title="Quantized texture"></canvas>
+                  <canvas id="tex-source-preview" class="tex-preview hidden" width="16" height="16" title="Imported source"></canvas>
+                </div>
+                <div id="tex-info" class="info-box tex-info"></div>
+              </div>
+              <div class="palette-head-row">
+                <span class="palette-head">Palette</span>
+                <select id="tex-preset" title="Preset palette">
+                  <option value="builtin">Bssembler COL</option>
+                  <option value="grayscale">Grayscale</option>
+                  <option value="rainbow">Rainbow</option>
+                </select>
+                <button id="tex-apply-preset" title="Remap pixels to the preset palette">Apply preset</button>
+              </div>
+              <div id="tex-palette" class="palette-grid"></div>
+            </div>
+          </div>
+          <p class="hint-text">Textures are stored in a TEXPOLY block (8-byte header + palette + packed pixels) inside a ROM bank (0-255). The block must fit within the bank&rsquo;s 64 KB, and blocks in one bank cannot overlap. Assign one to the current mesh in the Model card; the preview matches the emulator&rsquo;s <span class="mono">TEXMESHDEF</span> sampling.</p>
+        </div>
+
         <div class="tab-body hidden" id="tab-export">
           <div class="field-list">
             <label class="check"><input type="checkbox" id="exp-all" checked> Export all meshes (else current mesh only)</label>
             <label>Output
               <select id="exp-mode">
                 <option value="standalone">Standalone runnable .bs program (addresses auto-computed)</option>
-                <option value="snippet">Data blob + meshdef snippet for an existing program</option>
+                <option value="snippet">Data blob + meshdef/texmeshdef snippet for an existing program</option>
               </select>
             </label>
             <label id="snippet-addr-row" class="hidden">Data start address (RAM bytes)
@@ -223,6 +370,15 @@
             <button id="export-download">Download</button>
           </div>
           <p class="hint-text" id="export-note"></p>
+
+          <h3 class="export-rom-title">ROM image (.bsrom)</h3>
+          <div id="export-rom-info" class="info-box"></div>
+          <textarea id="export-rom-out" class="code-out" spellcheck="false" readonly wrap="off"></textarea>
+          <div class="row">
+            <button id="export-rom-copy" disabled>Copy .bsrom</button>
+            <button id="export-rom-download" disabled>Download .bsrom</button>
+          </div>
+          <p class="hint-text" id="export-rom-note"></p>
         </div>
 
         <div class="tab-body hidden" id="tab-check">
@@ -241,6 +397,8 @@
               <li>Front faces are counter-clockwise viewed from outside; back faces are culled.</li>
               <li><span class="mono">MESH</span> rotates roll (Z), then pitch (X), then yaw (Y); angles are byte angles (0-255 = one turn).</li>
               <li>Flat shading uses the fixed light (-0.35, 0.80, -0.45); near plane is 0.0625.</li>
+              <li>Textured mesh (<span class="mono">TEXMESHDEF</span>): adds a UV table of 12 bytes per triangle (six <span class="mono">u16</span> little-endian Q12.4 values, 16 = 1 texel) plus a texture bank and offset. Textured faces use the same lighting shade on the texture palette; UVs wrap with a bitmask.</li>
+              <li>Textures are TEXPOLY blocks in a ROM bank: 8-byte header, RGB palette, then MSB-first packed pixels at 1/2/4 bpp. Export the ROM image (.bsrom) and import it in Bssembler before compiling/running a textured program.</li>
               <li>The preview runs the same software rasterizer math as the emulator, in Q8.8 with the same light and culling.</li>
             </ul>
           </details>
@@ -248,6 +406,7 @@
       </aside>
     </main>
 
+    <script src="../bitmapDrawer/core.js"></script>
     <script type="module" src="app.js"></script>
   </body>
 </html>

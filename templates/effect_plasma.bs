@@ -1,0 +1,29 @@
+; Drawing effect starter: animated sine waves across the 256x256 screen.
+var t = 0
+var x = 0
+var y = 0
+var phase = 0
+var amp = 0
+
+oclk(1)
+fps16(60)
+
+loc:frame
+  clb()
+  x = 0
+  loc:column
+    add(x, x, phase)
+    add(phase, t, phase)
+    and(phase, 255, phase)
+    sin(phase, y)
+    div(y, 16, amp)
+    sub(128, amp, y)
+    rgb(x, 120, 255)
+    pnt(x, y)
+    pnt(x, 255 - y)
+    inc(x)
+    lth(x, 256, to:column)
+  inc(t)
+  and(t, 255, t)
+  syn()
+  jmp(to:frame)

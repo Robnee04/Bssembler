@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2e4c9"/><stop offset="1" stop-color="#d4bd94"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <circle cx="160" cy="92" r="64" fill="#d85b32" opacity=".9"/><circle cx="160" cy="92" r="46" fill="#f3a93b"/><circle cx="160" cy="92" r="28" fill="#f7e2b8"/>
+    <path d="M160 36v112M104 92h112" stroke="#6a3c1c" stroke-width="3" opacity=".55"/><path d="M160 92L190 62" stroke="#9b2f1f" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="160" cy="92" r="5" fill="#6a3c1c"/>
+    <text x="14" y="22" fill="#5e3b1c" font-family="Consolas,monospace" font-size="12" font-weight="700">EGG TIMER · SUPERGRAPHICS</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

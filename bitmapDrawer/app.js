@@ -2630,14 +2630,97 @@
   // Init
   // ---------------------------------------------------------------------------
 
+  // One-shot handoff from Sprite & Tile Studio / other helpers:
+  // localStorage bsBitmapDrawerHandoff + ?handoff=1.
+  function consumeSpriteStudioHandoff() {
+    if (!/[?&]handoff=1(?:&|$)/.test(window.location.search)) return false;
+    var raw;
+    try { raw = localStorage.getItem('bsBitmapDrawerHandoff'); } catch (e) { return false; }
+    if (!raw) return false;
+    try { localStorage.removeItem('bsBitmapDrawerHandoff'); } catch (e) { /* ignore */ }
+    var payload;
+    try { payload = JSON.parse(raw); } catch (e) { return false; }
+    if (!payload || payload.v !== 1 || !payload.mode || !Array.isArray(payload.pixels)) return false;
+    var pal = [];
+    if (Array.isArray(payload.palette)) {
+      for (var i = 0; i < 16; i++) {
+        pal.push(core.parseHexColor(payload.palette[i]) || core.parseHexColor(core.makePresetPalette('builtin', 16)[i]));
+      }
+    } else {
+      pal = core.makePresetPalette('builtin', 16);
+    }
+    var pixels = payload.pixels;
+    if (payload.mode === 'bmp') {
+      var w = intInRange(payload.width, 1, 255, 1);
+      var h = intInRange(payload.height, 1, 255, 1);
+      if (pixels.length < w * h) return false;
+      var data = new Uint8Array(w * h);
+      for (var b = 0; b < data.length; b++) data[b] = pixels[b] ? 1 : 0;
+      state.mode = 'bmp';
+      state.bmp.width = w;
+      state.bmp.height = h;
+      state.bmp.data = data;
+      state.bmp.drawBit = 1;
+      state.bmp.ink = payload.ink || core.rgbToHex(pal[4][0], pal[4][1], pal[4][2]) || '#f2f5f9';
+      history.bmp.undo = [];
+      history.bmp.redo = [];
+      state.view.autoFit = true;
+      return true;
+    }
+    if (payload.mode === 'txcol') {
+      if (pixels.length < 256) return false;
+      var td = new Uint8Array(256);
+      for (var t = 0; t < 256; t++) td[t] = intInRange(pixels[t], 0, 15, 0);
+      state.mode = 'txcol';
+      state.txcol.data = td;
+      state.txcol.palette = pal.map(function (c) { return [c[0], c[1], c[2]]; });
+      state.txcol.drawIndex = intInRange(state.txcol.drawIndex, 0, 15, 4);
+      state.txcol.shade = 0;
+      history.txcol.undo = [];
+      history.txcol.redo = [];
+      state.view.autoFit = true;
+      return true;
+    }
+    if (payload.mode === 'texpoly') {
+      var tw = intInRange(payload.width, 2, 256, 16);
+      var th = intInRange(payload.height, 2, 256, 16);
+      var tbpp = payload.bpp === 1 || payload.bpp === 2 || payload.bpp === 4 ? payload.bpp : 4;
+      if (!core.isValidTexpolySize(tw) || !core.isValidTexpolySize(th)) return false;
+      if (pixels.length < tw * th) return false;
+      var maxV = (1 << tbpp) - 1;
+      var pd = new Uint8Array(tw * th);
+      for (var p = 0; p < pd.length; p++) pd[p] = intInRange(pixels[p], 0, maxV, 0);
+      state.mode = 'texpoly';
+      state.texpoly.width = tw;
+      state.texpoly.height = th;
+      state.texpoly.bpp = tbpp;
+      state.texpoly.data = pd;
+      state.texpoly.palette = pal.map(function (c) { return [c[0], c[1], c[2]]; });
+      state.texpoly.drawIndex = intInRange(state.texpoly.drawIndex, 0, maxV, 0);
+      state.texpoly.shade = 0;
+      history.texpoly.undo = [];
+      history.texpoly.redo = [];
+      state.view.autoFit = true;
+      return true;
+    }
+    return false;
+  }
+
   function init() {
     setAutosavePill('ready');
+    var handoffLoaded = consumeSpriteStudioHandoff();
     wireEvents();
     renderAll();
     // If restored state had an unsupported importMethod for the current mode, sync already fixed it.
     // Re-apply view-dependent fit now that layout has been measured.
     renderEditorCanvas();
-    setNote('png-import-msg', 'Choose a PNG to map into the current grid.', 'info');
+    if (handoffLoaded) {
+      setNote('png-import-msg', 'Loaded from Sprite & Tile Studio handoff.', 'ok');
+      showToast('Loaded Sprite & Tile Studio handoff');
+      scheduleAutosave();
+    } else {
+      setNote('png-import-msg', 'Choose a PNG to map into the current grid.', 'info');
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

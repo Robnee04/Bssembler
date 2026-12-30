@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#11251d"/><stop offset="1" stop-color="#07100c"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <polygon points="160,30 232,72 160,112 88,72" fill="#b77a3d"/><polygon points="88,72 160,112 160,158 88,124" fill="#7d4d28"/>
+    <polygon points="232,72 160,112 160,158 232,124" fill="#d29a57"/>
+    <path d="M124 52l72 42M196 52l-72 42M160 30v82M124 95l72 40M196 95l-72 40M160 112v46" stroke="#4b2d16" stroke-width="2" stroke-opacity=".8"/>
+    <path d="M0 142h320M0 156h320M0 170h320" stroke="#3d8f7a" stroke-width="4" stroke-dasharray="12 8" opacity=".7"/>
+    <text x="12" y="22" fill="#d9fff0" font-family="Consolas,monospace" font-size="12">TEXMESHDEF · ROM BANK</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

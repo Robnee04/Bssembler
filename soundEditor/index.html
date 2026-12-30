@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Bssembler Sound Studio - track WAVE/SNDC music and design SFX banks for Bscript.">
+  <title>Sound Studio · Bssembler</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./sound-core.js" defer></script>
+  <script src="./sound-engine.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">♫</span>
+      <div class="brand-text">
+        <h1>Sound Studio</h1>
+        <p>Bssembler tracker &amp; SFX bank · 5 channels · WAVE / SNDC</p>
+      </div>
+    </div>
+    <nav class="top-actions" aria-label="Project actions">
+      <span id="autosave-state" class="pill" title="Saved in this browser under localStorage key bsSoundStudio.project.v1">Autosave ready</span>
+      <button type="button" id="btn-undo" class="btn ghost" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+      <button type="button" id="btn-redo" class="btn ghost" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <button type="button" id="btn-new-project" class="btn ghost" title="Start a new empty project">New</button>
+      <button type="button" id="btn-save-project" class="btn ghost" title="Download the project JSON">Save .json</button>
+      <button type="button" id="btn-load-project" class="btn ghost" title="Open a .bssound.json project">Load</button>
+      <a class="btn ghost" href="../index.html">← Bssembler</a>
+      <a class="btn ghost" href="../documentation.html#sound-guide" target="_blank" rel="noopener">Docs ↗</a>
+    </nav>
+  </header>
+
+  <nav class="mode-bar" aria-label="Sound Studio workspace" role="tablist">
+    <button type="button" class="mode-tab active" id="mode-tracker" data-mode="tracker" role="tab" aria-selected="true">
+      <span class="mode-title">Tracker</span>
+      <span class="mode-tag">music</span>
+      <span class="mode-desc">Patterns, 5 channels, waveforms, order list and loop</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-sfx" data-mode="sfx" role="tab" aria-selected="false">
+      <span class="mode-title">SFX Bank</span>
+      <span class="mode-tag">one-shots</span>
+      <span class="mode-desc">Layered effects with delays, channel map and audition</span>
+    </button>
+    <button type="button" class="mode-tab" id="mode-export" data-mode="export" role="tab" aria-selected="false">
+      <span class="mode-title">Export</span>
+      <span class="mode-tag">Bscript</span>
+      <span class="mode-desc">Standalone song, reusable player, packed data and snippets</span>
+    </button>
+  </nav>
+
+  <section class="transport" aria-label="Preview transport">
+    <button type="button" id="btn-play" class="btn play-btn" title="Play / stop (Space)">▶ Play</button>
+    <button type="button" id="btn-panic" class="btn" title="Stop all sound and reset playback">■ Stop</button>
+    <label class="loop-label" title="Loop the song in preview and in generated standalone/player exports">
+      <input type="checkbox" id="transport-loop" checked> Loop
+    </label>
+    <span id="transport-position" class="transport-position" aria-live="polite">Stopped</span>
+    <span class="transport-spacer"></span>
+    <span id="transport-hint" class="transport-hint">5 voices · square / saw / triangle / noise / sine</span>
+    <label class="volume-control" title="Preview volume; notes keep the volume they started with">
+      Volume <input type="range" id="volume" min="0" max="1" step="0.01" value="0.2">
+      <output id="volume-out">20%</output>
+    </label>
+  </section>
+
+  <main>
+    <!-- ============================================================ TRACKER -->
+    <section id="workspace-tracker" class="workspace" aria-label="Tracker workspace">
+      <aside class="sidebar left" aria-label="Song settings">
+        <section class="card">
+          <div class="card-head"><h2>Song</h2><span class="muted" id="song-summary"></span></div>
+          <div class="card-body">
+            <label class="field">Title
+              <input type="text" id="song-title" maxlength="80" spellcheck="false" autocomplete="off">
+            </label>
+            <div class="field-grid two">
+              <label>Step length
+                <input type="number" id="song-step-ms" min="10" max="2550" step="10" inputmode="numeric">
+              </label>
+              <label>Rows / pattern
+                <input type="number" id="song-rows" min="4" max="128" step="1" inputmode="numeric">
+              </label>
+            </div>
+            <p class="hint" id="song-step-info"></p>
+            <p class="hint">Step is stored in 10 ms hardware ticks. Shrinking rows removes events below the new last row (undo restores them).</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Channels</h2><span class="muted">defaults &amp; roles</span></div>
+          <div class="card-body">
+            <div id="channel-settings" class="channel-settings"></div>
+            <p class="hint">Default waveforms reset at the start of every pattern and after emulator Reset. An event's Wave override changes that channel from that event onward in the pattern; choosing channel default switches back.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Order</h2><span class="muted" id="order-count"></span></div>
+          <div class="card-body">
+            <div id="order-list" class="order-list"></div>
+            <div class="row">
+              <select id="order-add-select" aria-label="Pattern to add to the order list"></select>
+              <button type="button" id="order-add" class="btn">+ Add</button>
+            </div>
+            <p class="hint">The song plays these entries in order. Repeat patterns freely; loop repeats from the first entry.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Project</h2></div>
+          <div class="card-body">
+            <div class="button-row wrap">
+              <button type="button" id="btn-demo" class="btn">Load demo song</button>
+              <button type="button" id="btn-export-shortcut" class="btn">Go to Export →</button>
+            </div>
+            <p class="hint">Projects autosave in this browser. Use Save .json / Load to keep or move a <code>.bssound.json</code> file. Imported text is treated as project data only.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Pattern editor">
+        <div class="card pattern-card">
+          <div class="pattern-toolbar">
+            <label class="inline">Pattern <select id="pattern-select" aria-label="Current pattern"></select></label>
+            <label class="inline grow">Name <input type="text" id="pattern-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+            <div class="button-row">
+              <button type="button" id="pattern-new" class="btn" title="Add a new pattern">New</button>
+              <button type="button" id="pattern-dup" class="btn" title="Duplicate the current pattern">Duplicate</button>
+              <button type="button" id="pattern-del" class="btn danger" title="Delete the current pattern">Delete</button>
+              <button type="button" id="pattern-clear" class="btn danger" title="Clear all notes in this pattern">Clear</button>
+            </div>
+          </div>
+          <div class="entry-toolbar">
+            <span class="toolbar-label">New note</span>
+            <label class="inline">Octave <select id="entry-octave" aria-label="Entry octave"></select></label>
+            <label class="inline">Length <input type="number" id="entry-duration" min="1" max="255" step="1" value="10" inputmode="numeric"> <span id="entry-duration-ms" class="hint"></span></label>
+            <label class="inline">Wave <select id="entry-wave" aria-label="Entry waveform override"></select></label>
+            <span class="hint entry-help">Keys: <kbd>Z</kbd><kbd>S</kbd><kbd>X</kbd><kbd>D</kbd><kbd>C</kbd><kbd>V</kbd><kbd>G</kbd><kbd>B</kbd><kbd>H</kbd><kbd>N</kbd><kbd>J</kbd><kbd>M</kbd> = C..B · arrows move · <kbd>Del</kbd> clears · <kbd>Space</kbd> plays</span>
+          </div>
+
+          <div class="tracker-scroll" id="tracker-scroll">
+            <div id="tracker-grid" class="tracker-grid" role="grid" aria-label="Pattern tracker grid"></div>
+          </div>
+
+          <div class="cell-inspector" id="cell-inspector">
+            <span class="inspector-position" id="cell-position">No cell selected</span>
+            <label class="inline">Note <select id="cell-note" aria-label="Selected cell note"></select></label>
+            <label class="inline">Oct <select id="cell-octave" aria-label="Selected cell octave"></select></label>
+            <label class="inline">Dur <input type="number" id="cell-duration" min="1" max="255" step="1" inputmode="numeric" aria-label="Selected cell duration ticks"></label>
+            <label class="inline">Wave <select id="cell-wave" aria-label="Selected cell waveform override"></select></label>
+            <button type="button" id="cell-apply" class="btn primary">Apply</button>
+            <button type="button" id="cell-clear" class="btn">Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Preview and reference">
+        <section class="card">
+          <div class="card-head"><h2>Preview voices</h2><span class="muted">5 hardware channels</span></div>
+          <div class="card-body">
+            <div id="voice-monitor" class="voice-monitor"></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Waveform audition</h2><span class="muted">A4 · 240 ms</span></div>
+          <div class="card-body">
+            <div id="wave-audition" class="wave-audition"></div>
+            <p class="hint">Click a waveform to hear the exact oscillator shape and frequency math used by <code>SNDC</code>.</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Hardware rules</h2></div>
+          <div class="card-body">
+            <ul class="rules-list">
+              <li>5 monophonic channels; a new note cuts whatever was playing on that channel.</li>
+              <li>5 waveforms: square (0), sawtooth (1), triangle (2), noise (3), sine (4). Noise is band-passed at the note frequency.</li>
+              <li>Duration is <strong>1–255 ticks of 10 ms</strong> (max 2.55 s). A rest does not stop a ringing note; shorten its duration instead.</li>
+              <li>There is no per-note volume, envelope, duty, vibrato or true note-off. Volume is preview-only and notes keep the volume they started with.</li>
+              <li><code>HALT</code>/Reset stop sound; reset restores each channel's default waveform.</li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================================ SFX BANK -->
+    <section id="workspace-sfx" class="workspace hidden" aria-label="SFX bank workspace">
+      <aside class="sidebar left" aria-label="SFX list and channel map">
+        <section class="card">
+          <div class="card-head"><h2>SFX Bank</h2><span class="muted" id="sfx-count"></span></div>
+          <div class="card-body">
+            <div id="sfx-list" class="sfx-list" role="listbox" aria-label="Sound effects"></div>
+            <div class="button-row wrap">
+              <button type="button" id="sfx-add" class="btn">+ New SFX</button>
+              <button type="button" id="sfx-dup" class="btn">Duplicate</button>
+              <button type="button" id="sfx-del" class="btn danger">Delete</button>
+            </div>
+            <p class="hint">One-shots can layer events across channels and stagger them with delays. All events still use the same 5-voice hardware.</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Channel map</h2><span class="muted" id="sfx-channel-hint"></span></div>
+          <div class="card-body">
+            <div id="sfx-channel-map" class="channel-settings"></div>
+            <p class="hint">Roles are planning labels: Music channels carry song notes, SFX channels are reserved for effects. If an SFX uses a channel marked Music, the preview and event table warn that it steals a music voice.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="SFX editor">
+        <div class="card" id="sfx-editor-card">
+          <div class="pattern-toolbar">
+            <label class="inline">Name <input type="text" id="sfx-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
+            <label class="inline grow">Description <input type="text" id="sfx-description" maxlength="160" spellcheck="false" autocomplete="off"></label>
+            <div class="button-row">
+              <button type="button" id="sfx-play" class="btn primary" title="Play the selected SFX">▶ Audition</button>
+            </div>
+          </div>
+          <div class="sfx-timeline-wrap">
+            <div id="sfx-timeline" class="sfx-timeline" aria-label="SFX event timeline"></div>
+          </div>
+          <div class="sfx-event-toolbar">
+            <button type="button" id="sfx-add-event" class="btn">+ Add event</button>
+            <span id="sfx-total-info" class="hint"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="sfx-events" id="sfx-events">
+              <thead>
+                <tr>
+                  <th>#</th><th>Delay (ticks)</th><th>Channel</th><th>Note</th><th>Oct</th><th>Length (ticks)</th><th>Wave</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="sfx-events-body"></tbody>
+            </table>
+          </div>
+          <div id="sfx-empty" class="empty-state hidden">
+            <p>No SFX selected. Add an effect to design a one-shot.</p>
+            <button type="button" id="sfx-add-empty" class="btn primary">+ New SFX</button>
+          </div>
+          <p class="hint" id="sfx-editor-hint">Events with the same delay start together. A later event on the same channel cuts the earlier voice. Delays are relative to the start of the effect (0–255 ticks).</p>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="SFX preview and reference">
+        <section class="card">
+          <div class="card-head"><h2>Preview voices</h2><span class="muted">5 hardware channels</span></div>
+          <div class="card-body">
+            <div id="voice-monitor-sfx" class="voice-monitor"></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>SFX tips</h2></div>
+          <div class="card-body">
+            <ul class="rules-list">
+              <li><strong>Layers:</strong> give two events delay 0 on different channels for a chord or layered impact.</li>
+              <li><strong>Arpeggios:</strong> stagger the same channel by 2–4 ticks; each note retriggers and cuts the previous one.</li>
+              <li><strong>Noise:</strong> channel waveform 3 is band-passed noise; note/octave choose the filter centre frequency, duration shapes the burst.</li>
+              <li><strong>Channel budget:</strong> effects share channels with music. Mark spare channels as SFX above, or expect voice stealing.</li>
+              <li><strong>Export:</strong> the SFX Bank snippet uses <code>psh(3)</code>/<code>jmp</code> calls; delayed events use blocking <code>dly</code>. For non-blocking game scheduling, export SFX data tables instead.</li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================================== EXPORT -->
+    <section id="workspace-export" class="workspace hidden" aria-label="Export workspace">
+      <aside class="sidebar left" aria-label="Export options">
+        <section class="card">
+          <div class="card-head"><h2>Export</h2></div>
+          <div class="card-body">
+            <label class="field">Format
+              <select id="export-kind">
+                <option value="song-standalone">Standalone song (.bs)</option>
+                <option value="song-player">Reusable player + ROM data</option>
+                <option value="song-data">Song data + loader</option>
+                <option value="sfx-bank">Callable SFX bank snippet</option>
+                <option value="sfx-data">SFX data + loader</option>
+                <option value="direct-pattern">Direct pattern snippet</option>
+                <option value="direct-sfx">Direct SFX snippet</option>
+              </select>
+            </label>
+            <p class="hint" id="export-kind-desc"></p>
+
+            <div id="export-context" class="export-extra">
+              <label class="field" id="export-pattern-row">Pattern
+                <select id="export-pattern"></select>
+              </label>
+              <label class="field" id="export-sfx-row">SFX
+                <select id="export-sfx"></select>
+              </label>
+            </div>
+
+            <div id="export-settings" class="export-extra">
+              <div class="field-grid three">
+                <label>RAM base
+                  <input type="number" id="export-base" min="0" max="65535" step="1" inputmode="numeric">
+                </label>
+                <label>ROM bank
+                  <input type="number" id="export-bank" min="0" max="255" step="1" inputmode="numeric">
+                </label>
+                <label>ROM offset
+                  <input type="number" id="export-rom-offset" min="0" max="65535" step="1" inputmode="numeric">
+                </label>
+              </div>
+              <p class="hint" id="export-settings-note"></p>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Checks</h2><span class="muted" id="export-check-state"></span></div>
+          <div class="card-body">
+            <div id="export-warnings" class="warnings"></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Project</h2></div>
+          <div class="card-body">
+            <p class="hint" id="export-project-info"></p>
+            <p class="hint">Generated Bscript only uses documented <code>WAVE</code>/<code>SNDC</code>, <code>DLY</code>, <code>PUT16</code>/<code>RET16</code>/<code>IPT16</code>, <code>ROMB</code> and control-flow instructions. No new opcodes or VM changes are needed.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="center" aria-label="Generated Bscript">
+        <div class="card export-card">
+          <div class="pattern-toolbar export-toolbar">
+            <div class="export-heading">
+              <h2 id="export-title">Generated output</h2>
+              <p class="hint" id="export-summary"></p>
+            </div>
+            <div class="button-row wrap">
+              <button type="button" id="export-copy" class="btn">Copy .bs</button>
+              <button type="button" id="export-download-bs" class="btn primary">Download .bs</button>
+              <button type="button" id="export-download-rom" class="btn" hidden>Download .bsrom</button>
+              <button type="button" id="export-download-bin" class="btn" hidden>Download .bin</button>
+            </div>
+          </div>
+          <textarea id="export-text" class="export-text" readonly spellcheck="false" wrap="off" aria-label="Generated Bscript output"></textarea>
+        </div>
+      </section>
+
+      <aside class="sidebar right" aria-label="Export manifest and stats">
+        <section class="card">
+          <div class="card-head"><h2>Stats</h2></div>
+          <div class="card-body" id="export-stats"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Manifest</h2></div>
+          <div class="card-body" id="export-manifest"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <input type="file" id="file-project" accept=".bssound.json,.json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

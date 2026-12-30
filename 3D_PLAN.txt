@@ -91,6 +91,10 @@ MILESTONES
      vertices, inverse-depth z-buffer, fixed directional light.
    - Visual example: examples/3d_mesh_demo.bs. Existing 2D pixel-hash
      benchmarks and probes remain unchanged.
+   - Textured mesh follow-up [done]: TEXMESHDEF (opcode 103), TEXPOLY
+     textures with perspective-correct UVs, Mesh Builder texture/UV tools
+     and .bsrom export; see TEXTURED_MESH_PLAN.md and
+     examples/3d_textured_mesh_demo.bs (+ .bsrom).
 3. [next] Port examples/3d_bench.bs or add a 3D bench workload to the new path
    and compare throughput; keep exact 2D pixel-hash tests passing.
 4. Build a minimal 30 fps 3D arena demo: floor/walls, player capsule, a few
@@ -109,6 +113,8 @@ MODEL TARGETS
 RELATED FILES
 - emulator.js: VM, drawing routines, software-renderer integration target.
 - examples/3d_bench.bs: current visual 3D throughput benchmark.
+- examples/3d_textured_mesh_demo.bs (+ .bsrom): textured TEXMESHDEF example.
+- TEXTURED_MESH_PLAN.md: textured mesh and Mesh Builder implementation plan.
 - bench/: benchmark runner and workloads.
 - 3D_PLAN.txt: this file.
 

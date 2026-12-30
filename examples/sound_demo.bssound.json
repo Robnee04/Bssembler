@@ -1,0 +1,628 @@
+{
+  "format": "bssound",
+  "version": 1,
+  "title": "Neon Drive",
+  "stepTicks": 12,
+  "rowsPerPattern": 16,
+  "loop": true,
+  "channelWaves": [
+    2,
+    0,
+    4,
+    3,
+    1
+  ],
+  "channelRoles": [
+    "music",
+    "music",
+    "music",
+    "music",
+    "music"
+  ],
+  "patterns": [
+    {
+      "id": "p1",
+      "name": "Verse",
+      "rows": [
+        [
+          {
+            "note": 0,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 9,
+            "octave": 3,
+            "duration": 7,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 3,
+            "duration": 30,
+            "wave": null
+          }
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 4,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 0,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 7,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 2,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 5,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 0,
+            "octave": 5,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 7,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 7,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 9,
+            "octave": 3,
+            "duration": 7,
+            "wave": null
+          },
+          {
+            "note": 7,
+            "octave": 3,
+            "duration": 30,
+            "wave": null
+          }
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 4,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 7,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 7,
+            "octave": 4,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 5,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 4,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    {
+      "id": "p2",
+      "name": "Lift",
+      "rows": [
+        [
+          {
+            "note": 5,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 5,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 9,
+            "octave": 4,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 9,
+            "octave": 3,
+            "duration": 7,
+            "wave": null
+          },
+          {
+            "note": 5,
+            "octave": 3,
+            "duration": 30,
+            "wave": null
+          }
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 9,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 5,
+            "octave": 2,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 5,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 5,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 5,
+            "octave": 5,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 0,
+            "octave": 3,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 5,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 5,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 9,
+            "octave": 3,
+            "duration": 7,
+            "wave": null
+          },
+          {
+            "note": 0,
+            "octave": 4,
+            "duration": 30,
+            "wave": null
+          }
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 9,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "note": 0,
+            "octave": 3,
+            "duration": 18,
+            "wave": null
+          },
+          {
+            "note": 5,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 30,
+            "wave": null
+          },
+          {
+            "note": 4,
+            "octave": 5,
+            "duration": 5,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          {
+            "note": 9,
+            "octave": 4,
+            "duration": 10,
+            "wave": null
+          },
+          null,
+          {
+            "note": 0,
+            "octave": 8,
+            "duration": 2,
+            "wave": null
+          },
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  ],
+  "order": [
+    "p1",
+    "p2",
+    "p1",
+    "p2"
+  ],
+  "sfx": [
+    {
+      "id": "pickup",
+      "name": "Pickup",
+      "description": "Quick rising square arpeggio.",
+      "events": [
+        {
+          "delay": 0,
+          "channel": 1,
+          "note": 0,
+          "octave": 5,
+          "duration": 4,
+          "wave": 0
+        },
+        {
+          "delay": 2,
+          "channel": 1,
+          "note": 4,
+          "octave": 5,
+          "duration": 4,
+          "wave": 0
+        },
+        {
+          "delay": 4,
+          "channel": 1,
+          "note": 7,
+          "octave": 5,
+          "duration": 8,
+          "wave": 0
+        }
+      ]
+    },
+    {
+      "id": "laser",
+      "name": "Laser",
+      "description": "Short saw falling zap.",
+      "events": [
+        {
+          "delay": 0,
+          "channel": 4,
+          "note": 9,
+          "octave": 5,
+          "duration": 12,
+          "wave": 1
+        },
+        {
+          "delay": 2,
+          "channel": 4,
+          "note": 4,
+          "octave": 5,
+          "duration": 10,
+          "wave": 1
+        }
+      ]
+    },
+    {
+      "id": "impact",
+      "name": "Impact",
+      "description": "Noise burst layered with a low triangle thud.",
+      "events": [
+        {
+          "delay": 0,
+          "channel": 3,
+          "note": 0,
+          "octave": 6,
+          "duration": 8,
+          "wave": 3
+        },
+        {
+          "delay": 0,
+          "channel": 0,
+          "note": 9,
+          "octave": 2,
+          "duration": 6,
+          "wave": 2
+        }
+      ]
+    },
+    {
+      "id": "blip",
+      "name": "Blip",
+      "description": "Short sine UI blip.",
+      "events": [
+        {
+          "delay": 0,
+          "channel": 2,
+          "note": 0,
+          "octave": 5,
+          "duration": 4,
+          "wave": 4
+        }
+      ]
+    }
+  ],
+  "export": {
+    "songBase": 3200,
+    "songBank": 0,
+    "songRomOffset": 0,
+    "sfxBase": 3200,
+    "sfxBank": 0,
+    "sfxRomOffset": 0
+  }
+}

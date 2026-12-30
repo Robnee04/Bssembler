@@ -1,0 +1,11 @@
+; Blank Bscript starter
+; Clear the screen, draw a center dot, then sync to the display refresh.
+clb()
+rgb(255, 255, 255)
+pnt(128, 128)
+syn()
+jmp(to:loop)
+
+loc:loop
+syn()
+jmp(to:loop)

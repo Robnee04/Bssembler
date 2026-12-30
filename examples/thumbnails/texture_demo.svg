@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1423"/><stop offset="1" stop-color="#0e0810"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <g>
+      <rect x="26" y="36" width="56" height="112" fill="#c85c5c"/><rect x="26" y="36" width="56" height="112" fill="none" stroke="#ffb3a8" stroke-width="2"/>
+      <rect x="92" y="52" width="56" height="96" fill="#c58b3d"/><rect x="158" y="28" width="56" height="124" fill="#5d9d5c"/>
+      <rect x="224" y="62" width="56" height="86" fill="#5a7fc7"/>
+      <path d="M26 60h56M26 84h56M26 108h56M26 132h56M92 76h56M92 100h56M92 124h56M158 52h56M158 76h56M158 100h56M158 124h56M224 86h56M224 110h56M224 134h56" stroke="#fff" stroke-opacity=".25" stroke-width="2"/>
+    </g>
+    <text x="12" y="20" fill="#ffe7ee" font-family="Consolas,monospace" font-size="12">TXCOL · 16×16 4BPP STRIPS</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

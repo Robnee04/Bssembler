@@ -291,7 +291,7 @@ function bssembly(code) {
 
   // Mnemonics -> opcode bytes.
   for(const item of items) {
-    if(/^[A-Z][0-9A-Z]{1,6}$/i.test(item.text)) {
+    if(/^[A-Z][0-9A-Z]{1,15}$/i.test(item.text)) {
       const index = CMDs.indexOf(item.text.toUpperCase());
       if(index != -1) item.text = dec2bin(index).padStart(8, '0');
     }
@@ -989,6 +989,7 @@ const ARGs = {
   'TXCOL': 7,
   'HALT': 0,
   'TEXPOLY': 4,
+  'TEXMESHDEF': 8,
 }
 
 const CMDs = Object.keys(ARGs);

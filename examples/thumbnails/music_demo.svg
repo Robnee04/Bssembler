@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#102a35"/><stop offset="1" stop-color="#071318"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  
+    <g fill="none" stroke-linecap="round" stroke-width="3">
+      <path d="M10 100 C40 40, 70 150, 100 90 S160 30, 190 100 S250 150, 310 70" stroke="#5ee3d0"/>
+      <path d="M10 122 C50 80, 80 160, 120 110 S180 72, 220 120 S270 156, 310 100" stroke="#ffcf5c" opacity=".85"/>
+      <path d="M10 76 C50 40, 90 108, 135 64 S200 18, 250 70 S290 96, 310 46" stroke="#ff7ba8" opacity=".7"/>
+    </g>
+    <g fill="#e9fbff" font-family="Consolas,monospace" font-size="11"><text x="12" y="22">5-VOICE CHIPTUNE</text><text x="12" y="168">WAVE + SNDC</text></g>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+  
+</svg>

@@ -12,7 +12,8 @@
 // into the MESHDEF constants and the result is verified byte-for-byte.
 
 import {
-  encodeMesh, clamp, hexToRgb, VERT_BYTES, TRI_BYTES, MIN_COORD, MAX_COORD,
+  encodeMesh, encodeUVs, hasUsableUVs, clamp, hexToRgb,
+  VERT_BYTES, TRI_BYTES, UV_BYTES, MIN_COORD, MAX_COORD,
 } from "./core.js";
 
 // Must stay in sync with the ARGs table in ../sketch.js (order defines the
@@ -32,7 +33,7 @@ export const ARGS = {
   'NOT16': 2, 'DIV16': 3, 'MOD16': 3, 'RND16': 3, 'SIN16': 2, 'COS16': 2,
   'TIME16': 1, 'FRAME16': 1, 'OCLK': 1, 'FPS16': 1, 'RAMH16': 1, 'FONT': 1, 'ROMB': 1,
   'MESHDEF': 5, 'SCENE': 6, 'MESH': 8, 'MSHOW': 0, 'RECT': 4, 'TXCOL': 7,
-  'HALT': 0, 'TEXPOLY': 4,
+  'HALT': 0, 'TEXPOLY': 4, 'TEXMESHDEF': 8,
 };
 const CMDS = Object.keys(ARGS);
 
@@ -68,7 +69,7 @@ export function assembleBssembly(code) {
     const bin = dec2bin(match);
     return bin.padStart(Math.ceil(bin.length / 8) * 8, '0').match(/.{1,8}/g).join("\n");
   });
-  code = replaceP(code, /^[A-Z][0-9A-Z]{1,6}$/gi, (match) => {
+  code = replaceP(code, /^[A-Z][0-9A-Z]{1,15}$/gi, (match) => {
     if (CMDS.indexOf(match.toUpperCase()) !== -1) {
       return dec2bin(CMDS.indexOf(match.toUpperCase())).padStart(8, '0');
     }
@@ -180,33 +181,139 @@ function sanitizeTransform(t) {
   };
 }
 
-export function packageMeshData(meshes, baseAddress = 0) {
+// ----------------------------------------------------------------- textures
+
+function getAssetCore() {
+  const core = globalThis.BssAssetCore;
+  if (!core || typeof core.buildTexpolyBlock !== "function" || typeof core.buildBsrom !== "function") {
+    throw new Error("BssAssetCore texture helpers are not loaded.");
+  }
+  return core;
+}
+
+function texturePaletteRgb(tex) {
+  return (tex.palette || []).map((hex) => {
+    const c = hexToRgb(hex);
+    return [c.r, c.g, c.b];
+  });
+}
+
+export function encodeTextureBlock(tex) {
+  const core = getAssetCore();
+  return core.buildTexpolyBlock({
+    width: tex.width,
+    height: tex.height,
+    bpp: tex.bpp,
+    palette: texturePaletteRgb(tex),
+    pixels: tex.pixels,
+  });
+}
+
+// Collect, encode and validate the unique textures referenced by `meshes`.
+// Throws a descriptive error for a missing texture, unencodable block, or a
+// block that overlaps another referenced block in the same ROM bank.
+export function collectTextureBlocks(projectOrTextures, meshes) {
+  const textures = Array.isArray(projectOrTextures)
+    ? projectOrTextures
+    : (projectOrTextures && Array.isArray(projectOrTextures.textures) ? projectOrTextures.textures : []);
+  const byId = new Map(textures.map((t) => [t.id, t]));
+  const seen = new Set();
+  const entries = [];
+  for (const mesh of meshes) {
+    if (!mesh.textureId || seen.has(mesh.textureId)) continue;
+    seen.add(mesh.textureId);
+    const tex = byId.get(mesh.textureId);
+    if (!tex) throw new Error(`Mesh "${mesh.name}" references missing texture "${mesh.textureId}".`);
+    let block;
+    try {
+      block = encodeTextureBlock(tex);
+    } catch (err) {
+      throw new Error(`Texture "${tex.name}" cannot be encoded: ${err && err.message ? err.message : String(err)}`);
+    }
+    const bank = Number(tex.bank);
+    const offset = Number(tex.offset);
+    if (!Number.isInteger(bank) || bank < 0 || bank > 255) {
+      throw new Error(`Texture "${tex.name}" bank ${tex.bank} is outside 0..255.`);
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > 65535) {
+      throw new Error(`Texture "${tex.name}" offset ${tex.offset} is outside 0..65535.`);
+    }
+    const length = block.bytes.length;
+    const end = offset + length;
+    if (end > 65536) {
+      throw new Error(`Texture "${tex.name}" block is ${length} bytes at bank ${bank} offset ${offset}, past the 64 KB bank boundary (end ${end}).`);
+    }
+    const entry = {
+      id: tex.id, name: tex.name, texture: tex,
+      bank, offset, length, end,
+      blockBytes: block.meta.blockBytes, meta: block.meta, bytes: block.bytes,
+    };
+    for (const other of entries) {
+      if (other.bank === entry.bank && entry.offset < other.end && entry.end > other.offset) {
+        throw new Error(`Texture "${entry.name}" (bank ${entry.bank} @ ${entry.offset}..${entry.end}) overlaps "${other.name}" (${other.offset}..${other.end}). Move one of them to a different offset or bank.`);
+      }
+    }
+    entries.push(entry);
+  }
+  return { entries, totalBytes: entries.reduce((n, e) => n + e.length, 0) };
+}
+
+export function packageMeshData(meshes, baseAddress = 0, textures = []) {
+  const blocks = collectTextureBlocks(textures, meshes);
+  const blockById = new Map(blocks.entries.map((e) => [e.id, e]));
   let cursor = baseAddress;
   const parts = [];
   const table = [];
   for (const mesh of meshes) {
     const enc = encodeMesh(mesh);
+    const textured = !!mesh.textureId;
+    let uvbytes = null;
+    let block = null;
+    if (textured) {
+      block = blockById.get(mesh.textureId);
+      if (!hasUsableUVs(mesh)) {
+        throw new Error(`Textured mesh "${mesh.name}" has no usable UV table (${mesh.tris.length} triangle(s) need ${mesh.tris.length * UV_BYTES} UV bytes). Use Box-project UVs in the UV tab or reassign the texture.`);
+      }
+      uvbytes = encodeUVs(mesh);
+    }
     const vaddr = cursor;
     cursor += enc.vbytes.length;
     const taddr = cursor;
     cursor += enc.tbytes.length;
+    let uvaddr = null;
+    if (textured) {
+      uvaddr = cursor;
+      cursor += uvbytes.length;
+    }
     parts.push(enc.vbytes, enc.tbytes);
+    if (uvbytes) parts.push(uvbytes);
     table.push({
       mesh,
       slot: mesh.slot,
       name: mesh.name,
-      vaddr, taddr,
+      vaddr, taddr, uvaddr,
       vcount: mesh.verts.length,
       tcount: mesh.tris.length,
       vbytes: enc.vbytes.length,
       tbytes: enc.tbytes.length,
+      uvbytes: uvbytes ? uvbytes.length : 0,
+      textured,
+      texBank: block ? block.bank : null,
+      texAddr: block ? block.offset : null,
+      textureId: block ? block.id : null,
+      textureName: block ? block.name : null,
     });
   }
   const total = cursor - baseAddress;
   const blob = new Uint8Array(total);
   let o = 0;
   for (const p of parts) { blob.set(p, o); o += p.length; }
-  return { baseAddress, blob, table, endAddress: cursor, totalBytes: total };
+  const textureBlocks = blocks.entries.map((e) => ({
+    id: e.id, name: e.name, bank: e.bank, offset: e.offset,
+    length: e.length, end: e.end, blockBytes: e.blockBytes,
+    width: e.texture.width, height: e.texture.height, bpp: e.texture.bpp,
+  }));
+  return { baseAddress, blob, table, endAddress: cursor, totalBytes: total, textureBlocks };
 }
 
 export function ramBytesForHeight(ramHeight) {
@@ -234,15 +341,30 @@ function buildProgram(pkg, project, ramHeight, blobBytes) {
   const lines = [];
   lines.push("; Generated by Bssembler Mesh Builder");
   lines.push("; Mesh tables are embedded after EXT in the BMP byte stream.");
+  const texBlocks = pkg.textureBlocks || [];
+  if (texBlocks.length) {
+    lines.push("; Textured meshes need the exported .bsrom imported first:");
+    lines.push(";   Bssembler emulator -> Import .bsrom");
+    for (const tb of texBlocks) {
+      lines.push(";   texture \"" + String(tb.name).replace(/[\r\n]/g, " ") + "\" ("
+        + tb.width + "x" + tb.height + " " + tb.bpp + "bpp) at ROM bank " + tb.bank + " offset " + tb.offset);
+    }
+  }
   lines.push("ramh16(" + ramHeight + ")");
   pkg.table.forEach((row, i) => {
     lines.push("var MV" + i + ":u16 = " + u16(row.vaddr) + "u16");
     lines.push("var MT" + i + ":u16 = " + u16(row.taddr) + "u16");
     lines.push("var MVN" + i + ":u16 = " + row.vcount + "u16");
     lines.push("var MTN" + i + ":u16 = " + row.tcount + "u16");
+    if (row.textured) lines.push("var MU" + i + ":u16 = " + u16(row.uvaddr) + "u16");
   });
   pkg.table.forEach((row, i) => {
-    lines.push("meshdef(" + row.slot + ", MV" + i + ", MVN" + i + ", MT" + i + ", MTN" + i + ")");
+    if (row.textured) {
+      lines.push("texmeshdef(" + row.slot + ", MV" + i + ", MVN" + i + ", MT" + i + ", MTN" + i
+        + ", MU" + i + ", " + row.texBank + ", " + row.texAddr + "u16)");
+    } else {
+      lines.push("meshdef(" + row.slot + ", MV" + i + ", MVN" + i + ", MT" + i + ", MTN" + i + ")");
+    }
   });
   lines.push("fps16(30)");
   lines.push("loc:frame");
@@ -274,7 +396,7 @@ export async function buildStandalone(project, opts = {}) {
   const meshes = selectMeshes(project, opts);
   // Pass 1 uses non-zero placeholder addresses: the compiler omits zero-valued
   // variable initialisations, so zero placeholders would shrink the program.
-  const placeholderPkg = packageMeshData(meshes, 1);
+  const placeholderPkg = packageMeshData(meshes, 1, project);
   const blobLen = placeholderPkg.blob.length;
   if (!blobLen) throw new Error("Nothing to export: the mesh has no vertices or triangles.");
   const placeholder = new Uint8Array(blobLen);
@@ -282,7 +404,7 @@ export async function buildStandalone(project, opts = {}) {
   const asm1 = await assembleBscript(pass1);
   const dataStart = asm1.bytes.length - blobLen;
   if (dataStart < 0) throw new Error("Could not locate the embedded mesh data.");
-  const pkg = packageMeshData(meshes, dataStart);
+  const pkg = packageMeshData(meshes, dataStart, project);
   const program = buildProgram(pkg, project, ramHeight, pkg.blob);
   const asm2 = await assembleBscript(program);
   const measured = asm2.bytes.length - blobLen;
@@ -297,6 +419,7 @@ export async function buildStandalone(project, opts = {}) {
     programBytes: asm2.bytes.length,
     verified,
     binary: asm2.bytes,
+    textureBlocks: pkg.textureBlocks,
   };
 }
 
@@ -305,16 +428,32 @@ export function buildSnippet(project, opts = {}) {
   const ramHeight = clamp(Math.round(Number(opts.ramHeight) || project.ramHeight || 128), 1, 256);
   const base = clamp(Math.round(Number(opts.baseAddress) || 0), 0, 65535);
   const meshes = selectMeshes(project, opts);
-  const pkg = packageMeshData(meshes, base);
+  const pkg = packageMeshData(meshes, base, project);
   const lines = [];
   lines.push("; --- Mesh Builder data (paste after your program's ext()) ---");
   lines.push("; Data blob starts at RAM address " + base + " (right after EXT, BMP width and height).");
   for (const row of pkg.table) {
+    const texNote = row.textured
+      ? ", UVs at " + row.uvaddr + " (" + row.uvbytes + " B), texture \"" + String(row.textureName || "").replace(/[\r\n]/g, " ") + "\" in ROM bank " + row.texBank + " offset " + row.texAddr
+      : "";
     lines.push("; slot " + row.slot + " \"" + String(row.name).replace(/[\r\n]/g, " ") + "\": "
-      + row.vcount + " verts at " + row.vaddr + ", " + row.tcount + " tris at " + row.taddr);
+      + row.vcount + " verts at " + row.vaddr + ", " + row.tcount + " tris at " + row.taddr + texNote);
+  }
+  if (pkg.textureBlocks.length) {
+    lines.push("; Textures need the .bsrom exported from the Export tab imported in Bssembler first:");
+    for (const tb of pkg.textureBlocks) {
+      lines.push(";   texture \"" + String(tb.name).replace(/[\r\n]/g, " ") + "\" ("
+        + tb.width + "x" + tb.height + " " + tb.bpp + "bpp) at ROM bank " + tb.bank + " offset " + tb.offset);
+    }
   }
   pkg.table.forEach((row) => {
-    lines.push("meshdef(" + row.slot + ", " + u16(row.vaddr) + "u16, " + row.vcount + "u16, " + u16(row.taddr) + "u16, " + row.tcount + "u16)");
+    if (row.textured) {
+      lines.push("texmeshdef(" + row.slot + ", " + u16(row.vaddr) + "u16, " + row.vcount + "u16, "
+        + u16(row.taddr) + "u16, " + row.tcount + "u16, " + u16(row.uvaddr) + "u16, "
+        + row.texBank + ", " + u16(row.texAddr) + "u16)");
+    } else {
+      lines.push("meshdef(" + row.slot + ", " + u16(row.vaddr) + "u16, " + row.vcount + "u16, " + u16(row.taddr) + "u16, " + row.tcount + "u16)");
+    }
   });
   lines.push("; The data line below must be the last thing in the file (after ext()):");
   lines.push(bmpLine(pkg.blob));
@@ -325,5 +464,66 @@ export function buildSnippet(project, opts = {}) {
     ramHeight,
     ramBytes: ramBytesForHeight(ramHeight),
     fits: pkg.endAddress <= ramBytesForHeight(ramHeight),
+    textureBlocks: pkg.textureBlocks,
+  };
+}
+
+// Build a single BSROM 1 text image containing the unique textures referenced
+// by the exported meshes, placed at each texture's bank/offset.
+export function buildRomImage(project, opts = {}) {
+  const meshes = selectMeshes(project, opts);
+  const blocks = collectTextureBlocks(project, meshes);
+  const entries = blocks.entries.map((e) => ({
+    id: e.id, name: e.name, bank: e.bank, offset: e.offset,
+    length: e.length, end: e.end, blockBytes: e.blockBytes,
+    width: e.texture.width, height: e.texture.height, bpp: e.texture.bpp,
+  }));
+  if (!blocks.entries.length) {
+    return { text: "", empty: true, entries, banks: [], totalBytes: 0, storedBytes: 0, bankCount: 0 };
+  }
+  const AssetCore = getAssetCore();
+  const groups = new Map();
+  for (const e of blocks.entries) {
+    let group = groups.get(e.bank);
+    if (!group) {
+      group = { bank: e.bank, end: 0, entries: [], chunks: [] };
+      groups.set(e.bank, group);
+    }
+    group.entries.push(e);
+    group.chunks.push({ offset: e.offset, bytes: e.bytes });
+    if (e.end > group.end) group.end = e.end;
+  }
+  const sorted = [...groups.values()].sort((a, b) => a.bank - b.bank);
+  const lines = ["BSROM 1", "; Bssembler Mesh Builder ROM image (256 banks x 64 KB)"];
+  for (const group of sorted) {
+    for (const e of group.entries) {
+      lines.push("; bank " + group.bank + " " + e.offset + ".." + e.end + ": texture \""
+        + String(e.name).replace(/[\r\n]/g, " ") + "\" " + e.texture.width + "x" + e.texture.height
+        + " " + e.texture.bpp + "bpp (" + e.length + " bytes)");
+    }
+  }
+  const banks = [];
+  for (const group of sorted) {
+    const image = new Uint8Array(group.end);
+    for (const chunk of group.chunks) image.set(chunk.bytes, chunk.offset);
+    const built = AssetCore.buildBsrom({ bank: group.bank, offset: 0, bytes: image, comment: "" });
+    const section = built.text.split(/\r?\n/).filter((line) => line && !/^BSROM\s+1$/i.test(line) && !line.startsWith(";"));
+    lines.push(...section);
+    banks.push({
+      bank: group.bank,
+      usedEnd: group.end,
+      storedBytes: built.bankLength,
+      trimmedTrailingZeros: built.trimmedTrailingZeros,
+      entries: group.entries.map((e) => ({ id: e.id, name: e.name, offset: e.offset, end: e.end, length: e.length })),
+    });
+  }
+  return {
+    text: lines.join("\n") + "\n",
+    empty: false,
+    entries,
+    banks,
+    totalBytes: blocks.totalBytes,
+    storedBytes: banks.reduce((n, b) => n + b.storedBytes, 0),
+    bankCount: banks.length,
   };
 }
