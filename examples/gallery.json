@@ -181,6 +181,17 @@
       "controls": "Automatic playback"
     },
     {
+      "id": "castle_inside_walls_3d",
+      "title": "Inside the Castle Walls 3D Theme",
+      "category": "Sound",
+      "difficulty": "Intermediate",
+      "file": "castle_inside_walls_3d.bs",
+      "thumbnail": "thumbnails/castle_inside_walls_3d.svg",
+      "description": "Looping five-voice 3D game mix of Inside the Castle Walls, transcribed from the Super Mario 64 sequence and sound bank 0E envelopes with strings, pizzicato and trombone presets. Ships with an editable Sound Studio project and reusable ROM player.",
+      "tags": ["sound", "music", "cover", "3d", "castle"],
+      "controls": "Automatic playback"
+    },
+    {
       "id": "egg_timer",
       "title": "Supergraphics Egg Timer",
       "category": "Effects",

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1035"/>
+      <stop offset="0.55" stop-color="#1d2a6b"/>
+      <stop offset="1" stop-color="#5a3d8f"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe6a1"/>
+      <stop offset="0.5" stop-color="#ff9ec4"/>
+      <stop offset="1" stop-color="#79d8ff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="bricks" width="24" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 0H24M0 6H24M12 0V6M0 6V12M24 6V12" fill="none" stroke="#ffffff" stroke-opacity=".07"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#night)"/>
+  <rect width="320" height="180" fill="url(#bricks)"/>
+  <circle cx="266" cy="34" r="26" fill="url(#glow)"/>
+  <circle cx="266" cy="34" r="11" fill="#fff0b8"/>
+  <circle cx="271" cy="30" r="9" fill="#131a47"/>
+  <g fill="#f6f8ff" opacity=".75">
+    <circle cx="28" cy="22" r="1.2"/><circle cx="58" cy="14" r="1"/><circle cx="92" cy="28" r="1.1"/>
+    <circle cx="132" cy="16" r="1"/><circle cx="168" cy="26" r="1.3"/><circle cx="208" cy="14" r="1"/>
+    <circle cx="302" cy="72" r="1"/><circle cx="18" cy="62" r="1"/>
+  </g>
+  <g fill="#0c1238">
+    <path d="M0 180V94h26v86zM44 180V72h14V58l8-12 8 12v14h14v108zM78 180V102h32v78zM298 180V88h22v92z"/>
+    <path d="M100 180V78h12V64l6-10 6 10v14h12v102zM132 180V104h36v76zM236 180V92h14V76l7-11 7 11v16h12v88z"/>
+  </g>
+  <g fill="#101a4c">
+    <rect x="34" y="108" width="198" height="72"/>
+    <rect x="44" y="92" width="178" height="18"/>
+  </g>
+  <g fill="#2a3675">
+    <rect x="46" y="118" width="10" height="58"/>
+    <rect x="210" y="118" width="10" height="58"/>
+    <rect x="38" y="176" width="190" height="4"/>
+  </g>
+  <g>
+    <path d="M100 160V118c0-20 13-34 28-34s28 14 28 34v42z" fill="#1a255e"/>
+    <path d="M106 156V120c0-16 10-28 22-28s22 12 22 28v36z" fill="url(#glass)"/>
+    <path d="M128 92v64M106 126h44M107 144h42" stroke="#1a255e" stroke-width="2" fill="none"/>
+    <path d="M128 92c-12 0-22 11-22 28M128 92c12 0 22 11 22 28" fill="none" stroke="#1a255e" stroke-width="2"/>
+  </g>
+  <g fill="#0d143f">
+    <path d="M20 180v-30l15-18 15 18v30z"/>
+    <path d="M166 180v-34l17-20 17 20v34z"/>
+    <path d="M270 180v-28l14-16 14 16v28z"/>
+  </g>
+  <g opacity=".94">
+    <rect x="18" y="164" width="284" height="16" fill="#070b25" opacity=".78"/>
+    <g>
+      <rect x="22" y="170" width="5" height="7" rx="1" fill="#ffcf5c"/>
+      <rect x="31" y="165" width="5" height="12" rx="1" fill="#ffcf5c"/>
+      <rect x="40" y="168" width="5" height="9" rx="1" fill="#ff9ec4"/>
+      <rect x="49" y="162" width="5" height="15" rx="1" fill="#ff9ec4"/>
+      <rect x="58" y="167" width="5" height="10" rx="1" fill="#79d8ff"/>
+      <rect x="67" y="163" width="5" height="14" rx="1" fill="#79d8ff"/>
+      <rect x="76" y="169" width="5" height="8" rx="1" fill="#b8f3a7"/>
+      <rect x="85" y="164" width="5" height="13" rx="1" fill="#b8f3a7"/>
+      <rect x="94" y="166" width="5" height="11" rx="1" fill="#ffcf5c"/>
+      <rect x="103" y="162" width="5" height="15" rx="1" fill="#ffcf5c"/>
+      <rect x="112" y="168" width="5" height="9" rx="1" fill="#ff9ec4"/>
+      <rect x="121" y="164" width="5" height="13" rx="1" fill="#ff9ec4"/>
+      <rect x="130" y="166" width="5" height="11" rx="1" fill="#79d8ff"/>
+      <rect x="139" y="161" width="5" height="16" rx="1" fill="#79d8ff"/>
+      <rect x="148" y="169" width="5" height="8" rx="1" fill="#b8f3a7"/>
+      <rect x="157" y="165" width="5" height="12" rx="1" fill="#b8f3a7"/>
+      <rect x="166" y="168" width="5" height="9" rx="1" fill="#ffcf5c"/>
+      <rect x="175" y="163" width="5" height="14" rx="1" fill="#ffcf5c"/>
+      <rect x="184" y="166" width="5" height="11" rx="1" fill="#ff9ec4"/>
+      <rect x="193" y="162" width="5" height="15" rx="1" fill="#ff9ec4"/>
+      <rect x="202" y="168" width="5" height="9" rx="1" fill="#79d8ff"/>
+      <rect x="211" y="164" width="5" height="13" rx="1" fill="#79d8ff"/>
+      <rect x="220" y="167" width="5" height="10" rx="1" fill="#b8f3a7"/>
+      <rect x="229" y="162" width="5" height="15" rx="1" fill="#b8f3a7"/>
+      <rect x="238" y="169" width="5" height="8" rx="1" fill="#ffcf5c"/>
+      <rect x="247" y="164" width="5" height="13" rx="1" fill="#ffcf5c"/>
+      <rect x="256" y="166" width="5" height="11" rx="1" fill="#ff9ec4"/>
+      <rect x="265" y="162" width="5" height="15" rx="1" fill="#ff9ec4"/>
+      <rect x="274" y="168" width="5" height="9" rx="1" fill="#79d8ff"/>
+      <rect x="283" y="165" width="5" height="12" rx="1" fill="#79d8ff"/>
+      <rect x="292" y="169" width="5" height="8" rx="1" fill="#b8f3a7"/>
+    </g>
+  </g>
+  <rect x="0" y="0" width="320" height="54" fill="#080d2b" opacity=".6"/>
+  <text x="12" y="21" fill="#fff6dc" font-family="Consolas,monospace" font-size="13" font-weight="bold">INSIDE THE CASTLE WALLS</text>
+  <text x="12" y="37" fill="#d7e2ff" font-family="Consolas,monospace" font-size="10">3D GAME MIX - 5 VOICES - 37 BAR LOOP</text>
+  <text x="12" y="49" fill="#a7bdf5" font-family="Consolas,monospace" font-size="8">SM64 BANK 0E STRINGS, PIZZICATO &amp; TROMBONE - SOUND STUDIO PROJECT</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="2"/>
+</svg>
