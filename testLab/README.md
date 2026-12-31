@@ -13,8 +13,8 @@ emulator without changing any editor or emulator source file.
 | `index.html`, `style.css`, `app.js` | Dark UI with four workspaces: Regression Runner, Input Record & Replay, Snapshots & Time Travel, Capture. Shares a script source + live preview sidebar. |
 | `test-core.js` | Pure UMD/CommonJS core (snapshots, screen hashing/RLE, diffs, replay fixtures/scheduling, regression manifest comparison, GIF89a/LZW encoder, PNG data-URL helper) plus a headless self-test suite. |
 | `harness.js` | Injected into the hidden app iframe: deterministic compile/reset/frame & instruction stepping, real DOM input dispatch/capture, snapshot capture/restore, PNG/RGBA capture, replay/regression runners, safe `alert`/`confirm`/`prompt` overrides. |
-| `manifest.json` | Built-in regression manifest (9 deterministic cases) with expected values. |
-| `fixtures/` | Built-in `.bsreplay.json` key and mouse fixtures, plus `demo_animation.bs` used by the preview / GIF capture / manifest. |
+| `manifest.json` | Built-in regression manifest (12 deterministic cases) with expected values. |
+| `fixtures/` | Built-in `.bsreplay.json` key/mouse fixtures and four Sky Isle Arena gameplay replays, plus `demo_animation.bs` and `3d_billboard_fog.bs` used by the preview / GIF capture / manifest. |
 
 ## Running
 
@@ -54,7 +54,10 @@ and repository examples); no external libraries or network calls are required.
   reset each time; if the fixture has a stored `result` it reports PASS/FAIL checks.
 - **Save fixture** persists to `bsTestLab.fixtures.v1`; download/import uses
   `.bsreplay.json` (format `bsreplay`, version 1). Built-in fixtures live in
-  `fixtures/key_input.bsreplay.json` and `fixtures/mouse_input.bsreplay.json`.
+  `fixtures/key_input.bsreplay.json`, `fixtures/mouse_input.bsreplay.json`
+  and the four `fixtures/arena_*.bsreplay.json` gameplay replays: controls +
+  restart (90 frames), waves + respawn (541 frames), gems + win flow (1,911
+  frames, score 297), and time-up + restart (2,708 frames).
 
 ### Snapshots & Time Travel
 - Snapshots store cursor, frame counter, jump mode, overclock/font/screen color,
@@ -111,7 +114,12 @@ and repository examples); no external libraries or network calls are required.
 `captureSnapshot(input)`, `restoreSnapshot(snapshot)`, `captureLogical()`,
 `exportRom()`, `capturePNG()`, `canvasInfo()`, `getState()`,
 `startRecording()`, `stopRecording()`, `forwardInput(event)`, `dispatchInput(event, options)`,
-`getRecordedEvents()`, `setPromptReply(value)`, `getDialogs()`, `clearDialogs()`, `dispose()`.
+`getRecordedEvents()`, `setPromptReply(value)`, `getDialogs()`, `clearDialogs()`,
+`getSoundLog()`, `clearSoundLog()`, `readRamByte(address)`, `readRamU16(address)`,
+`readRegByte(index)`, `readRegU16(index)`, `dispose()`. The harness intercepts
+`WAVE`/`SNDC` while installed so deterministic replays can inspect sound
+assignments and notes without starting real Web Audio voices, and resets the
+sound log on every reset.
 
 The harness requires `window.BssTestCore` in the same frame; `app.js` fetches and
 injects `test-core.js` before `harness.js`. `compile()` drives the real

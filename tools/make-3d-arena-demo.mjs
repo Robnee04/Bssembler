@@ -427,7 +427,8 @@ const crates = [
   { x:2.2, z:0.4, vx:0, vz:5 },
 ];
 
-const HUD_TMPL = 'C0/6 HP0 F0/3   ';
+const HUD_TMPL = 'C0/6 HP0 W0/3 F0';
+const STAT_TMPL = 'T090 S000 R:RST ';
 const CTRL = 'WASD <> SPACE R ';
 const BANNERS = [
   '                ',
@@ -436,16 +437,36 @@ const BANNERS = [
   'OUCH!           ',
   'GATE OPEN!      ',
   'ISLAND CLEAR!   ',
+  'GO!             ',
+  'WAVE 2!         ',
+  'WAVE 3!         ',
+  'TIME UP!        ',
+  'SKY ISLE ARENA  ',
+  'SPACE TO START  ',
+  'R TO RACE AGAIN ',
+  'WAVES CLEAR!    ',
 ];
-const HUD_DIGIT_IDX = [
-  HUD_TMPL.indexOf('0'),
-  HUD_TMPL.indexOf('0', HUD_TMPL.indexOf('HP')),
-  HUD_TMPL.indexOf('0', HUD_TMPL.indexOf('F')),
+// One 16-byte record per effect: four notes of channel/note/octave/duration.
+// A zero duration marks an unused slot (SNDC ignores it).
+const SFX = [
+  { name:'none',       notes: [] },
+  { name:'jump',       notes: [[0,12,4,12]] },
+  { name:'gem',        notes: [[2,12,5,10],[4,16,5,12]] },
+  { name:'stomp',      notes: [[3,6,3,10],[1,1,3,8]] },
+  { name:'hurt',       notes: [[1,4,3,18],[3,8,2,12]] },
+  { name:'checkpoint', notes: [[2,9,5,20],[4,16,5,22]] },
+  { name:'gate',       notes: [[0,12,5,28],[2,16,5,30],[4,21,5,34],[1,24,5,36]] },
+  { name:'win',        notes: [[0,12,5,50],[2,16,5,52],[1,21,5,54],[4,24,5,58]] },
+  { name:'wave',       notes: [[2,7,5,16],[4,12,5,20]] },
+  { name:'timeup',     notes: [[1,2,3,25],[3,4,2,20]] },
+  { name:'go',         notes: [[0,9,5,10],[2,16,5,14]] },
+  { name:'respawn',    notes: [[4,9,4,18],[2,12,4,20]] },
 ];
 if(HUD_TMPL.length !== 16) throw new Error('HUD_TMPL length '+HUD_TMPL.length);
+if(STAT_TMPL.length !== 16) throw new Error('STAT_TMPL length '+STAT_TMPL.length);
 if(CTRL.length !== 16) throw new Error('CTRL length '+CTRL.length);
-if(HUD_DIGIT_IDX.some(i=>i<0)) throw new Error('HUD digit index missing');
 if(BANNERS.some(s=>s.length!==16)) throw new Error('banner length');
+if(SFX.some(fx=>fx.notes.length>4)) throw new Error('SFX note count');
 
 // ---------------- payload layout ----------------
 function buildLayout(base){
@@ -504,16 +525,25 @@ function buildLayout(base){
   for(const ch of HUD_TMPL) data.push(ch.charCodeAt(0));
   off.CTRL = data.length;
   for(const ch of CTRL) data.push(ch.charCodeAt(0));
+  off.STAT = data.length;
+  for(const ch of STAT_TMPL) data.push(ch.charCodeAt(0));
   off.BANNER = data.length;
   for(const s of BANNERS) for(const ch of s) data.push(ch.charCodeAt(0));
+  off.SFX = data.length;
+  for(const fx of SFX){
+    for(let i=0;i<4;i++){
+      const n=fx.notes[i] || [0,0,0,0];
+      data.push(n[0]&255, n[1]&255, n[2]&255, n[3]&255);
+    }
+  }
 
   return {
     base, data, offsets: off, meshMeta,
     META: base+off.META, HT: base+off.HT, SECTOR: base+off.SECTOR, PROP: base+off.PROP,
     COIN: base+off.COIN, INIT: base+off.INIT, STATE: base+off.STATE,
-    FIX: base+off.FIX, HUD: base+off.HUD, CTRL: base+off.CTRL, BANNER: base+off.BANNER,
+    FIX: base+off.FIX, HUD: base+off.HUD, CTRL: base+off.CTRL, STAT: base+off.STAT,
+    BANNER: base+off.BANNER, SFX: base+off.SFX,
     PADADDR: base+off.FIX, CPADDR: base+off.FIX+6, GATEADDR: base+off.FIX+12,
-    HUDD: HUD_DIGIT_IDX.map(i=>base+off.HUD+i),
     CRATESTATE: base+off.STATE+36,
   };
 }
@@ -529,12 +559,13 @@ function makeSource(L){
   out('; Sky Isle Arena - a simplified Bomb-Omb-Battlefield-style 30 fps level.');
   out('; Flat-shaded low-poly terrain in 4 cullable sectors, static trees/rocks,');
   out('; BILLB trees/checkpoint flag, fog toward the sky color, a jump-pad trigger,');
-  out('; 6 collectible gems, 3 stompable/chasing enemies, 2 moving crates, a');
-  out('; terrain heightfield for player/camera/enemy/crate ground height, and a');
-  out('; coin-gated exit arch with portal trigger and HUD.');
+  out('; 6 collectible gems, 3 waves of stompable/chasing enemies, 2 moving crates,');
+  out('; a terrain heightfield for player/camera/enemy/crate ground height, and a');
+  out('; coin-gated exit arch with portal trigger, timed score flow, title/win cards,');
+  out('; HUD and five-channel SNDC/WAVE sound effects.');
   out(';');
   out('; Controls: WASD move (camera-relative), Left/Right orbit camera,');
-  out(';           Space jump, R restart.  Target: 30 Hz via FPS16(30) + SYN.');
+  out(';           Space start/jump, R restart.  Target: 30 Hz via FPS16(30) + SYN.');
   out('');
   out('oclk(1)');
   out('fps16(30)');
@@ -547,9 +578,8 @@ function makeSource(L){
   const bases = [
     ['METABASE',L.META],['HTBASE',L.HT],['SECTORBASE',L.SECTOR],['PROPBASE',L.PROP],
     ['COINBASE',L.COIN],['INITBASE',L.INIT],['STATEBASE',L.STATE],['CRATESTATE',L.CRATESTATE],
-    ['HUDBASE',L.HUD],['BANNERBASE',L.BANNER],['CTRLBASE',L.CTRL],
+    ['HUDBASE',L.HUD],['BANNERBASE',L.BANNER],['CTRLBASE',L.CTRL],['SFXBASE',L.SFX],
     ['PADADDR',L.PADADDR],['CPADDR',L.CPADDR],['GATEADDR',L.GATEADDR],
-    ['HUDD0',L.HUDD[0]],['HUDD1',L.HUDD[1]],['HUDD2',L.HUDD[2]],
   ];
   for(const [n,v] of bases) out(`var ${n}:u16 = ${v}u16`);
   out('');
@@ -570,8 +600,10 @@ function makeSource(L){
   const bytes = [
     ['kf',0],['kb',0],['kl',0],['kr',0],['ksp',0],['klf',0],['krt',0],['oldsp',0],
     ['krst',0],['camA',0],['yawCam',0],['flag',0],['sgn',0],['hit',0],['tmp8',0],
-    ['hp',3],['coins',0],['foes',0],['exitOpen',0],['won',0],['invuln',0],['msgId',0],['msgTimer',0],
+    ['hp',3],['coins',0],['foes',0],['exitOpen',0],['phase',0],['invuln',0],['msgId',0],['msgTimer',0],
     ['spin',0],['chk',0],['cnt',0],
+    ['waveNo',1],['tick',0],['timeLeft',90],['scoreH',0],['scoreT',0],['scoreO',0],
+    ['sfxReq',0],['waveReq',0],
   ];
   for(const [name,val] of bytes) out(`var ${name} = ${val}`);
   out('');
@@ -585,8 +617,10 @@ function makeSource(L){
   ];
   for(const [name,val] of u16vars) out(`var ${name}:u16 = ${val}u16`);
   out('');
-  out('; --- explicit reset for zero-initialized runtime state (needed on R restart) ---');
-  for(const n of ['camA','oldsp','coins','foes','exitOpen','won','invuln','msgId','msgTimer','spin','chk']) out(`${n} = 0`);
+  out('; --- explicit reset for runtime state (needed on R restart) ---');
+  for(const n of ['camA','oldsp','coins','foes','exitOpen','phase','invuln','msgId','msgTimer','spin','chk','tick','scoreH','scoreT','scoreO','sfxReq','waveReq']) out(`${n} = 0`);
+  out('waveNo = 1');
+  out('timeLeft = 90');
   out('clr16(py)');
   out('clr16(pvy)');
   out('');
@@ -667,15 +701,7 @@ function makeSource(L){
   out('lth(cnt, 15, to:mesh_loop)');
   out('');
   out('; --- reset mutable enemy/crate state and coin active flags ---');
-  mov16('INITBASE','sA');
-  mov16('STATEBASE','sB');
-  out('cnt = 0');
-  lbl('reset_copy');
-  out('ret16(sA, tmp8)');
-  out('put16(tmp8, sB)');
-  out('inc16(sA)'); out('inc16(sB)');
-  out('inc(cnt)');
-  out('lth(cnt, 52, to:reset_copy)');
+  out('psh(3)'); out('jmp(to:reset_state)');
   mov16('COINBASE','sA');
   out('cnt = 0');
   out('tmp8 = 1');
@@ -685,6 +711,13 @@ function makeSource(L){
   out('add16(sA, K2, sA)');
   out('inc(cnt)');
   out('lth(cnt, 6, to:reset_coins)');
+  out('');
+  out('; --- explicit waveform assignments for the five SFX channels ---');
+  out('wave(0, 0)'); // square: jump / start / gate
+  out('wave(1, 1)'); // sawtooth: hurt / time up
+  out('wave(2, 2)'); // triangle: gems / chimes
+  out('wave(3, 3)'); // noise: stomp / impacts
+  out('wave(4, 4)'); // sine: respawn / win chord
   out('');
   out('; --- linear fog matching the sky clear color (3.0 to 8.0 world units) ---');
   out('fog(16, 32, 64, 768, 2048)');
@@ -704,6 +737,46 @@ function makeSource(L){
   out('jmp(to:restart)');
   lbl('no_rst');
   out('cpy(krst, oldrst)');
+  out('');
+  out('; --- phase state machine: ready/title card, playing, won/time-up cards ---');
+  out('eql(phase, 0, to:phase_ready)');
+  out('eql(phase, 1, to:phase_play)');
+  out('jmp(to:after_gameplay)');
+  lbl('phase_ready');
+  out('; title-card preview camera (also lets Left/Right orbit before starting)');
+  out('eql(klf, 0, to:ready_no_l)'); out('add(camA, 2, camA)'); lbl('ready_no_l');
+  out('eql(krt, 0, to:ready_no_r)'); out('add(camA, 254, camA)'); lbl('ready_no_r');
+  out('sin(camA, tmp8)'); out('clr16(sinC)'); out('cpy(tmp8, sinC)'); out('add16(sinC, NEG127, sinC)');
+  out('cos(camA, tmp8)'); out('clr16(cosC)'); out('cpy(tmp8, cosC)'); out('add16(cosC, NEG127, cosC)');
+  out('mlt16(sinC, NEG1, nsinC)');
+  out('mlt16(cosC, NEG1, ncosC)');
+  mov16('px','qx'); mov16('pz','qz');
+  out('psh(3)'); out('jmp(to:ground_height)');
+  out('add16(groundH, py, sA)');
+  out('add16(sA, TARGET, sA)');
+  out('add16(sA, CAMH, camY)');
+  mov16('sinC','sA'); signedShift('sA', 2, 'CORR2'); out('mlt16(sA, CAMD, sA)'); signedShift('sA', 5, 'CORR5');
+  mov16('cosC','sB'); signedShift('sB', 2, 'CORR2'); out('mlt16(sB, CAMD, sB)'); signedShift('sB', 5, 'CORR5');
+  out('add16(px, sA, camXb)');
+  clamp('camXb','MINCAM','MAXCAM','rcx');
+  out('add16(pz, sB, camZb)');
+  clamp('camZb','MINCAM','MAXCAM','rcz');
+  out('add(camA, 128, yawCam)');
+  out('');
+  out('eql(ksp, 0, to:ready_wait)');
+  out('eql(oldsp, 0, to:ready_start)');
+  out('jmp(to:ready_wait)');
+  lbl('ready_start');
+  out('phase = 1');
+  out('msgId = 6');
+  out('msgTimer = 30');
+  out('sfxReq = 10');
+  out('oldsp = 1');
+  out('jmp(to:after_gameplay)');
+  lbl('ready_wait');
+  out('cpy(ksp, oldsp)');
+  out('jmp(to:after_gameplay)');
+  lbl('phase_play');
   out('');
   out('; --- orbit camera yaw ---');
   out('eql(klf, 0, to:no_look_l)'); out('add(camA, 2, camA)'); lbl('no_look_l');
@@ -760,6 +833,7 @@ function makeSource(L){
   out('eql16(py, cand, flag)');
   out('eql(flag, 0, to:no_ksp)');
   mov16('JUMPV','pvy');
+  out('sfxReq = 1');
   lbl('no_ksp');
   out('cpy(ksp, oldsp)');
   out('');
@@ -815,9 +889,36 @@ function makeSource(L){
   out('tmp8 = 0');
   out('put16(tmp8, sA)');
   out('inc(foes)');
+  out('sgn = 15');
+  out('psh(3)'); out('jmp(to:add_score)');
+  out('sfxReq = 3');
   mov16('JUMPV','pvy');
   out('msgId = 2');
   out('msgTimer = 45');
+  out('eql(foes, 3, to:enemy_wave_clear)');
+  out('jmp(to:enemy_upd_store)');
+  lbl('enemy_wave_clear');
+  out('eql(waveNo, 3, to:enemy_all_waves)');
+  out('inc(waveNo)');
+  out('foes = 0');
+  out('waveReq = 1');
+  out('eql(waveNo, 2, to:enemy_wave2_msg)');
+  out('msgId = 8');
+  out('jmp(to:enemy_wave_msg_done)');
+  lbl('enemy_wave2_msg');
+  out('msgId = 7');
+  lbl('enemy_wave_msg_done');
+  out('msgTimer = 60');
+  out('sgn = 15');
+  out('psh(3)'); out('jmp(to:add_score)');
+  out('sfxReq = 8');
+  out('jmp(to:enemy_upd_store)');
+  lbl('enemy_all_waves');
+  out('sgn = 30');
+  out('psh(3)'); out('jmp(to:add_score)');
+  out('msgId = 13');
+  out('msgTimer = 70');
+  out('sfxReq = 8');
   out('jmp(to:enemy_upd_store)');
   lbl('enemy_hurt');
   out('eql(invuln, 0, to:eu_do_hurt)');
@@ -827,12 +928,14 @@ function makeSource(L){
   out('invuln = 45');
   out('msgId = 3');
   out('msgTimer = 45');
+  out('sfxReq = 4');
   mov16('HURTV','pvy');
   out('eql(hp, 0, to:eu_respawn)');
   out('jmp(to:enemy_upd_store)');
   lbl('eu_respawn');
   out('hp = 3');
   out('invuln = 60');
+  out('sfxReq = 11');
   mov16('spawnX','px');
   mov16('spawnZ','pz');
   out('clr16(py)');
@@ -848,6 +951,12 @@ function makeSource(L){
   out('add16(sA, K4, sA)');
   out('inc(cnt)');
   out('lth(cnt, 3, to:enemy_upd_loop)');
+  out('');
+  out('; --- respawn next enemy wave after a cleared wave ---');
+  out('eql(waveReq, 0, to:no_wave_spawn)');
+  out('waveReq = 0');
+  out('psh(3)'); out('jmp(to:reset_state)');
+  lbl('no_wave_spawn');
   out('');
 
   // ---------------- crate update ----------------
@@ -906,12 +1015,16 @@ function makeSource(L){
   out('tmp8 = 0');
   out('put16(tmp8, sA)');
   out('inc(coins)');
+  out('sgn = 10');
+  out('psh(3)'); out('jmp(to:add_score)');
+  out('sfxReq = 2');
   out('eql(coins, 6, to:coin_open)');
   out('jmp(to:coin_col_next)');
   lbl('coin_open');
   out('exitOpen = 1');
   out('msgId = 4');
   out('msgTimer = 90');
+  out('sfxReq = 6');
   lbl('coin_col_next');
   out('add16(sA, K2, sA)'); // +6 -> +8
   out('inc(cnt)');
@@ -932,6 +1045,7 @@ function makeSource(L){
   absDiff('pz','sC','qz','pad_z');
   out('lth16(qz, COLL, flag)'); out('eql(flag, 0, to:no_pad)');
   mov16('JUMPPAD','pvy');
+  out('sfxReq = 1');
   lbl('no_pad');
   // checkpoint (one shot)
   out('eql(chk, 1, to:no_chk)');
@@ -945,12 +1059,14 @@ function makeSource(L){
   out('chk = 1');
   mov16('sB','spawnX');
   mov16('sC','spawnZ');
+  out('sgn = 15');
+  out('psh(3)'); out('jmp(to:add_score)');
   out('msgId = 1');
   out('msgTimer = 70');
+  out('sfxReq = 5');
   lbl('no_chk');
   // exit
   out('eql(exitOpen, 0, to:no_exit)');
-  out('eql(won, 1, to:no_exit)');
   mov16('GATEADDR','sA');
   readU16('sA','sB','sF');
   readU16('sA','sC','sF');
@@ -958,9 +1074,12 @@ function makeSource(L){
   out('lth16(qx, COLL, flag)'); out('eql(flag, 0, to:no_exit)');
   absDiff('pz','sC','qz','exit_z');
   out('lth16(qz, COLL, flag)'); out('eql(flag, 0, to:no_exit)');
-  out('won = 1');
+  out('phase = 2');
   out('msgId = 5');
   out('msgTimer = 0');
+  out('sfxReq = 7');
+  out('sgn = timeLeft');
+  out('psh(3)'); out('jmp(to:add_score)');
   lbl('no_exit');
   out('');
 
@@ -998,18 +1117,40 @@ function makeSource(L){
   out('');
 
   // ---------------- timers ----------------
-  out('; --- timers ---');
+  out('; --- timers / 90-second objective countdown ---');
   out('eql(invuln, 0, to:no_invuln)');
   out('dec(invuln)');
   lbl('no_invuln');
-  out('eql(won, 1, to:skip_msg_dec)');
-  out('eql(msgTimer, 0, to:skip_msg_dec)');
-  out('dec(msgTimer)');
-  out('eql(msgTimer, 0, to:clear_msg)');
+  out('eql(phase, 1, to:timer_playing)');
   out('jmp(to:skip_msg_dec)');
-  lbl('clear_msg');
+  lbl('timer_playing');
+  out('eql(msgTimer, 0, to:timer_skip_msg)');
+  out('dec(msgTimer)');
+  out('eql(msgTimer, 0, to:timer_clear_msg)');
+  out('jmp(to:timer_skip_msg)');
+  lbl('timer_clear_msg');
   out('msgId = 0');
+  lbl('timer_skip_msg');
+  out('inc(tick)');
+  out('eql(tick, 30, to:sec_tick)');
+  out('jmp(to:skip_msg_dec)');
+  lbl('sec_tick');
+  out('tick = 0');
+  out('dec(timeLeft)');
+  out('eql(timeLeft, 0, to:time_up)');
+  out('jmp(to:skip_msg_dec)');
+  lbl('time_up');
+  out('phase = 3');
+  out('msgId = 9');
+  out('msgTimer = 0');
+  out('sfxReq = 9');
   lbl('skip_msg_dec');
+  out('');
+  out('; --- play one pending SFX per frame (clobbers scratch after gameplay) ---');
+  lbl('after_gameplay');
+  out('eql(sfxReq, 0, to:no_sfx)');
+  out('psh(3)'); out('jmp(to:play_sfx)');
+  lbl('no_sfx');
   out('');
 
   // ---------------- render ----------------
@@ -1162,27 +1303,68 @@ function makeSource(L){
 
   // HUD
   out('; --- 2D HUD after MSHOW ---');
-  out('add(48, coins, tmp8)');
-  out('put16(tmp8, HUDD0)');
-  out('add(48, hp, tmp8)');
-  out('put16(tmp8, HUDD1)');
-  out('add(48, foes, tmp8)');
-  out('put16(tmp8, HUDD2)');
+  out('; top line: C0/6 HP0 W0/3 F0 (digits patched in place)');
+  mov16('HUDBASE','sB');
+  out('inc16(sB)'); // offset 1: coins
+  out('add(48, coins, tmp8)'); out('put16(tmp8, sB)');
+  for(let i=0;i<6;i++) out('inc16(sB)'); // offset 7: hp
+  out('add(48, hp, tmp8)'); out('put16(tmp8, sB)');
+  for(let i=0;i<3;i++) out('inc16(sB)'); // offset 10: wave
+  out('add(48, waveNo, tmp8)'); out('put16(tmp8, sB)');
+  for(let i=0;i<5;i++) out('inc16(sB)'); // offset 15: foes
+  out('add(48, foes, tmp8)'); out('put16(tmp8, sB)');
+  out('; status line: T090 S000 R:RST (digits patched in place)');
+  out('add16(CTRLBASE, LEN16, sC)'); // STATBASE = CTRLBASE + 16
+  out('inc16(sC)'); out('inc16(sC)'); // offset 2: time tens
+  out('div(timeLeft, 10, tmp8)'); out('add(48, tmp8, tmp8)'); out('put16(tmp8, sC)');
+  out('inc16(sC)'); // offset 3: time ones
+  out('mod(timeLeft, 10, tmp8)'); out('add(48, tmp8, tmp8)'); out('put16(tmp8, sC)');
+  for(let i=0;i<3;i++) out('inc16(sC)'); // offset 6: score hundreds
+  out('add(48, scoreH, tmp8)'); out('put16(tmp8, sC)');
+  out('inc16(sC)'); // offset 7: score tens
+  out('add(48, scoreT, tmp8)'); out('put16(tmp8, sC)');
+  out('inc16(sC)'); // offset 8: score ones
+  out('add(48, scoreO, tmp8)'); out('put16(tmp8, sC)');
   out('rgb(10, 16, 28)');
   out('rect(0, 0, 255, 15)');
   out('rect(0, 236, 255, 255)');
   out('rgb(255, 255, 255)');
   out('txt16(8, 4, HUDBASE, LEN16)');
+  out('eql(phase, 0, to:hud_ctrl)');
+  out('add16(CTRLBASE, LEN16, sA)');
+  out('txt16(8, 241, sA, LEN16)');
+  out('jmp(to:hud_lines)');
+  lbl('hud_ctrl');
   out('txt16(8, 241, CTRLBASE, LEN16)');
-  out('eql(msgId, 0, to:no_banner)');
-  out('rgb(10, 16, 28)');
-  out('rect(0, 24, 255, 46)');
-  out('rgb(255, 255, 255)');
-  out('clr16(sA)');
-  out('cpy(msgId, sA)');
-  out('bsl16(sA, K4)');
-  out('add16(BANNERBASE, sA, sA)');
+  lbl('hud_lines');
+  out('; banner cards: title / short message / win or time-up + replay hint');
+  out('eql(phase, 0, to:banner_ready)');
+  out('eql(phase, 1, to:banner_play)');
+  out('jmp(to:banner_gameover)');
+  lbl('banner_ready');
+  out('rgb(10, 16, 28)'); out('rect(0, 24, 255, 46)'); out('rgb(255, 255, 255)');
+  out('tmp8 = 10');
+  out('clr16(sA)'); out('cpy(tmp8, sA)'); out('bsl16(sA, K4)'); out('add16(BANNERBASE, sA, sA)');
   out('txt16(8, 29, sA, LEN16)');
+  out('rgb(10, 16, 28)'); out('rect(0, 48, 255, 64)'); out('rgb(255, 255, 255)');
+  out('tmp8 = 11');
+  out('clr16(sA)'); out('cpy(tmp8, sA)'); out('bsl16(sA, K4)'); out('add16(BANNERBASE, sA, sA)');
+  out('txt16(8, 52, sA, LEN16)');
+  out('jmp(to:no_banner)');
+  lbl('banner_play');
+  out('eql(msgId, 0, to:no_banner)');
+  out('rgb(10, 16, 28)'); out('rect(0, 24, 255, 46)'); out('rgb(255, 255, 255)');
+  out('clr16(sA)'); out('cpy(msgId, sA)'); out('bsl16(sA, K4)'); out('add16(BANNERBASE, sA, sA)');
+  out('txt16(8, 29, sA, LEN16)');
+  out('jmp(to:no_banner)');
+  lbl('banner_gameover');
+  out('rgb(10, 16, 28)'); out('rect(0, 24, 255, 46)'); out('rgb(255, 255, 255)');
+  out('clr16(sA)'); out('cpy(msgId, sA)'); out('bsl16(sA, K4)'); out('add16(BANNERBASE, sA, sA)');
+  out('txt16(8, 29, sA, LEN16)');
+  out('rgb(10, 16, 28)'); out('rect(0, 48, 255, 64)'); out('rgb(255, 255, 255)');
+  out('tmp8 = 12');
+  out('clr16(sA)'); out('cpy(tmp8, sA)'); out('bsl16(sA, K4)'); out('add16(BANNERBASE, sA, sA)');
+  out('txt16(8, 52, sA, LEN16)');
   lbl('no_banner');
   out('syn()');
   out('add(spin, 2, spin)');
@@ -1258,6 +1440,57 @@ function makeSource(L){
   emitLerp('sE','sF','sA','sE');
   emitLerp('sC','sE','sB','groundH');
   out('bsl16(groundH, 1)');
+  out('pop()');
+  out('');
+
+  lbl('reset_state');
+  out('; copy mutable enemy/crate state from INIT to STATE (52 bytes)');
+  mov16('INITBASE','sA');
+  mov16('STATEBASE','sB');
+  out('cnt = 0');
+  lbl('reset_copy');
+  out('ret16(sA, tmp8)');
+  out('put16(tmp8, sB)');
+  out('inc16(sA)'); out('inc16(sB)');
+  out('inc(cnt)');
+  out('lth(cnt, 52, to:reset_copy)');
+  out('pop()');
+  out('');
+
+  lbl('add_score');
+  out('; input: sgn = points to add (0..255); updates scoreH/T/O decimal digits');
+  lbl('score_loop');
+  out('eql(sgn, 0, to:score_done)');
+  out('dec(sgn)');
+  out('inc(scoreO)');
+  out('lth(scoreO, 10, to:score_loop)');
+  out('scoreO = 0');
+  out('inc(scoreT)');
+  out('lth(scoreT, 10, to:score_loop)');
+  out('scoreT = 0');
+  out('inc(scoreH)');
+  out('lth(scoreH, 10, to:score_loop)');
+  out('scoreH = 0');
+  out('jmp(to:score_loop)');
+  lbl('score_done');
+  out('pop()');
+  out('');
+
+  lbl('play_sfx');
+  out('; input: sfxReq = 1..11; reads a 16-byte 4-note record from SFXBASE');
+  out('; scratch: sA and the SNDC argument bytes sgn/hit/tmp8/flag');
+  out('clr16(sA)');
+  out('cpy(sfxReq, sA)');
+  out('bsl16(sA, K4)');
+  out('add16(SFXBASE, sA, sA)');
+  for(let i=0;i<4;i++){
+    out('ret16(sA, sgn)'); out('inc16(sA)');
+    out('ret16(sA, hit)'); out('inc16(sA)');
+    out('ret16(sA, tmp8)'); out('inc16(sA)');
+    out('ret16(sA, flag)'); out('inc16(sA)');
+    out('sndc(sgn, hit, tmp8, flag)');
+  }
+  out('sfxReq = 0');
   out('pop()');
   out('');
   out('ext()');

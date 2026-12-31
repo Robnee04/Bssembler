@@ -292,16 +292,16 @@
       "stopAtHalt": true,
       "timeoutMs": 10000,
       "expect": {
-        "binaryBytes": 11585,
-        "cursor": 3645,
+        "binaryBytes": 12865,
+        "cursor": 4405,
         "framesRun": 2,
         "halted": false,
         "lit": 65536,
         "log": [],
-        "ramHash": "52daec6cc663aa1c",
-        "regsHash": "eb87caca59c47ca4",
+        "ramHash": "4e764509134a1d25",
+        "regsHash": "167d146f8dd383a7",
         "romHash": "fd3cc03d4997a80e",
-        "screenHash": "e4316edd1deb7bcb"
+        "screenHash": "0beb9229c6a27b27"
       }
     }
   ],
@@ -316,6 +316,6 @@
   "description": "Deterministic finite examples and short frame-limited previews.",
   "format": "bsregress",
   "name": "Bssembler Test Lab built-in manifest",
-  "updatedAt": "2026-12-31T00:17:58.201Z",
+  "updatedAt": "2026-12-31T00:55:00.000Z",
   "version": 1
 }

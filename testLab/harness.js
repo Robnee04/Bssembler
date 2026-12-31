@@ -40,6 +40,8 @@
     bssembly: document.getElementById('bssembly-code').value,
     binary: document.getElementById('binary-code').value,
     logHTML: logElt ? logElt.innerHTML : '',
+    setChannelWave: window.setChannelWave,
+    playChannel: window.playChannel,
   };
   var originalRomText = null;
   try { originalRomText = exportRomText(); } catch (e) { originalRomText = null; }
@@ -59,6 +61,7 @@
   var recordedEvents = [];
   var captureSuppressed = 0;
   var dialogLog = [];
+  var soundLog = [];
   var promptReply = '0';
   var counters = {
     frame: 0,
@@ -115,6 +118,21 @@
     window.prompt = function (message, fallback) {
       dialogLog.push({ type: 'prompt', message: String(message == null ? '' : message) });
       return promptReply != null ? String(promptReply) : (fallback == null ? '' : String(fallback));
+    };
+
+    window.setChannelWave = function (channel, wave) {
+      if (!(channel >= 0 && channel < SOUND_CHANNELS && wave >= 0 && wave < SOUND_WAVES.length)) return false;
+      soundChannelWaves[channel] = wave;
+      soundLog.push({ type: 'wave', channel: channel, wave: wave });
+      return true;
+    };
+    window.playChannel = function (channel, note, octave, duration) {
+      if (!(channel >= 0 && channel < SOUND_CHANNELS) || !(duration > 0)) return false;
+      soundLog.push({
+        type: 'note', channel: channel, wave: soundChannelWaves[channel],
+        note: note, octave: octave, duration: duration,
+      });
+      return true;
     };
 
     window.addEventListener('keydown', onKeyDown, true);
@@ -365,6 +383,7 @@
     mouseY = 0;
     clearCanvas();
     dialogLog = [];
+    soundLog = [];
     counters = {
       frame: 0,
       step: 0,
@@ -1011,6 +1030,11 @@
       stopTimers();
       if (logElt) logElt.innerHTML = original.logHTML;
     } catch (e) {}
+    try {
+      if (original.setChannelWave) window.setChannelWave = original.setChannelWave;
+      if (original.playChannel) window.playChannel = original.playChannel;
+    } catch (e) {}
+    soundLog = [];
     installed = false;
   }
 
@@ -1046,6 +1070,12 @@
     setPromptReply: setPromptReply,
     getDialogs: getDialogs,
     clearDialogs: clearDialogs,
+    getSoundLog: function () { return soundLog.map(function (e) { return Object.assign({}, e); }); },
+    clearSoundLog: function () { soundLog = []; return { ok: true }; },
+    readRamByte: function (address) { return readByteNum(address); },
+    readRamU16: function (address) { return readByteNum(address) | (readByteNum(address + 1) << 8); },
+    readRegByte: function (index) { return readByteNum(index, false); },
+    readRegU16: function (index) { return (readByteNum(index - 1, false) << 8) | readByteNum(index, false); },
     dispose: dispose,
   };
 })();

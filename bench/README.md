@@ -71,8 +71,12 @@ machine load. After adding the optional `BILLB` billboard and `FOG` opcodes
 (Milestone 6), the full 21-workload runner again kept every canvas hash, lit
 count, log and probe result identical to the baseline and repeat-stable;
 fog-off scenes stay on the original raster path, so fog has no per-pixel cost
-when disabled. The Sky Isle Arena example (`examples/3d_arena_demo.bs`) uses
-`BILLB` for trees/checkpoint flag, `FOG` toward the sky color, `FPS16(30) +
-SYN`, and measured **1.0 ms/frame** CPU median (mean 1.054, p95 1.6) over 120
-manually stepped frames in the same build, with terrain sectors, billboards,
-enemies, gems, triggers and heightfield collision.
+when disabled. Milestone 7 added Sky Isle Arena gameplay/audio polish in
+Bscript only (title/win/time-up cards, 90-second timer, score, three enemy
+waves and SNDC/WAVE effects) without touching renderer or opcode code, so all
+benchmark hashes remain unchanged. The updated arena example
+(`examples/3d_arena_demo.bs`, 12,865 bytes) uses `BILLB` for
+trees/checkpoint flag, `FOG` toward the sky color, `FPS16(30) + SYN`, and
+measured **1.33 ms/frame** CPU median across five 300-frame playing samples
+(401, 399, 394, 399, 396 ms); its full 1,911-frame deterministic win replay
+averaged **1.18 ms/frame**, still well within 30 fps.

@@ -901,7 +901,14 @@
   // ---- replay fixtures ------------------------------------------------------
   async function loadFixtures() {
     state.builtinFixtures = [];
-    var files = ['fixtures/key_input.bsreplay.json', 'fixtures/mouse_input.bsreplay.json'];
+    var files = [
+      'fixtures/key_input.bsreplay.json',
+      'fixtures/mouse_input.bsreplay.json',
+      'fixtures/arena_controls_restart.bsreplay.json',
+      'fixtures/arena_waves_respawn.bsreplay.json',
+      'fixtures/arena_gems_win.bsreplay.json',
+      'fixtures/arena_timeup_restart.bsreplay.json'
+    ];
     for (var i = 0; i < files.length; i++) {
       try {
         var res = await fetch(files[i], { cache: 'no-store' });

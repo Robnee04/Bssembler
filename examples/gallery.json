@@ -64,9 +64,9 @@
       "difficulty": "Intermediate",
       "file": "3d_arena_demo.bs",
       "thumbnail": "thumbnails/3d_arena_demo.svg",
-      "description": "A 30 fps third-person island level: faceted low-poly terrain over a heightfield, checker water, BILLB billboard trees and flag, FOG toward the sky, jump pad, checkpoint, 6 gems gating a stone-and-bronze exit arch, 3 stompable chasing enemies, 2 bouncing crates, HUD and banner messages.",
-      "tags": ["mesh", "3d", "game", "input", "collision", "terrain", "billboards", "fog", "triggers"],
-      "controls": "WASD move · Left/Right orbit · Space jump · R restart"
+      "description": "A 30 fps third-person island level: faceted low-poly terrain over a heightfield, checker water, BILLB billboard trees and flag, FOG toward the sky, a live-preview title card, 90-second timed score run, 3 enemy waves, jump pad, checkpoint, 6 gems gating a stone-and-bronze exit arch, 2 bouncing crates, win/time-up cards, five-channel SNDC/WAVE sound effects, HUD and banners.",
+      "tags": ["mesh", "3d", "game", "input", "collision", "terrain", "billboards", "fog", "audio", "triggers"],
+      "controls": "WASD move · Left/Right orbit · Space start/jump · R restart"
     },
     {
       "id": "texpoly_demo",
@@ -167,6 +167,17 @@
       "thumbnail": "thumbnails/smb2_character_select.svg",
       "description": "Five-voice chiptune cover of the Super Mario Bros. 2 character-select theme with a simple visual.",
       "tags": ["sound", "music", "cover"],
+      "controls": "Automatic playback"
+    },
+    {
+      "id": "bobomb_battlefield_3d",
+      "title": "Bob-omb Battlefield 3D Theme",
+      "category": "Sound",
+      "difficulty": "Intermediate",
+      "file": "bobomb_battlefield_3d.bs",
+      "thumbnail": "thumbnails/bobomb_battlefield_3d.svg",
+      "description": "Looping five-voice 3D game mix of the Bob-omb Battlefield theme, arranged from MIDI with the Clean Guitar track removed. Ships with an editable Sound Studio project and reusable ROM player.",
+      "tags": ["sound", "music", "cover", "3d"],
       "controls": "Automatic playback"
     },
     {
