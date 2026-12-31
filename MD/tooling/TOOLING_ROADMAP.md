@@ -77,7 +77,7 @@ Implemented directly in the main editor (`editor-intelligence-core.js`, `editor-
 
 ### Stage 6 — Testing, capture, and snapshots (status: done — `testLab/`)
 
-Implemented as **Test & Capture Lab**, a standalone deterministic harness around the real compiler and emulator (`testLab/README.md`, 298 headless checks, 9 bundled regression cases):
+Implemented as **Test & Capture Lab**, a standalone deterministic harness around the real compiler and emulator (`MD/tooling/TEST_LAB.md`, 298 headless checks, 9 bundled regression cases):
 
 - [x] Input recording/replay for deterministic game testing
 - [x] RAM/register/ROM snapshots with diffing

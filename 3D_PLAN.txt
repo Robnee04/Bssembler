@@ -20,7 +20,7 @@ STATUS
 - Remaining work is optional: LOD/streaming, a larger sector-based world,
   alpha transparency, a dedicated fog/billboard benchmark and additional
   testLab goldens.
-- Textured mesh tooling is tracked in TEXTURED_MESH_PLAN.md and its checklist
+- Textured mesh tooling is tracked in MD/engine/TEXTURED_MESH_PLAN.md and its checklist
   is complete.
 
 CURRENT BENCHMARK / BASELINE
@@ -138,7 +138,7 @@ MILESTONES
      benchmarks and probes remain unchanged.
    - Textured mesh follow-up [done]: TEXMESHDEF (opcode 103), TEXPOLY
      textures with perspective-correct UVs, Mesh Builder texture/UV tools
-     and .bsrom export; see TEXTURED_MESH_PLAN.md and
+     and .bsrom export; see MD/engine/TEXTURED_MESH_PLAN.md and
      examples/3d_textured_mesh_demo.bs (+ .bsrom).
 3. [done] Port examples/3d_bench.bs or add a 3D bench workload to the new path
    and compare throughput; keep exact 2D pixel-hash tests passing.
@@ -316,7 +316,7 @@ RELATED FILES
   (Sky Isle Arena source and embedded level/mesh tables).
 - bench/scripts/3d_poly_bench.bs: benchmark workload for the POLY path.
 - bench/scripts/3d_mesh_bench.bs: benchmark workload for the MESH path.
-- TEXTURED_MESH_PLAN.md: textured mesh and Mesh Builder implementation plan.
+- MD/engine/TEXTURED_MESH_PLAN.md: textured mesh and Mesh Builder implementation plan.
 - testLab/fixtures/3d_billboard_fog.bs: deterministic BILLB/FOG/culling golden
   fixture; testLab/manifest.json holds the 3D and fixture goldens.
 - testLab/fixtures/arena_*.bsreplay.json: four built-in Sky Isle Arena input

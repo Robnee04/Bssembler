@@ -6,7 +6,7 @@ Target: proper per-pixel textured meshes in Bssembler (`MESH` / `MSHOW` renderer
 
 > Working-tree warning: as of this writing the repo has unrelated uncommitted work in
 > `codegen.js`, `emulator.js`, `index.html`, `index.js`, `parser.js`, `sketch.js`, `style.css`
-> (debugger work), plus untracked `TOOLING_ROADMAP.md`. Do not revert or overwrite those.
+> (debugger work), plus untracked `MD/tooling/TOOLING_ROADMAP.md`. Do not revert or overwrite those.
 > Check `git status` / `git diff` before editing, keep changes scoped, and only stage the
 > files for this task when committing. Line numbers below are approximate; prefer function names.
 

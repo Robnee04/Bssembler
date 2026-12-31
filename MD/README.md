@@ -1,0 +1,54 @@
+# Bssembler Documentation Index
+
+All project Markdown documents live under `MD/`, grouped by category. The only
+exception is `AGENTS.md` at the repository root, which stays there because agent
+tooling loads it automatically.
+
+Use this file as the entry point when looking for plans, specs, or tool guides.
+When adding, moving, or renaming a document, update its row here and fix any
+references to the old path.
+
+## Categories
+
+| Category | Scope |
+| --- | --- |
+| [`engine/`](engine/) | Core Bssembler emulator, renderer, and authoring-tool implementation plans |
+| [`game/`](game/) | Bob-omb Battlefield game implementation plan and data specification |
+| [`tooling/`](tooling/) | Tooling roadmap and guides for individual tools |
+
+## Documents
+
+### Engine
+
+| Document | Description |
+| --- | --- |
+| [`TEXTURED_MESH_PLAN.md`](engine/TEXTURED_MESH_PLAN.md) | Textured meshes + UV tools implementation plan for `MESH`/`MSHOW` and Mesh Builder. Status: Stages 0–5 complete. |
+
+### Game
+
+| Document | Description |
+| --- | --- |
+| [`BOBOMB_BATTLEFIELD_PLAN.md`](game/BOBOMB_BATTLEFIELD_PLAN.md) | Bob-omb Battlefield implementation plan (Stages 0–9) with progress checklist. Status: Stages 0–3 complete; Stage 4 (collision pipeline and runtime) next. |
+| [`BOBOMB_DATA_FORMAT.md`](game/BOBOMB_DATA_FORMAT.md) | Bob-omb Battlefield data format and ID specification (coordinate/angle conventions, texture/material slots, ROM layout). |
+
+### Tooling
+
+| Document | Description |
+| --- | --- |
+| [`TOOLING_ROADMAP.md`](tooling/TOOLING_ROADMAP.md) | Tooling roadmap across the Bscript/Bssembly workflow, organized as numbered stages. |
+| [`BENCH.md`](tooling/BENCH.md) | Stage A benchmark suite guide: browser runner, workloads, and recorded results. |
+| [`TEST_LAB.md`](tooling/TEST_LAB.md) | Test & Capture Lab guide: regression runner, input replay, snapshots/time travel, capture, schemas and harness API. |
+
+## Path map
+
+These documents were moved from the repository root and from tool folders during
+the Markdown consolidation:
+
+| Old path | New path |
+| --- | --- |
+| `TEXTURED_MESH_PLAN.md` | `MD/engine/TEXTURED_MESH_PLAN.md` |
+| `BOBOMB_BATTLEFIELD_PLAN.md` | `MD/game/BOBOMB_BATTLEFIELD_PLAN.md` |
+| `BOBOMB_DATA_FORMAT.md` | `MD/game/BOBOMB_DATA_FORMAT.md` |
+| `TOOLING_ROADMAP.md` | `MD/tooling/TOOLING_ROADMAP.md` |
+| `bench/README.md` | `MD/tooling/BENCH.md` |
+| `testLab/README.md` | `MD/tooling/TEST_LAB.md` |

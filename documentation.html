@@ -705,7 +705,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
       <section id="test-lab" class="doc-section">
         <h2>Testing, input replay, snapshots and capture</h2>
         <p>
-          <strong>Test &amp; Capture Lab:</strong> open <a href="./testLab/">Test Lab</a> for deterministic regression tests, input recording/replay, RAM/register/ROM snapshots with diffing, time-travel stepping, and screenshot or animated GIF capture. It drives the real compiler, assembler and emulator inside an isolated same-origin app frame with a virtual clock and seeded random numbers, so tests are repeatable and never modify your main editor tab or its storage. See <code>testLab/README.md</code> for schemas, fixture formats and harness API details.
+          <strong>Test &amp; Capture Lab:</strong> open <a href="./testLab/">Test Lab</a> for deterministic regression tests, input recording/replay, RAM/register/ROM snapshots with diffing, time-travel stepping, and screenshot or animated GIF capture. It drives the real compiler, assembler and emulator inside an isolated same-origin app frame with a virtual clock and seeded random numbers, so tests are repeatable and never modify your main editor tab or its storage. See <code>MD/tooling/TEST_LAB.md</code> for schemas, fixture formats and harness API details.
         </p>
         <ul>
           <li><strong>Regression Runner:</strong> the bundled manifest (<code>testLab/manifest.json</code>) contains deterministic cases with expected screen hashes, logs, cursors and memory/register/ROM hashes. Run all or selected cases, add local <code>.bs</code> cases, inspect pass/fail field-level diffs, and save, load or update expectations as <code>.bsregress.json</code>.</li>
