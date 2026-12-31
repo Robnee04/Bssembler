@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2b6b"/>
+      <stop offset="0.55" stop-color="#3b6fc4"/>
+      <stop offset="1" stop-color="#8fd3ff"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#59b85f"/>
+      <stop offset="1" stop-color="#1f6b3d"/>
+    </linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#sky)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  <g opacity=".9">
+    <circle cx="272" cy="34" r="14" fill="#fff2a8"/>
+    <circle cx="272" cy="34" r="22" fill="#fff2a8" opacity=".18"/>
+    <g fill="#ffffff" opacity=".8">
+      <ellipse cx="52" cy="42" rx="18" ry="6"/>
+      <ellipse cx="66" cy="37" rx="12" ry="6"/>
+      <ellipse cx="150" cy="26" rx="15" ry="5"/>
+      <ellipse cx="162" cy="22" rx="10" ry="5"/>
+    </g>
+  </g>
+  <g>
+    <polygon points="0,180 0,128 34,104 70,126 102,96 146,132 178,112 214,138 252,102 286,126 320,112 320,180" fill="url(#hill)"/>
+    <polygon points="0,180 0,150 42,132 84,154 126,134 170,160 212,138 256,158 294,142 320,152 320,180" fill="#2d8a4c"/>
+  </g>
+  <g transform="translate(236 108)">
+    <rect x="-12" y="-22" width="24" height="24" rx="3" fill="#8a5a2b" stroke="#4a2d12" stroke-width="2"/>
+    <rect x="-3" y="-8" width="6" height="8" fill="#4a2d12"/>
+    <circle cx="0" cy="-32" r="9" fill="#ffcf3f" stroke="#3a2a06" stroke-width="2"/>
+    <path d="M-7 -36 l14 8 M7 -36 l-14 8" stroke="#3a2a06" stroke-width="2"/>
+    <rect x="-11" y="-39" width="22" height="5" rx="2" fill="#ffe7a1"/>
+  </g>
+  <g transform="translate(72 122)">
+    <ellipse cx="0" cy="18" rx="18" ry="5" fill="#000" opacity=".18"/>
+    <circle cx="0" cy="0" r="15" fill="#ff6d3a" stroke="#35180c" stroke-width="2"/>
+    <circle cx="-6" cy="-3" r="3" fill="#fff"/>
+    <circle cx="6" cy="-3" r="3" fill="#fff"/>
+    <circle cx="-6" cy="-3" r="1.3" fill="#1d0d06"/>
+    <circle cx="6" cy="-3" r="1.3" fill="#1d0d06"/>
+    <circle cx="0" cy="4" r="3.5" fill="#ffd35c"/>
+    <rect x="-2" y="-17" width="4" height="6" fill="#35180c"/>
+    <circle cx="0" cy="-19" r="2.5" fill="#ffd35c"/>
+    <path d="M-14 4 q-8 4 -6 12" fill="none" stroke="#35180c" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g opacity=".92">
+    ${[...Array(28)].map((_, i) => {
+      const h = [10, 16, 24, 14, 30, 20, 36, 26, 18, 32, 22, 38, 16, 28, 34, 20, 26, 40, 24, 18, 30, 14, 22, 36, 26, 18, 28, 12][i];
+      const x = 14 + i * 10.5;
+      const color = i < 9 ? '#ffcf5c' : i < 18 ? '#ff7ba8' : '#70e6d2';
+      return `<rect x="${x.toFixed(1)}" y="${(146 - h).toFixed(1)}" width="6" height="${h}" rx="2" fill="${color}" opacity=".9"/>`;
+    }).join('')}
+  </g>
+  <rect x="0" y="0" width="320" height="54" fill="#0b1230" opacity=".55"/>
+  <text x="12" y="21" fill="#f6f8ff" font-family="Consolas,monospace" font-size="13" font-weight="bold">BOB-OMB BATTLEFIELD</text>
+  <text x="12" y="37" fill="#cfe2ff" font-family="Consolas,monospace" font-size="10">3D GAME MIX · 5 VOICES · 34 BAR LOOP</text>
+  <text x="12" y="49" fill="#9fc0ff" font-family="Consolas,monospace" font-size="8">CLEAN GUITAR TRACK REMOVED · SOUND STUDIO PROJECT</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="2"/>
+</svg>
