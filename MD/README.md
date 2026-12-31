@@ -24,6 +24,7 @@ references to the old path.
 | --- | --- |
 | [`TEXTURED_MESH_PLAN.md`](engine/TEXTURED_MESH_PLAN.md) | Textured meshes + UV tools implementation plan for `MESH`/`MSHOW` and Mesh Builder. Status: Stages 0–5 complete. |
 | [`DIGITAL_SAMPLE_PLAYER_PLAN.md`](engine/DIGITAL_SAMPLE_PLAYER_PLAN.md) | ROM-resident digital sample playback plan: BSMP directory, IMA ADPCM 16 kHz, `SMPTAB`/`SMP`/`SMPSTOP`, WAV bank builder, tests and stages. Status: planned; implementation not started. |
+| [`AUDIO_MUSIC_CONVERSION_HANDOFF.md`](engine/AUDIO_MUSIC_CONVERSION_HANDOFF.md) | Handoff brief for extracting SM64 audio/sequence data and converting game music into Bssembler Sound Studio projects: sources, temp artifacts, commands, generators, and sound constraints. |
 
 ### Game
 
