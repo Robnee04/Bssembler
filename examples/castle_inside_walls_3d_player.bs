@@ -204,11 +204,11 @@ _snd_rowptr = 21808u16
 jmp(to:_snd_pattern_start)
 
 loc:_snd_pattern_start
-wave(0, 1)
-wave(1, 1)
-wave(2, 1)
-wave(3, 0)
-wave(4, 1)
+wave(0, 4)
+wave(1, 4)
+wave(2, 4)
+wave(3, 4)
+wave(4, 4)
 patch(0, 1)
 patch(1, 1)
 patch(2, 1)

@@ -6,11 +6,11 @@
   "rowsPerPattern": 83,
   "loop": true,
   "channelWaves": [
-    1,
-    1,
-    1,
-    0,
-    1
+    4,
+    4,
+    4,
+    4,
+    4
   ],
   "channelRoles": [
     "music",
@@ -23,34 +23,34 @@
     {
       "id": "strings",
       "name": "Castle Strings",
-      "wave": 1,
+      "wave": 4,
       "attack": 6,
       "decay": 2,
       "sustain": 230,
       "release": 14,
-      "volume": 145,
+      "volume": 195,
       "pulseWidth": 128
     },
     {
       "id": "pizz",
       "name": "Pizzicato Strings",
-      "wave": 0,
+      "wave": 4,
       "attack": 0,
       "decay": 34,
       "sustain": 16,
       "release": 5,
-      "volume": 185,
-      "pulseWidth": 64
+      "volume": 245,
+      "pulseWidth": 128
     },
     {
       "id": "trombone",
       "name": "Trombone",
-      "wave": 1,
+      "wave": 4,
       "attack": 6,
       "decay": 2,
       "sustain": 225,
       "release": 12,
-      "volume": 125,
+      "volume": 175,
       "pulseWidth": 128
     }
   ],

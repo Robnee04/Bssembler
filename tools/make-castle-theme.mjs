@@ -37,19 +37,21 @@ console.log('Source', source.sequence, 'bank', source.soundBank, 'tempo', source
 //   inst0-2 strings   envelope [6,32700][1,32700][32700,29430] hang, release 15
 //   inst3    pizz     envelope [2,32700][136,0][32700,0] hang, release 43
 //   inst4    trombone envelope [2,32700][1,32700][32700,29430] hang, release 119
-// The N64 samples cannot be reproduced by the 5-channel synth, so the shared
-// presets approximate them with saw/square voices, matching ADSR shapes and
-// relative channel volumes.
+// The N64 samples cannot be reproduced by the 5-channel synth. Sine waves
+// (wave 4) keep the strings and trombone smooth instead of buzzy, while the
+// ADSR shapes and faster decay preserve the pizzicato pluck. Sine voices have
+// fewer harmonics and sound quieter at the same gain, so their preset volumes
+// are raised to sit alongside the rest of the mix.
 const presets = [
-  { id: 'strings', name: 'Castle Strings', wave: 1, attack: 6, decay: 2, sustain: 230, release: 14, volume: 145, pulseWidth: 128 },
-  { id: 'pizz', name: 'Pizzicato Strings', wave: 0, attack: 0, decay: 34, sustain: 16, release: 5, volume: 185, pulseWidth: 64 },
-  { id: 'trombone', name: 'Trombone', wave: 1, attack: 6, decay: 2, sustain: 225, release: 12, volume: 125, pulseWidth: 128 },
+  { id: 'strings', name: 'Castle Strings', wave: 4, attack: 6, decay: 2, sustain: 230, release: 14, volume: 195, pulseWidth: 128 },
+  { id: 'pizz', name: 'Pizzicato Strings', wave: 4, attack: 0, decay: 34, sustain: 16, release: 5, volume: 245, pulseWidth: 128 },
+  { id: 'trombone', name: 'Trombone', wave: 4, attack: 6, decay: 2, sustain: 225, release: 12, volume: 175, pulseWidth: 128 },
 ];
 const P = {};
 presets.forEach((p, i) => { P[p.id] = i + 1; });
 
 // Project defaults: channels 0-2 strings, channel 3 pizzicato, channel 4 strings.
-const channelWaves = [1, 1, 1, 0, 1];
+const channelWaves = [4, 4, 4, 4, 4];
 const channelPatches = [P.strings, P.strings, P.strings, P.pizz, P.strings];
 
 // ---------- Five-channel folding map ----------
