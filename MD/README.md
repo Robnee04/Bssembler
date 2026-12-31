@@ -23,6 +23,7 @@ references to the old path.
 | Document | Description |
 | --- | --- |
 | [`TEXTURED_MESH_PLAN.md`](engine/TEXTURED_MESH_PLAN.md) | Textured meshes + UV tools implementation plan for `MESH`/`MSHOW` and Mesh Builder. Status: Stages 0–5 complete. |
+| [`DIGITAL_SAMPLE_PLAYER_PLAN.md`](engine/DIGITAL_SAMPLE_PLAYER_PLAN.md) | ROM-resident digital sample playback plan: BSMP directory, IMA ADPCM 16 kHz, `SMPTAB`/`SMP`/`SMPSTOP`, WAV bank builder, tests and stages. Status: planned; implementation not started. |
 
 ### Game
 
