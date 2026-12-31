@@ -312,6 +312,28 @@ const SOUND_DEFAULT_PATCH = Object.freeze({
 });
 let soundChannelPatches = Array.from({ length: SOUND_CHANNELS }, () => ({ ...SOUND_DEFAULT_PATCH }));
 let soundPatchTableBase = -1;
+let soundMasterBus = null;
+let soundMasterLimiter = null;
+let soundMasterOut = null;
+
+function ensureSoundMaster() {
+  if(soundMasterBus !== null && soundMasterLimiter !== null && soundMasterOut !== null) return;
+  soundMasterBus = aCtx.createGain();
+  soundMasterLimiter = aCtx.createDynamicsCompressor();
+  soundMasterOut = aCtx.createGain();
+  // Master limiter and headroom: several voices summed at a high UI volume
+  // used to exceed full scale and hard-clip at the destination. The limiter
+  // catches peaks, and the final 0.85 gain keeps its brief overshoot below 0 dBFS.
+  soundMasterLimiter.threshold.value = -3;
+  soundMasterLimiter.knee.value = 0;
+  soundMasterLimiter.ratio.value = 20;
+  soundMasterLimiter.attack.value = 0.001;
+  soundMasterLimiter.release.value = 0.15;
+  soundMasterOut.gain.value = 0.85;
+  soundMasterBus.connect(soundMasterLimiter);
+  soundMasterLimiter.connect(soundMasterOut);
+  soundMasterOut.connect(aCtx.destination);
+}
 
 let rData = [];
 let mData = [];
@@ -2672,8 +2694,9 @@ function startSoundVoice(channel, wave, note, octave, duration, patch) {
   const peakVolume = defaultPatch ? uiVolume : uiVolume * (patch.volume / 255);
   const releaseSeconds = patch.release * 0.01;
   const stopTime = defaultPatch ? endTime + 0.001 : (patch.release > 0 ? endTime + releaseSeconds : endTime) + 0.001;
+  ensureSoundMaster();
   const gainNode = aCtx.createGain();
-  gainNode.connect(aCtx.destination);
+  gainNode.connect(soundMasterBus);
   if(defaultPatch) {
     gainNode.gain.setValueAtTime(uiVolume, now);
     gainNode.gain.setValueAtTime(uiVolume, Math.max(now, endTime - 0.005));
