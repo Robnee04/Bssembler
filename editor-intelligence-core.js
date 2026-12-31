@@ -20,7 +20,7 @@ export const COMPILER_ARGS = {
   MOD: 3, AND16: 3, OR16: 3, XOR16: 3, NOT16: 2, DIV16: 3, MOD16: 3, RND16: 3,
   SIN16: 2, COS16: 2, TIME16: 1, FRAME16: 1, OCLK: 1, FPS16: 1, RAMH16: 1,
   FONT: 1, ROMB: 1, MESHDEF: 5, SCENE: 6, MESH: 8, MSHOW: 0, RECT: 4, TXCOL: 7,
-  HALT: 0, TEXPOLY: 4, TEXMESHDEF: 8,
+  HALT: 0, TEXPOLY: 4, TEXMESHDEF: 8, BILLB: 5, FOG: 5,
 };
 
 function ensureParserArgs() {
@@ -39,6 +39,8 @@ const COMPILER_FORCED_U16 = {
   MESH: [1, 2, 3, 7],
   TEXPOLY: [1, 2],
   TEXMESHDEF: [1, 2, 3, 4, 5, 7],
+  BILLB: [1, 2, 3, 4],
+  FOG: [3, 4],
 };
 
 const INSTRUCTION_DATA = [
@@ -2284,6 +2286,84 @@ const INSTRUCTION_DATA = [
     "bssembly": "TEXMESHDEF slot vertexAddress vertexCount triangleAddress triangleCount uvAddress texBank texAddr",
     "description": "Defines a textured triangle mesh in one of 16 slots (0-15) for the software 3D renderer. It uses the same 6-byte vertex and 9-byte triangle table layouts as MESHDEF, adds a per-triangle-corner UV table, and binds the slot to a TEXPOLY -format texture block in a chosen ROM bank. Calling TEXMESHDEF replaces any flat or textured definition in the slot; calling MESHDEF on the same slot replaces it with a flat-coloured mesh.",
     "note": "slot and texBank are byte operands ( slot 0-15, texBank 0-255). vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress and texAddr are 16-bit operands; in Bscript, plain numeric literals in arguments 2-6 and 8 are auto-converted to u16, and u16 variables or suffixed literals also work. examples/3d_textured_mesh_demo.bs with examples/3d_textured_mesh_demo.bsrom demonstrates textured cube and floor meshes using two ROM blocks; the Mesh Builder can generate both the program and.bsrom from a textured project."
+  },
+  {
+    "name": "BILLB",
+    "id": "billb",
+    "category": "Display and graphics",
+    "opcode": 104,
+    "operands": "Opcode 104 · 5 operands",
+    "legacy": false,
+    "argCount": 5,
+    "variadic": false,
+    "params": [
+      {
+        "name": "slot",
+        "type": "u8"
+      },
+      {
+        "name": "x",
+        "type": "u16"
+      },
+      {
+        "name": "y",
+        "type": "u16"
+      },
+      {
+        "name": "z",
+        "type": "u16"
+      },
+      {
+        "name": "scale",
+        "type": "u16"
+      }
+    ],
+    "signature": "billb(slot, x, y, z, scale)",
+    "bscriptForms": [
+      "billb(slot, x, y, z, scale)"
+    ],
+    "bssembly": "BILLB slot x y z scale",
+    "description": "Draws a mesh slot (0-15) as an upright camera-facing billboard: the renderer derives yaw from the current camera and keeps world up, ignoring pitch and roll. Geometry is positioned at (x, y, z) and uniformly scaled; unlike MESH, lighting is disabled so face and texture colours are emitted unshaded. The same mesh and texture data as MESH/TEXMESHDEF apply, local -Z is the intended front normal, and near clipping, backface culling, depth testing, bounding culling and fog still apply.",
+    "note": "slot is a byte operand; x, y, z and scale are 16-bit values. In Bscript, plain numeric literals in arguments 2-5 are auto-converted to u16, and u16 variables or suffixed literals also work. BILLB is equivalent to MESH with yaw = camera yaw, pitch = roll = 0, and shading forced to full brightness (1.0)."
+  },
+  {
+    "name": "FOG",
+    "id": "fog",
+    "category": "Display and graphics",
+    "opcode": 105,
+    "operands": "Opcode 105 · 5 operands",
+    "legacy": false,
+    "argCount": 5,
+    "variadic": false,
+    "params": [
+      {
+        "name": "r",
+        "type": "u8"
+      },
+      {
+        "name": "g",
+        "type": "u8"
+      },
+      {
+        "name": "b",
+        "type": "u8"
+      },
+      {
+        "name": "start",
+        "type": "u16"
+      },
+      {
+        "name": "end",
+        "type": "u16"
+      }
+    ],
+    "signature": "fog(r, g, b, start, end)",
+    "bscriptForms": [
+      "fog(r, g, b, start, end)"
+    ],
+    "bssembly": "FOG r g b start end",
+    "description": "Enables linear distance fog for subsequent MESH and BILLB draws in the software 3D renderer. Surface colours are blended toward (r, g, b) as view-space depth increases from start to end; start and end are unsigned Q8.8 world distances (256 = 1 world unit). A call with end <= start disables fog. Fog persists across SCENE calls until changed or until Reset/Execute; it does not alter the SCENE clear colour or 2D HUD drawing.",
+    "note": "r, g, b are byte operands; start and end are 16-bit unsigned Q8.8 values. In Bscript, plain numeric literals in arguments 4-5 are auto-converted to u16, and u16 variables or suffixed literals also work. Fog is disabled by default and after Reset/Execute, so programs that never call FOG render identically to earlier builds."
   },
   {
     "name": "BTN",

@@ -247,6 +247,8 @@ MESHDEF - define mesh &lt;slot 0-15&gt; {&lt;vertex-address&gt;} {&lt;vertex-cou
 TEXMESHDEF - define textured mesh &lt;slot 0-15&gt; {&lt;vertex-address&gt;} {&lt;vertex-count&gt;} {&lt;triangle-address&gt;} {&lt;triangle-count&gt;} {&lt;uv-address&gt;} &lt;tex-bank&gt; {&lt;tex-address&gt;}
 SCENE - set 3D camera &lt;camX&gt; &lt;camY&gt; &lt;camZ&gt; (signed Q8.8) &lt;yaw&gt; &lt;pitch&gt; &lt;fov&gt; (degrees, 20-140)
 MESH - draw mesh &lt;slot 0-15&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; (signed Q8.8) &lt;yaw&gt; &lt;pitch&gt; &lt;roll&gt; {&lt;scale Q8.8&gt;}
+BILLB - draw unlit camera-facing billboard &lt;slot 0-15&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; {&lt;scale Q8.8&gt;}
+FOG - linear distance fog &lt;r&gt; &lt;g&gt; &lt;b&gt; {&lt;start Q8.8&gt;} {&lt;end Q8.8&gt;} (end &lt;= start disables)
 MSHOW - present 3D framebuffer to screen
 TXT - draw char &lt;posx&gt; &lt;posy&gt; &lt;ascii-char&gt; (pos = top-left of cell)
 TXT16 - draw string &lt;posx&gt; &lt;posy&gt; {&lt;location&gt;} &lt;length&gt; (pos = top-left of cell)

@@ -32,8 +32,8 @@ async function main() {
   // 1. Instruction metadata
   // -------------------------------------------------------------------------
   const instructions = core.getInstructionList();
-  eq(instructions.length, 105, "metadata includes every reference entry");
-  eq(new Set(instructions.map(i => i.name)).size, 105, "instruction names are unique");
+  eq(instructions.length, 107, "metadata includes every reference entry");
+  eq(new Set(instructions.map(i => i.name)).size, 107, "instruction names are unique");
   for (const name of Object.keys(core.COMPILER_ARGS)) {
     ok(!!core.getInstruction(name), `metadata covers compiler mnemonic ${name}`);
   }
@@ -77,6 +77,16 @@ async function main() {
   const texmesh = core.getInstruction("TEXMESHDEF");
   eq(texmesh.argCount, 8);
   eq(texmesh.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16", "u16", "u8", "u16"]);
+  const billb = core.getInstruction("BILLB");
+  eq(billb.opcode, 104);
+  eq(billb.argCount, 5);
+  eq(billb.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16"]);
+  const fog = core.getInstruction("FOG");
+  eq(fog.opcode, 105);
+  eq(fog.argCount, 5);
+  eq(fog.params.map(p => p.type), ["u8", "u8", "u8", "u16", "u16"]);
+  const billbFogSrc = core.analyzeSource("billb(0, 0, 256, 768, 256)\nfog(40, 80, 120, 512, 2048)\n");
+  eq(billbFogSrc.diagnostics.filter(d => d.severity === "error"), [], "BILLB/FOG literals use forced u16 operands");
   const ipt16 = core.getInstruction("IPT16");
   eq(ipt16.params.map(p => p.type), ["u16", "u16", "u16"]);
   eq(core.getInstruction("XPT16").argCount, 3);

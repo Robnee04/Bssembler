@@ -1326,6 +1326,8 @@ const OP_TXCOL = CMDs.indexOf("TXCOL");
 const OP_HALT = CMDs.indexOf("HALT");
 const OP_TEXPOLY = CMDs.indexOf("TEXPOLY");
 const OP_TEXMESHDEF = CMDs.indexOf("TEXMESHDEF");
+const OP_BILLB = CMDs.indexOf("BILLB");
+const OP_FOG = CMDs.indexOf("FOG");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -2091,6 +2093,30 @@ function execute() {
         readPointer16Num(cursor+8)
       );
       cursor+=9;
+    break;
+    case OP_BILLB://BILLB
+      r3dDrawMesh(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointer16Num(cursor+4),
+        r3dScene.yaw,
+        0,
+        0,
+        readPointer16Num(cursor+5),
+        true
+      );
+      cursor+=6;
+    break;
+    case OP_FOG://FOG
+      r3dSetFog(
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+3),
+        readPointer16Num(cursor+4),
+        readPointer16Num(cursor+5)
+      );
+      cursor+=6;
     break;
     case OP_HALT: {
       // Debug breakpoint: leave the cursor on the next instruction so Step or
@@ -2906,6 +2932,42 @@ const r3dScene = {
   focal: 128 / Math.tan(30 * Math.PI / 180),
   lx: 0, ly: 0, lz: 0
 };
+// Optional linear fog. Disabled on reset and whenever end <= start, so the
+// default render path is unchanged. start/invRange are in view-space world
+// units; r3dRaster blends shaded pixels toward the packed fog color.
+const r3dFog = {
+  enabled: false,
+  r: 0, g: 0, b: 0,
+  packed: 0xFF000000,
+  start: 0,
+  invRange: 0
+};
+
+function r3dClearFog() {
+  r3dFog.enabled = false;
+  r3dFog.r = 0;
+  r3dFog.g = 0;
+  r3dFog.b = 0;
+  r3dFog.packed = 0xFF000000;
+  r3dFog.start = 0;
+  r3dFog.invRange = 0;
+}
+
+function r3dSetFog(r, g, b, start16, end16) {
+  const start = start16 / 256;
+  const end = end16 / 256;
+  if (!(end > start)) {
+    r3dClearFog();
+    return;
+  }
+  r3dFog.enabled = true;
+  r3dFog.r = r & 255;
+  r3dFog.g = g & 255;
+  r3dFog.b = b & 255;
+  r3dFog.packed = r3dPack(r3dFog.r, r3dFog.g, r3dFog.b);
+  r3dFog.start = start;
+  r3dFog.invRange = 1 / (end - start);
+}
 
 function r3dPack(r, g, b) {
   return ((0xFF000000 | (b << 16) | (g << 8) | r) >>> 0);
@@ -2938,6 +3000,7 @@ function r3dReset() {
   r3dDepth.fill(0);
   for(let i = 0; i < R3D_SLOTS; i++) r3dMeshes[i] = null;
   r3dSetCamera(0, 0, 0, 0, 0, 60);
+  r3dClearFog();
 }
 
 function r3dReadFixed16(addr) {
@@ -3053,6 +3116,10 @@ function r3dBeginScene(x16, y16, z16, yawByte, pitchByte, fovByte) {
 // Front faces are counter-clockwise when viewed from outside, which on the
 // Y-down screen has a negative signed area.
 function r3dRaster(x0, y0, z0, x1, y1, z1, x2, y2, z2, color) {
+  if(r3dFog.enabled) {
+    r3dRasterFog(x0, y0, z0, x1, y1, z1, x2, y2, z2, color);
+    return;
+  }
   let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
   if(area >= -1e-9) return;
   // Swap v1/v2 so the winding has positive area for barycentric stepping.
@@ -3090,6 +3157,66 @@ function r3dRaster(x0, y0, z0, x1, y1, z1, x2, y2, z2, color) {
         if(iz > depth[idx]) {
           depth[idx] = iz;
           pixels[idx] = color;
+        }
+      }
+      w0 += d0x; w1 += d1x; w2 += d2x;
+    }
+  }
+}
+
+// Fog-enabled flat raster path. Kept separate so the common fog-off path above
+// stays free of per-pixel fog checks and unchanged in performance.
+function r3dRasterFog(x0, y0, z0, x1, y1, z1, x2, y2, z2, color) {
+  let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+  if(area >= -1e-9) return;
+  let t = x1; x1 = x2; x2 = t;
+  t = y1; y1 = y2; y2 = t;
+  t = z1; z1 = z2; z2 = t;
+  area = -area;
+  let minX = Math.floor(Math.min(x0, x1, x2));
+  let maxX = Math.ceil(Math.max(x0, x1, x2));
+  let minY = Math.floor(Math.min(y0, y1, y2));
+  let maxY = Math.ceil(Math.max(y0, y1, y2));
+  if(maxX < 0 || maxY < 0 || minX > 255 || minY > 255) return;
+  if(minX < 0) minX = 0;
+  if(minY < 0) minY = 0;
+  if(maxX > 255) maxX = 255;
+  if(maxY > 255) maxY = 255;
+  const d0x = -(y2 - y1), d0y = x2 - x1;
+  const d1x = -(y0 - y2), d1y = x0 - x2;
+  const d2x = -(y1 - y0), d2y = x1 - x0;
+  const iz0 = z0 / area, iz1 = z1 / area, iz2 = z2 / area;
+  const pixels = r3dPixels;
+  const depth = r3dDepth;
+  const fogR = r3dFog.r, fogG = r3dFog.g, fogB = r3dFog.b;
+  const fogStart = r3dFog.start, fogInvRange = r3dFog.invRange;
+  const fogPacked = r3dFog.packed;
+  const baseR = color & 255, baseG = (color >> 8) & 255, baseB = (color >> 16) & 255;
+  for(let y = minY; y <= maxY; y++) {
+    const py = y + 0.5;
+    const px = minX + 0.5;
+    let w0 = d0y * (py - y1) + d0x * (px - x1);
+    let w1 = d1y * (py - y2) + d1x * (px - x2);
+    let w2 = d2y * (py - y0) + d2x * (px - x0);
+    let idx = y * R3D_SIZE + minX;
+    for(let x = minX; x <= maxX; x++, idx++) {
+      if(w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
+        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+        if(iz > depth[idx]) {
+          depth[idx] = iz;
+          let f = (1 / iz - fogStart) * fogInvRange;
+          if(f <= 0) {
+            pixels[idx] = color;
+          } else if(f >= 1) {
+            pixels[idx] = fogPacked;
+          } else {
+            const fi = (f * 256) | 0;
+            const inv = 256 - fi;
+            const rr = (baseR * inv + fogR * fi) >> 8;
+            const gg = (baseG * inv + fogG * fi) >> 8;
+            const bb = (baseB * inv + fogB * fi) >> 8;
+            pixels[idx] = (0xFF000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
+          }
         }
       }
       w0 += d0x; w1 += d1x; w2 += d2x;
@@ -3155,6 +3282,10 @@ function r3dBuildTexturePalette(tex, shade) {
 // Textured variant of r3dRaster: perspective-correct UV interpolation with a
 // per-face shaded palette, sharing the same depth test and coverage rules.
 function r3dRasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, tex) {
+  if(r3dFog.enabled) {
+    r3dRasterTexturedFog(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, tex);
+    return;
+  }
   let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
   if(area >= -1e-9) return;
   let t = x1; x1 = x2; x2 = t;
@@ -3216,6 +3347,92 @@ function r3dRasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u
           }
           depth[idx] = iz;
           pixels[idx] = palette[ti];
+        }
+      }
+      w0 += d0x; w1 += d1x; w2 += d2x;
+    }
+  }
+}
+
+// Fog-enabled textured raster path (separate to keep the fog-off path fast).
+function r3dRasterTexturedFog(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u2, v2, tex) {
+  let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+  if(area >= -1e-9) return;
+  let t = x1; x1 = x2; x2 = t;
+  t = y1; y1 = y2; y2 = t;
+  t = z1; z1 = z2; z2 = t;
+  t = u1; u1 = u2; u2 = t;
+  t = v1; v1 = v2; v2 = t;
+  area = -area;
+  let minX = Math.floor(Math.min(x0, x1, x2));
+  let maxX = Math.ceil(Math.max(x0, x1, x2));
+  let minY = Math.floor(Math.min(y0, y1, y2));
+  let maxY = Math.ceil(Math.max(y0, y1, y2));
+  if(maxX < 0 || maxY < 0 || minX > 255 || minY > 255) return;
+  if(minX < 0) minX = 0;
+  if(minY < 0) minY = 0;
+  if(maxX > 255) maxX = 255;
+  if(maxY > 255) maxY = 255;
+  const d0x = -(y2 - y1), d0y = x2 - x1;
+  const d1x = -(y0 - y2), d1y = x0 - x2;
+  const d2x = -(y1 - y0), d2y = x1 - x0;
+  const iz0 = z0 / area, iz1 = z1 / area, iz2 = z2 / area;
+  const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
+  const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
+  const mode = tex.mode;
+  const widthMask = tex.widthMask;
+  const heightMask = tex.heightMask;
+  const rowBytes = tex.rowBytes;
+  const dataBase = tex.dataBase;
+  const palette = r3dTexPalette;
+  const rom = romImage;
+  const pixels = r3dPixels;
+  const depth = r3dDepth;
+  const fogR = r3dFog.r, fogG = r3dFog.g, fogB = r3dFog.b;
+  const fogStart = r3dFog.start, fogInvRange = r3dFog.invRange;
+  const fogPacked = r3dFog.packed;
+  for(let y = minY; y <= maxY; y++) {
+    const py = y + 0.5;
+    const px = minX + 0.5;
+    let w0 = d0y * (py - y1) + d0x * (px - x1);
+    let w1 = d1y * (py - y2) + d1x * (px - x2);
+    let w2 = d2y * (py - y0) + d2x * (px - x0);
+    let idx = y * R3D_SIZE + minX;
+    for(let x = minX; x <= maxX; x++, idx++) {
+      if(w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
+        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+        if(iz > depth[idx]) {
+          const u = (w0 * uz0 + w1 * uz1 + w2 * uz2) / iz;
+          const v = (w0 * vz0 + w1 * vz1 + w2 * vz2) / iz;
+          const tx = Math.floor(u) & widthMask;
+          const ty = Math.floor(v) & heightMask;
+          const row = dataBase + ty * rowBytes;
+          let ti;
+          if(mode === 0) {
+            const packed = rom[row + (tx >> 3)];
+            ti = (packed >> (7 - (tx & 7))) & 1;
+          } else if(mode === 1) {
+            const packed = rom[row + (tx >> 2)];
+            ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
+          } else {
+            const packed = rom[row + (tx >> 1)];
+            ti = (tx & 1) ? (packed & 15) : (packed >> 4);
+          }
+          depth[idx] = iz;
+          const sample = palette[ti];
+          let f = (1 / iz - fogStart) * fogInvRange;
+          if(f <= 0) {
+            pixels[idx] = sample;
+          } else if(f >= 1) {
+            pixels[idx] = fogPacked;
+          } else {
+            const fi = (f * 256) | 0;
+            const inv = 256 - fi;
+            const rr = ((sample & 255) * inv + fogR * fi) >> 8;
+            const gg = (((sample >> 8) & 255) * inv + fogG * fi) >> 8;
+            const bb = (((sample >> 16) & 255) * inv + fogB * fi) >> 8;
+            pixels[idx] = (0xFF000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
+          }
         }
       }
       w0 += d0x; w1 += d1x; w2 += d2x;
@@ -3289,7 +3506,7 @@ function r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz) {
   return R3D_AMBIENT + R3D_DIFFUSE * d;
 }
 
-function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16) {
+function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16, unlit) {
   if(slot < 0 || slot >= R3D_SLOTS) return;
   const mesh = r3dMeshes[slot];
   if(!mesh) return;
@@ -3366,7 +3583,7 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
     const bx = view[p1], by = view[p1 + 1], bz = view[p1 + 2];
     const cx = view[p2], cy = view[p2 + 1], cz = view[p2 + 2];
     if(az < R3D_NEAR && bz < R3D_NEAR && cz < R3D_NEAR) continue;
-    const shade = r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz);
+    const shade = unlit ? 1 : r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz);
     if(textured) {
       const uo = t * 6;
       r3dBuildTexturePalette(tex, shade);

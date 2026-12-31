@@ -67,7 +67,12 @@ Re-running the full 21-workload benchmark runner after those additions kept
 every workload's canvas hash, lit count, log and probe result identical to the
 pre-culling baseline and all canvases repeat-stable (`3d_poly_bench` hash
 `789262e5936d5319`, `3d_mesh_bench` hash `77501ee57d3bdb49`); timings vary with
-machine load. The expanded Sky Isle Arena example (`examples/3d_arena_demo.bs`)
-uses `FPS16(30) + SYN` and measured **0.8 ms/frame** CPU median (mean 0.828,
-p95 1.0) over 120 manually stepped frames in the same build, with terrain
-sectors, billboards, enemies, gems, triggers and heightfield collision.
+machine load. After adding the optional `BILLB` billboard and `FOG` opcodes
+(Milestone 6), the full 21-workload runner again kept every canvas hash, lit
+count, log and probe result identical to the baseline and repeat-stable;
+fog-off scenes stay on the original raster path, so fog has no per-pixel cost
+when disabled. The Sky Isle Arena example (`examples/3d_arena_demo.bs`) uses
+`BILLB` for trees/checkpoint flag, `FOG` toward the sky color, `FPS16(30) +
+SYN`, and measured **1.0 ms/frame** CPU median (mean 1.054, p95 1.6) over 120
+manually stepped frames in the same build, with terrain sectors, billboards,
+enemies, gems, triggers and heightfield collision.

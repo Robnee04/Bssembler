@@ -230,6 +230,56 @@
       "title": "Examples: 3D mesh demo (2 frames)"
     },
     {
+      "id": "examples_3d_textured_mesh_demo",
+      "title": "Examples: textured 3D mesh demo (2 frames)",
+      "file": "../examples/3d_textured_mesh_demo.bs",
+      "romFile": "../examples/3d_textured_mesh_demo.bsrom",
+      "source": "",
+      "frames": 2,
+      "maxInstructions": 200000,
+      "scale": 2,
+      "seed": 1592594996,
+      "stopAtHalt": true,
+      "timeoutMs": 10000,
+      "expect": {
+        "binaryBytes": 1412,
+        "cursor": 230,
+        "framesRun": 2,
+        "halted": false,
+        "lit": 65536,
+        "log": [],
+        "ramHash": "7a8e349c18529606",
+        "regsHash": "d1bb880fab3082d5",
+        "romHash": "8b0793128ce6a21c",
+        "screenHash": "a96be92f431476b1"
+      }
+    },
+    {
+      "id": "fixtures_3d_billboard_fog",
+      "title": "3D fixture: BILLB billboards + FOG + near culling",
+      "file": "fixtures/3d_billboard_fog.bs",
+      "romFile": "",
+      "source": "",
+      "frames": 1,
+      "maxInstructions": 100000,
+      "scale": 2,
+      "seed": 1592594996,
+      "stopAtHalt": true,
+      "timeoutMs": 5000,
+      "expect": {
+        "binaryBytes": 406,
+        "cursor": 234,
+        "framesRun": 1,
+        "halted": true,
+        "lit": 65536,
+        "log": [],
+        "ramHash": "5b643e77ca1a9971",
+        "regsHash": "d1a7ecfe2da75aa0",
+        "romHash": "fd3cc03d4997a80e",
+        "screenHash": "e6e393be83ba21e8"
+      }
+    },
+    {
       "id": "examples_3d_arena_demo",
       "title": "Examples: Sky Isle Arena (2 frames)",
       "file": "../examples/3d_arena_demo.bs",
@@ -242,16 +292,16 @@
       "stopAtHalt": true,
       "timeoutMs": 10000,
       "expect": {
-        "binaryBytes": 11581,
-        "cursor": 3641,
+        "binaryBytes": 11585,
+        "cursor": 3645,
         "framesRun": 2,
         "halted": false,
         "lit": 65536,
         "log": [],
-        "ramHash": "f30dbdad94aa69fb",
-        "regsHash": "e69bebd35c7e1c93",
+        "ramHash": "52daec6cc663aa1c",
+        "regsHash": "eb87caca59c47ca4",
         "romHash": "fd3cc03d4997a80e",
-        "screenHash": "347f30e187fcbfbf"
+        "screenHash": "e4316edd1deb7bcb"
       }
     }
   ],
@@ -266,6 +316,6 @@
   "description": "Deterministic finite examples and short frame-limited previews.",
   "format": "bsregress",
   "name": "Bssembler Test Lab built-in manifest",
-  "updatedAt": "2026-12-30T23:59:25.812Z",
+  "updatedAt": "2026-12-31T00:17:58.201Z",
   "version": 1
 }

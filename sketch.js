@@ -990,6 +990,8 @@ const ARGs = {
   'HALT': 0,
   'TEXPOLY': 4,
   'TEXMESHDEF': 8,
+  'BILLB': 5,
+  'FOG': 5,
 }
 
 const CMDs = Object.keys(ARGs);

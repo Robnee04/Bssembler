@@ -1,0 +1,35 @@
+; Deterministic Test Lab 3D fixture: BILLB camera-facing unlit billboards,
+; FOG linear distance fog, near-plane/culling coverage from a huge ground quad,
+; and a shaded MESH wall. Embedded tables follow EXT in the BMP payload.
+ramh16(256)
+var s0V:u16 = 238u16
+var s0N:u16 = 4u16
+var s0T:u16 = 334u16
+var s0M:u16 = 2u16
+var s1V:u16 = 262u16
+var s1N:u16 = 4u16
+var s1T:u16 = 352u16
+var s1M:u16 = 2u16
+var s2V:u16 = 286u16
+var s2N:u16 = 4u16
+var s2T:u16 = 370u16
+var s2M:u16 = 2u16
+var s3V:u16 = 310u16
+var s3N:u16 = 4u16
+var s3T:u16 = 388u16
+var s3M:u16 = 2u16
+meshdef(0, s0V, s0N, s0T, s0M)
+meshdef(1, s1V, s1N, s1T, s1M)
+meshdef(2, s2V, s2N, s2T, s2M)
+meshdef(3, s3V, s3N, s3T, s3M)
+fog(36, 72, 120, 1024, 2560)
+rgb(36, 72, 120)
+scene(64512, 384, 65024, 64, 0, 65)
+mesh(1, 0, 0, 0, 0, 0, 0, 256)
+mesh(2, 256, 128, 51, 64, 0, 0, 256)
+billb(0, 128, 384, 64845, 300)
+billb(0, 666, 448, 65229, 340)
+mesh(3, 63488, 384, 65024, 0, 0, 0, 256)
+mshow()
+ext()
+bmp(1, 8, 100, 255, 46, 255, 0, 0, 100, 255, 210, 0, 0, 0, 156, 0, 46, 255, 0, 0, 156, 0, 210, 0, 0, 0, 128, 249, 0, 0, 0, 249, 128, 249, 0, 0, 0, 7, 128, 14, 0, 0, 0, 249, 128, 14, 0, 0, 0, 7, 128, 254, 205, 255, 0, 0, 128, 254, 128, 2, 0, 0, 128, 1, 205, 255, 0, 0, 128, 1, 128, 2, 0, 0, 0, 255, 0, 255, 0, 0, 0, 255, 0, 1, 0, 0, 0, 1, 0, 255, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 2, 0, 1, 0, 242, 86, 72, 1, 0, 2, 0, 3, 0, 74, 224, 232, 0, 0, 2, 0, 1, 0, 104, 168, 116, 2, 0, 3, 0, 1, 0, 104, 168, 116, 0, 0, 2, 0, 1, 0, 214, 116, 64, 1, 0, 2, 0, 3, 0, 188, 92, 54, 0, 0, 2, 0, 1, 0, 255, 255, 255, 1, 0, 2, 0, 3, 0, 255, 255, 255)
