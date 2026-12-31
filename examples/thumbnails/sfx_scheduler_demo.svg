@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#102a3a"/><stop offset="1" stop-color="#080a16"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  <rect x="0" y="0" width="320" height="42" fill="#0c1b2c"/>
+  <rect x="0" y="42" width="320" height="2" fill="#5ab0ff"/>
+  <text x="12" y="21" fill="#f3f8ff" font-family="Consolas,monospace" font-size="14" font-weight="bold">SFX PRIORITY MIXER</text>
+  <text x="12" y="35" fill="#9fc0dc" font-family="Consolas,monospace" font-size="9">NON-BLOCKING 4-SLOT SCHEDULER</text>
+
+  <text x="12" y="56" fill="#7fa7c9" font-family="Consolas,monospace" font-size="8">SFX BANK</text>
+  <g font-family="Consolas,monospace" font-size="8" fill="#e6eef8">
+    <rect x="12" y="62" width="140" height="16" rx="3" fill="#16243a"/>
+    <rect x="12" y="62" width="4" height="16" rx="2" fill="#50aaff"/>
+    <text x="22" y="73">1 PICKUP P20</text>
+    <rect x="12" y="81" width="140" height="16" rx="3" fill="#16243a"/>
+    <rect x="12" y="81" width="4" height="16" rx="2" fill="#46dcaa"/>
+    <text x="22" y="92">2 LASER P80</text>
+    <rect x="12" y="100" width="140" height="16" rx="3" fill="#16243a"/>
+    <rect x="12" y="100" width="4" height="16" rx="2" fill="#f0cd55"/>
+    <text x="22" y="111">3 SHIELD P140</text>
+    <rect x="12" y="119" width="140" height="16" rx="3" fill="#16243a"/>
+    <rect x="12" y="119" width="4" height="16" rx="2" fill="#ff9646"/>
+    <text x="22" y="130">4 POWERUP P200</text>
+    <rect x="12" y="138" width="140" height="16" rx="3" fill="#16243a"/>
+    <rect x="12" y="138" width="4" height="16" rx="2" fill="#ff5a96"/>
+    <text x="22" y="149">5 NOVA P255</text>
+  </g>
+
+  <text x="174" y="56" fill="#7fa7c9" font-family="Consolas,monospace" font-size="8">ACTIVE SLOTS</text>
+  <g font-family="Consolas,monospace" font-size="8" fill="#e6eef8">
+    <rect x="170" y="62" width="138" height="20" rx="3" fill="#50aaff"/>
+    <rect x="172" y="64" width="134" height="16" rx="1" fill="#0d1524"/>
+    <text x="180" y="75">S0 P255 L01</text>
+    <rect x="180" y="78" width="112" height="2" fill="#1c2a42"/>
+    <rect x="180" y="78" width="72" height="2" fill="#96d2ff"/>
+
+    <rect x="170" y="85" width="138" height="20" rx="3" fill="#ff5a96"/>
+    <rect x="172" y="87" width="134" height="16" rx="1" fill="#0d1524"/>
+    <text x="180" y="98">S1 P200 L03</text>
+    <rect x="180" y="101" width="112" height="2" fill="#1c2a42"/>
+    <rect x="180" y="101" width="56" height="2" fill="#96d2ff"/>
+
+    <rect x="170" y="108" width="138" height="20" rx="3" fill="#f0cd55"/>
+    <rect x="172" y="110" width="134" height="16" rx="1" fill="#0d1524"/>
+    <text x="180" y="121">S2 P140 L04</text>
+    <rect x="180" y="124" width="112" height="2" fill="#1c2a42"/>
+    <rect x="180" y="124" width="36" height="2" fill="#96d2ff"/>
+
+    <rect x="170" y="131" width="138" height="20" rx="3" fill="#3a5678"/>
+    <rect x="172" y="133" width="134" height="16" rx="1" fill="#0d1524"/>
+    <text x="180" y="144" fill="#6f90b0">S3 -- FREE</text>
+  </g>
+
+  <rect x="6" y="160" width="308" height="16" rx="3" fill="#101e31"/>
+  <text x="12" y="171" fill="#9dbbd6" font-family="Consolas,monospace" font-size="8">1-5 PLAY   SPACE FILL 1-4   NOVA PREEMPTS</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+</svg>

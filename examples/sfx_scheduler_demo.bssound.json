@@ -1,0 +1,403 @@
+{
+  "format": "bssound",
+  "version": 1,
+  "title": "SFX Mixer Demo",
+  "stepTicks": 12,
+  "rowsPerPattern": 16,
+  "loop": true,
+  "channelWaves": [
+    2,
+    0,
+    4,
+    3,
+    1
+  ],
+  "channelRoles": [
+    "sfx",
+    "sfx",
+    "sfx",
+    "sfx",
+    "sfx"
+  ],
+  "patterns": [
+    {
+      "id": "p1",
+      "name": "Pattern A",
+      "rows": [
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  ],
+  "order": [
+    "p1"
+  ],
+  "sfx": [
+    {
+      "id": "pickup",
+      "name": "Pickup",
+      "description": "Low-priority rising sine arpeggio.",
+      "priority": 20,
+      "events": [
+        {
+          "delay": 0,
+          "channel": 0,
+          "note": 0,
+          "octave": 5,
+          "duration": 12,
+          "wave": 4
+        },
+        {
+          "delay": 12,
+          "channel": 0,
+          "note": 4,
+          "octave": 5,
+          "duration": 12,
+          "wave": 4
+        },
+        {
+          "delay": 24,
+          "channel": 0,
+          "note": 7,
+          "octave": 5,
+          "duration": 12,
+          "wave": 4
+        },
+        {
+          "delay": 70,
+          "channel": 0,
+          "note": 0,
+          "octave": 6,
+          "duration": 30,
+          "wave": 4
+        }
+      ]
+    },
+    {
+      "id": "laser",
+      "name": "Laser",
+      "description": "Falling saw laser with a delayed echo.",
+      "priority": 80,
+      "events": [
+        {
+          "delay": 0,
+          "channel": 1,
+          "note": 9,
+          "octave": 5,
+          "duration": 10,
+          "wave": 1
+        },
+        {
+          "delay": 10,
+          "channel": 1,
+          "note": 7,
+          "octave": 5,
+          "duration": 10,
+          "wave": 1
+        },
+        {
+          "delay": 20,
+          "channel": 1,
+          "note": 4,
+          "octave": 5,
+          "duration": 12,
+          "wave": 1
+        },
+        {
+          "delay": 32,
+          "channel": 1,
+          "note": 0,
+          "octave": 4,
+          "duration": 18,
+          "wave": 1
+        },
+        {
+          "delay": 110,
+          "channel": 1,
+          "note": 9,
+          "octave": 4,
+          "duration": 24,
+          "wave": 1
+        }
+      ]
+    },
+    {
+      "id": "shield",
+      "name": "Shield",
+      "description": "Triangle chord bloom that holds channel 2.",
+      "priority": 140,
+      "events": [
+        {
+          "delay": 0,
+          "channel": 2,
+          "note": 7,
+          "octave": 4,
+          "duration": 30,
+          "wave": 2
+        },
+        {
+          "delay": 24,
+          "channel": 2,
+          "note": 4,
+          "octave": 4,
+          "duration": 30,
+          "wave": 2
+        },
+        {
+          "delay": 48,
+          "channel": 2,
+          "note": 0,
+          "octave": 5,
+          "duration": 40,
+          "wave": 2
+        },
+        {
+          "delay": 120,
+          "channel": 2,
+          "note": 7,
+          "octave": 5,
+          "duration": 40,
+          "wave": 2
+        }
+      ]
+    },
+    {
+      "id": "powerup",
+      "name": "Power Up",
+      "description": "Fast square arpeggio ending on a high note.",
+      "priority": 200,
+      "events": [
+        {
+          "delay": 0,
+          "channel": 3,
+          "note": 0,
+          "octave": 4,
+          "duration": 15,
+          "wave": 0
+        },
+        {
+          "delay": 12,
+          "channel": 3,
+          "note": 4,
+          "octave": 4,
+          "duration": 15,
+          "wave": 0
+        },
+        {
+          "delay": 24,
+          "channel": 3,
+          "note": 7,
+          "octave": 4,
+          "duration": 15,
+          "wave": 0
+        },
+        {
+          "delay": 36,
+          "channel": 3,
+          "note": 0,
+          "octave": 5,
+          "duration": 18,
+          "wave": 0
+        },
+        {
+          "delay": 48,
+          "channel": 3,
+          "note": 4,
+          "octave": 5,
+          "duration": 18,
+          "wave": 0
+        },
+        {
+          "delay": 140,
+          "channel": 3,
+          "note": 7,
+          "octave": 5,
+          "duration": 40,
+          "wave": 0
+        }
+      ]
+    },
+    {
+      "id": "nova",
+      "name": "Nova",
+      "description": "Top-priority multi-channel fanfare that preempts the lowest slot.",
+      "priority": 255,
+      "events": [
+        {
+          "delay": 0,
+          "channel": 0,
+          "note": 0,
+          "octave": 2,
+          "duration": 20,
+          "wave": 2
+        },
+        {
+          "delay": 0,
+          "channel": 4,
+          "note": 0,
+          "octave": 6,
+          "duration": 12,
+          "wave": 3
+        },
+        {
+          "delay": 0,
+          "channel": 1,
+          "note": 9,
+          "octave": 4,
+          "duration": 16,
+          "wave": 1
+        },
+        {
+          "delay": 0,
+          "channel": 2,
+          "note": 0,
+          "octave": 4,
+          "duration": 16,
+          "wave": 2
+        },
+        {
+          "delay": 14,
+          "channel": 3,
+          "note": 0,
+          "octave": 5,
+          "duration": 20,
+          "wave": 0
+        },
+        {
+          "delay": 30,
+          "channel": 4,
+          "note": 9,
+          "octave": 5,
+          "duration": 30,
+          "wave": 3
+        },
+        {
+          "delay": 100,
+          "channel": 2,
+          "note": 7,
+          "octave": 5,
+          "duration": 36,
+          "wave": 2
+        }
+      ]
+    }
+  ],
+  "export": {
+    "songBase": 3200,
+    "songBank": 0,
+    "songRomOffset": 0,
+    "sfxBase": 5000,
+    "sfxBank": 0,
+    "sfxRomOffset": 0
+  }
+}
