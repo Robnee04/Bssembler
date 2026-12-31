@@ -192,6 +192,17 @@
       "controls": "Automatic playback"
     },
     {
+      "id": "metal_cap_3d",
+      "title": "Metal Cap 3D Theme",
+      "category": "Sound",
+      "difficulty": "Intermediate",
+      "file": "metal_cap_3d.bs",
+      "thumbnail": "thumbnails/metal_cap_3d.svg",
+      "description": "Looping five-voice 3D game mix of the Metal Cap theme, transcribed from the Super Mario 64 sequence and sound bank 18 with organ, saw bass, square synth, orchestra hit and noise percussion presets. Ships with an editable Sound Studio project and reusable ROM player.",
+      "tags": ["sound", "music", "cover", "3d", "metal-cap"],
+      "controls": "Automatic playback"
+    },
+    {
       "id": "egg_timer",
       "title": "Supergraphics Egg Timer",
       "category": "Effects",
