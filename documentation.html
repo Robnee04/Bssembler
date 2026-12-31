@@ -759,7 +759,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
         </p>
         <ul>
           <li><code>oclk(flag)</code> &mdash; <code>0</code> is normal speed; any nonzero value runs in time-budgeted slices (about 75% of a target-FPS frame interval, clamped to 12&ndash;14 ms, or 8 ms for uncapped rAF; hard ceiling 100,000 instructions per slice). The Overclock button is highlighted while active.</li>
-          <li><code>fps16(rate)</code> &mdash; sets the target render FPS. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); <code>1-360</code> sets a timer-based target rate, and larger values clamp to 360. It changes rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not real-time <code>TIME16</code> or <code>DLY</code>.</li>
+          <li><code>fps16(rate)</code> &mdash; sets the target render FPS. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); <code>1-360</code> sets a deadline-paced target rate, and larger values clamp to 360. The schedule tracks absolute frame deadlines, so timer delays do not accumulate into a lower frame rate; the emulator's FPS readout reports actual rendered frames. It changes rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not real-time <code>TIME16</code> or <code>DLY</code>.</li>
           <li><code>ramh16(rows)</code> &mdash; sets RAM height in rows of 256 bits (32 bytes each). The default 128 rows is 4096 bytes; up to 2048 rows gives 65536 bytes (64 KB). Values above 2048 clamp to 2048 and 0 is ignored. Growing RAM preserves existing memory and zeroes new memory; shrinking truncates high memory. A change is ignored if it would not fit the loaded binary or current cursor.</li>
         </ul>
         <pre><code>oclk(1)          ; turn overclock on
@@ -2267,7 +2267,7 @@ out16(n)</code></pre>
           <h4><code class="op-name">DLY</code></h4>
           <span class="op-meta">Opcode 12 &middot; 1 operand</span>
         </div>
-        <p>Pauses execution for <code>ticks * 10</code> milliseconds, then resumes at the next instruction. A byte argument covers 0-2550 ms. Rendering and input continue while the program waits.</p>
+        <p>Pauses execution for <code>ticks * 10</code> milliseconds, then resumes at the next instruction. A byte argument covers 0-2550 ms. Rendering and input continue while the program waits. Repeated calls made close to the previous scheduled wake-up (such as a frame or music-row loop) chain from that deadline, so loop work and timer jitter do not accumulate into tempo drift.</p>
         <dl class="op-signatures">
           <div><dt>Bscript</dt><dd><code>dly(ticks)</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>DLY ticks</code></dd></div>
@@ -2339,7 +2339,7 @@ oclk(0) ; return to normal speed</code></pre>
           <h4><code class="op-name">FPS16</code></h4>
           <span class="op-meta">Opcode 91 &middot; 1 operand</span>
         </div>
-        <p>Sets the render target FPS while the program runs. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); values 1-360 set a timer-based target rate, and higher values clamp to 360. It affects rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not the real-time <code>TIME16</code> or <code>DLY</code>.</p>
+        <p>Sets the render target FPS while the program runs. <code>0</code> uses <code>requestAnimationFrame</code> (paced by the display refresh rate, typically 60 Hz; not an uncapped rate); values 1-360 set a deadline-paced target rate, and higher values clamp to 360. Frame deadlines are absolute rather than chained from delayed callbacks, so timer latency does not accumulate into a slower FPS; the displayed FPS reports actual rendered frames. It affects rendering, <code>SYN</code> pacing and <code>FRAME16</code>, but not the real-time <code>TIME16</code> or <code>DLY</code>.</p>
         <dl class="op-signatures">
           <div><dt>Bscript</dt><dd><code>fps16(rate)</code></dd></div>
           <div><dt>Bssembly</dt><dd><code>FPS16 rate</code></dd></div>

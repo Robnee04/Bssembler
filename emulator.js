@@ -461,6 +461,8 @@ let targetFps = 0;
 let userOverclocked = false;
 let renderTimeout = 0;
 let renderRaf = 0;
+let nextRenderDeadline = 0;
+let renderTargetFps = -1;
 let memoryDirty = true;
 let lastMemoryDraw = 0;
 let memoryBaseCv = document.createElement("canvas");
@@ -727,10 +729,28 @@ function cancelNextRender() {
 function scheduleNextRender() {
   cancelNextRender();
   if(targetFps <= 0) {
+    nextRenderDeadline = 0;
+    renderTargetFps = targetFps;
     renderRaf = requestAnimationFrame(render);
-  } else {
-    renderTimeout = setTimeout(render, 1000 / targetFps);
+    return;
   }
+  const interval = 1000 / targetFps;
+  const now = performance.now();
+  if(targetFps !== renderTargetFps) {
+    nextRenderDeadline = 0;
+    renderTargetFps = targetFps;
+  }
+  if(!nextRenderDeadline || nextRenderDeadline < now - interval) {
+    nextRenderDeadline = now + interval;
+  } else {
+    nextRenderDeadline += interval;
+    if(nextRenderDeadline <= now) {
+      const missed = Math.floor((now - nextRenderDeadline) / interval) + 1;
+      nextRenderDeadline += missed * interval;
+    }
+  }
+  const delay = Math.max(0, nextRenderDeadline - now);
+  renderTimeout = setTimeout(render, delay);
 }
 
 function applyTargetFps(rate, updateUser) {
@@ -1261,6 +1281,7 @@ function emulate(str) {
   frameCounter = 0;
   setFontMode(0);
   stopBtnElt.innerText = "Stop";
+  lastDlyDeadline = 0;
   resetSoundVoices();
   r3dReset();
   logElt.innerText = "";
@@ -2736,6 +2757,7 @@ function resetSoundVoices() {
 
 function nextExecute(time) {
   clearTimeout(exeTimeout);
+  lastDlyDeadline = 0;
   exeTimeout = setTimeout(execute, time);
   /*if(overclocked && time == 0) {
     execute();
@@ -2748,14 +2770,30 @@ function nextExecute(time) {
 // DLY waits aim at an absolute deadline and use short timer slices. On some
 // platforms setTimeout() on longer delays is rounded up to the next OS timer
 // tick, which adds ~16 ms per wait and makes music drift noticeably slow.
+// Repeating DLY calls also chain from the previous deadline when the program
+// wakes close to it, so per-row timer overshoot and instruction work do not
+// accumulate into a slow tempo over a long song or game loop.
 let exeDeadline = 0;
+let lastDlyDeadline = 0;
 function nextExecutePrecise(time) {
   clearTimeout(exeTimeout);
   if(time <= 0) {
+    lastDlyDeadline = 0;
     exeTimeout = setTimeout(execute, 0);
     return;
   }
-  exeDeadline = performance.now() + time;
+  const now = performance.now();
+  let deadline = now + time;
+  if(lastDlyDeadline > 0) {
+    const sinceLast = now - lastDlyDeadline;
+    const tolerance = Math.min(time * 0.5, 10);
+    if(sinceLast < tolerance) {
+      const chained = lastDlyDeadline + time;
+      if(chained > now) deadline = chained;
+    }
+  }
+  lastDlyDeadline = deadline;
+  exeDeadline = deadline;
   scheduleExecuteSlice();
 }
 

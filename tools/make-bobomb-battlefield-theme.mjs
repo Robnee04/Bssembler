@@ -97,9 +97,11 @@ function trackByChannel(ch) {
 const brass = trackByChannel(0);
 const bass = trackByChannel(6);
 const calliope = trackByChannel(7);
-const guitar = trackByChannel(8);
 const drums = trackByChannel(9);
-console.log('MIDI tracks: brass', brass.length, 'bass', bass.length, 'calliope', calliope.length, 'guitar', guitar.length, 'drums', drums.length);
+// The source MIDI also has a Clean Guitar track on channel 8; it is intentionally
+// ignored because its fast strummed chords do not translate cleanly onto the
+// single monophonic channel left after the five hardware voices are assigned.
+console.log('MIDI tracks: brass', brass.length, 'bass', bass.length, 'calliope', calliope.length, 'drums', drums.length, '(clean guitar ignored)');
 
 // ---------- Arrangement ----------
 const STEP_TICKS = 2;      // 20 ms per tracker row
@@ -136,22 +138,18 @@ const presets = [
   { id: 'harmony', name: 'Brass Harmony', wave: null, attack: 2, decay: 12, sustain: 130, release: 8, volume: 140, pulseWidth: 128 },
   // 4: narrow-pulse calliope / carnival lead
   { id: 'calliope', name: 'Calliope', wave: null, attack: 1, decay: 4, sustain: 170, release: 5, volume: 175, pulseWidth: 64 },
-  // 5: plucked clean guitar (square override, narrow pulse)
-  { id: 'guitar', name: 'Clean Guitar', wave: 0, attack: 0, decay: 6, sustain: 70, release: 4, volume: 160, pulseWidth: 72 },
-  // 6-10: noise percussion envelopes (wave override to noise for ch4 split low drums)
+  // 5-9: noise percussion envelopes (wave override to noise for ch4 split low drums)
   { id: 'kick', name: 'Kick', wave: 3, attack: 0, decay: 4, sustain: 110, release: 2, volume: 240, pulseWidth: 128 },
   { id: 'snare', name: 'Snare', wave: 3, attack: 0, decay: 3, sustain: 80, release: 3, volume: 200, pulseWidth: 128 },
   { id: 'hat', name: 'Hat', wave: 3, attack: 0, decay: 1, sustain: 0, release: 1, volume: 135, pulseWidth: 128 },
   { id: 'cymbal', name: 'Cymbal', wave: 3, attack: 0, decay: 4, sustain: 60, release: 9, volume: 135, pulseWidth: 128 },
   { id: 'tom', name: 'Tom', wave: 3, attack: 0, decay: 4, sustain: 70, release: 3, volume: 190, pulseWidth: 128 },
-  // 11: sustained lead guitar for the later solo section
-  { id: 'guitarLead', name: 'Lead Guitar', wave: 1, attack: 1, decay: 10, sustain: 140, release: 7, volume: 190, pulseWidth: 128 },
 ];
 const P = {};
 presets.forEach((p, i) => { P[p.id] = i + 1; });
 
 const rowsByBar = emptyBars();
-const stats = { collisions: [], droppedGuitarChordNotes: [] };
+const stats = { collisions: [] };
 
 function put(bar, row, ch, cell, info, priority = 0) {
   const cur = rowsByBar[bar][row][ch];
@@ -182,8 +180,7 @@ for (const n of bass) {
   put(bar, row, 0, cell, { source: 'bass', pitch: n.pitch, start: n.start, dur: n.dur, vel: n.vel }, n.vel);
 }
 
-// Brass: dyads split into square lead (ch2) + saw harmony (ch3); harmony cells
-// carry an explicit patch because ch3 defaults to the clean guitar.
+// Brass: dyads split into square lead (ch2) + saw harmony (ch3).
 const brassInRange = brass.filter(n => n.start < BARS * 384).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
 const dyads = [];
 for (let i = 0; i < brassInRange.length; i++) {
@@ -304,19 +301,6 @@ for (const { bar, row, notes } of drumGroups.values()) {
   }
 }
 
-// Clean Guitar -> ch3 (square pulse pluck; later solo uses saw lead patch).
-// The channel default is the regular guitar preset, so only harmony, solo and
-// drum cells need explicit patch bytes.
-const guitarInRange = guitar.filter(n => n.start < BARS * 384).sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-for (const n of guitarInRange) {
-  const bar = Math.floor(n.start / 384);
-  const row = rowFor(bar, n.start);
-  const presetId = bar >= 26 ? P.guitarLead : P.guitar;
-  const cell = cellFor(n.pitch % 12, Math.floor(n.pitch / 12) - 1, scaledDur(n.dur), presetId);
-  const ok = put(bar, row, 3, cell, { source: 'guitar', pitch: n.pitch, start: n.start, dur: n.dur, vel: n.vel }, n.vel);
-  if (!ok) stats.droppedGuitarChordNotes.push({ bar, row, pitch: n.pitch, vel: n.vel });
-}
-
 // Choose most frequent drum patch on ch1 as its channel default.
 const freq = new Map();
 for (let b = 0; b < BARS; b++) for (let r = 0; r < ROWS; r++) {
@@ -327,7 +311,7 @@ let drumDefault = P.hat;
 let best = -1;
 for (const [id, count] of freq) if (count > best) { best = count; drumDefault = id; }
 console.log('Drum patch frequency on ch1', [...freq.entries()].map(([id, n]) => `${presets[id - 1].id}:${n}`).join(', '), '=> default', presets[drumDefault - 1].id);
-const channelPatches = [P.bass, drumDefault, P.lead, P.guitar, P.calliope];
+const channelPatches = [P.bass, drumDefault, P.lead, P.harmony, P.calliope];
 
 // Clean internal markers into final cells (patch null when equal to channel default).
 const bars = [];
@@ -358,7 +342,6 @@ for (let b = 0; b < BARS; b++) {
 console.log('Bars', BARS, 'unique patterns', patterns.length, 'order length', order.length);
 console.log('Collisions', stats.collisions.length);
 for (const c of stats.collisions.slice(0, 40)) console.log('  coll', c.bar, c.row, 'ch' + c.ch, 'drop', JSON.stringify(c.dropped), 'keep', JSON.stringify(c.kept));
-if (stats.droppedGuitarChordNotes.length) console.log('Dropped guitar chord notes (mono channel):', stats.droppedGuitarChordNotes);
 
 let totalEvents = 0;
 const perCh = [0, 0, 0, 0, 0], perChPerBar = {};

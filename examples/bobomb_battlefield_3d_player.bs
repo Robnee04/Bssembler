@@ -4,11 +4,11 @@
 ; Step: 2 ticks (20 ms) | rows/pattern: 106
 ; Order: 34 entries over 34 patterns | loop: yes
 ; Paste this block before your program code. Its init runs once, then execution jumps over the routine.
-; Data lives in ROM bank 0 at offset 0 (13941 bytes) and is copied to RAM 13000 by ipt16.
+; Data lives in ROM bank 0 at offset 0 (13422 bytes) and is copied to RAM 13000 by ipt16.
 ; After reset, call _snd_tick once every 20 ms: psh(3) / jmp(to:_snd_tick).
 ; Tip: enable overclock (oclk(1) once at startup) so row steps do not drift behind the game loop.
 ; ================================================================
-ramh16(842u16)
+ramh16(826u16)
 
 ; --- generated variables (reserved names) ---
 var _snd_row = 0
@@ -28,10 +28,10 @@ var _snd_patch = 0
 
 ; --- one-time init: load packed song data from ROM ---
 romb(0)
-ipt16(0u16, 13000u16, 13941u16)
+ipt16(0u16, 13000u16, 13422u16)
 
 ; --- initialize playback state ---
-ptab(26863) ; shared sound preset table
+ptab(26358) ; shared sound preset table
 _snd_order = 0
 _snd_row = 0
 _snd_done = 0
@@ -92,103 +92,103 @@ loc:_snd_order_0
 _snd_rowptr = 13106u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_1
-_snd_rowptr = 13508u16
+_snd_rowptr = 13507u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_2
-_snd_rowptr = 13893u16
+_snd_rowptr = 13891u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_3
-_snd_rowptr = 14306u16
+_snd_rowptr = 14280u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_4
-_snd_rowptr = 14716u16
+_snd_rowptr = 14668u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_5
-_snd_rowptr = 15129u16
+_snd_rowptr = 15059u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_6
-_snd_rowptr = 15535u16
+_snd_rowptr = 15437u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_7
-_snd_rowptr = 15942u16
+_snd_rowptr = 15820u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_8
-_snd_rowptr = 16356u16
+_snd_rowptr = 16202u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_9
-_snd_rowptr = 16761u16
+_snd_rowptr = 16585u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_10
-_snd_rowptr = 17161u16
+_snd_rowptr = 16967u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_11
-_snd_rowptr = 17576u16
+_snd_rowptr = 17358u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_12
-_snd_rowptr = 18004u16
+_snd_rowptr = 17764u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_13
-_snd_rowptr = 18435u16
+_snd_rowptr = 18165u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_14
-_snd_rowptr = 18857u16
+_snd_rowptr = 18565u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_15
-_snd_rowptr = 19270u16
+_snd_rowptr = 18956u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_16
-_snd_rowptr = 19678u16
+_snd_rowptr = 19344u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_17
-_snd_rowptr = 20091u16
+_snd_rowptr = 19735u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_18
-_snd_rowptr = 20503u16
+_snd_rowptr = 20123u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_19
-_snd_rowptr = 20890u16
+_snd_rowptr = 20507u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_20
-_snd_rowptr = 21277u16
+_snd_rowptr = 20893u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_21
-_snd_rowptr = 21665u16
+_snd_rowptr = 21280u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_22
-_snd_rowptr = 22046u16
+_snd_rowptr = 21660u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_23
-_snd_rowptr = 22460u16
+_snd_rowptr = 22073u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_24
-_snd_rowptr = 22841u16
+_snd_rowptr = 22453u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_25
-_snd_rowptr = 23258u16
+_snd_rowptr = 22869u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_26
-_snd_rowptr = 23632u16
+_snd_rowptr = 23242u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_27
-_snd_rowptr = 24025u16
+_snd_rowptr = 23622u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_28
-_snd_rowptr = 24428u16
+_snd_rowptr = 24012u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_29
-_snd_rowptr = 24823u16
+_snd_rowptr = 24394u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_30
-_snd_rowptr = 25243u16
+_snd_rowptr = 24802u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_31
-_snd_rowptr = 25636u16
+_snd_rowptr = 25182u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_32
-_snd_rowptr = 26039u16
+_snd_rowptr = 25572u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_33
-_snd_rowptr = 26437u16
+_snd_rowptr = 25957u16
 jmp(to:_snd_pattern_start)
 
 loc:_snd_pattern_start
@@ -198,9 +198,9 @@ wave(2, 0)
 wave(3, 1)
 wave(4, 0)
 patch(0, 1)
-patch(1, 8)
+patch(1, 7)
 patch(2, 2)
-patch(3, 5)
+patch(3, 3)
 patch(4, 4)
 jmp(to:_snd_process)
 
