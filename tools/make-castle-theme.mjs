@@ -42,10 +42,15 @@ console.log('Source', source.sequence, 'bank', source.soundBank, 'tempo', source
 // ADSR shapes and faster decay preserve the pizzicato pluck. Sine voices have
 // fewer harmonics and sound quieter at the same gain, so their preset volumes
 // are raised to sit alongside the rest of the mix.
+//
+// Attack is 1 tick (10 ms) on purpose: the emulator crossfades a retriggered
+// channel out over 10 ms, so a slower attack left a hole in the line on every
+// note change. Pure tones turned that amplitude gating into audible sidebands
+// (a buzzy/crunchy edge), especially on the short tracker notes.
 const presets = [
-  { id: 'strings', name: 'Castle Strings', wave: 4, attack: 6, decay: 2, sustain: 230, release: 14, volume: 195, pulseWidth: 128 },
-  { id: 'pizz', name: 'Pizzicato Strings', wave: 4, attack: 0, decay: 34, sustain: 16, release: 5, volume: 245, pulseWidth: 128 },
-  { id: 'trombone', name: 'Trombone', wave: 4, attack: 6, decay: 2, sustain: 225, release: 12, volume: 175, pulseWidth: 128 },
+  { id: 'strings', name: 'Castle Strings', wave: 4, attack: 1, decay: 2, sustain: 230, release: 14, volume: 175, pulseWidth: 128 },
+  { id: 'pizz', name: 'Pizzicato Strings', wave: 4, attack: 1, decay: 34, sustain: 16, release: 5, volume: 220, pulseWidth: 128 },
+  { id: 'trombone', name: 'Trombone', wave: 4, attack: 1, decay: 2, sustain: 225, release: 12, volume: 155, pulseWidth: 128 },
 ];
 const P = {};
 presets.forEach((p, i) => { P[p.id] = i + 1; });
