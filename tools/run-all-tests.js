@@ -22,6 +22,8 @@ const SUITES = [
   { name: 'Project workflow', script: 'project-workflow-test.js' },
   { name: 'Sprite & Tile Studio', script: 'spriteEditor/test-core.js' },
   { name: 'Data Packer', script: 'dataPacker/test-core.js' },
+  { name: 'Asset formats', script: 'asset-formats-test.js' },
+  { name: 'Bob-omb map', script: 'bobomb-map-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'editor-intelligence-test.js' },
 ];

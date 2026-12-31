@@ -2006,8 +2006,8 @@ const INSTRUCTION_DATA = [
       "meshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)"
     ],
     "bssembly": "MESHDEF slot vertexAddress vertexCount triangleAddress triangleCount",
-    "description": "Defines a triangle mesh in one of 16 slots (0-15) for the software 3D renderer. MESHDEF reads the vertex and triangle tables from RAM at the moment it is called and copies/decodes them into the slot, so later RAM changes do not alter the slot until MESHDEF is called again; calling it again replaces the slot.",
-    "note": "slot is a byte operand (0-15). The four table/count operands are 16-bit values; in Bscript, plain numeric literals in arguments 2-5 are auto-converted to u16, and u16 variables or suffixed literals also work. Reset/Execute clears all mesh slots."
+    "description": "Defines a triangle mesh in one of 32 slots (0-31) for the software 3D renderer. MESHDEF reads the vertex and triangle tables from RAM at the moment it is called and copies/decodes them into the slot, so later RAM changes do not alter the slot until MESHDEF is called again; calling it again replaces the slot.",
+    "note": "slot is a byte operand (0-31). The four table/count operands are 16-bit values; in Bscript, plain numeric literals in arguments 2-5 are auto-converted to u16, and u16 variables or suffixed literals also work. Reset/Execute clears all mesh slots."
   },
   {
     "name": "SCENE",
@@ -2100,7 +2100,7 @@ const INSTRUCTION_DATA = [
       "mesh(slot, x, y, z, yaw, pitch, roll, scale)"
     ],
     "bssembly": "MESH slot x y z yaw pitch roll scale",
-    "description": "Draws mesh slot (0-15) into the software 3D framebuffer with flat shading, perspective projection, near-plane clipping (near = 0.0625 world units) and backface culling. Front faces are counter-clockwise when viewed from outside; back faces are culled. Multiple MESH calls accumulate in the framebuffer, and drawing order does not matter for opaque depth.",
+    "description": "Draws mesh slot (0-31) into the software 3D framebuffer with flat shading or a bound TEXPOLY texture block (1/2/4/8 bpp, optional color-key transparency), perspective projection, near-plane clipping (near = 0.0625 world units) and backface culling. Front faces are counter-clockwise when viewed from outside; back faces are culled. Color-keyed texels are discarded without writing color or depth. Multiple MESH calls accumulate in the framebuffer, and drawing order does not matter for opaque depth.",
     "note": "slot, yaw, pitch and roll are byte operands. x, y, z and scale are 16-bit values; in Bscript, plain numeric literals in arguments 2-4 and 8 are auto-converted to u16, and u16 variables or suffixed literals also work."
   },
   {
@@ -2235,7 +2235,7 @@ const INSTRUCTION_DATA = [
       "texpoly(triangleCount, vertexAddr, texAddr, shade)"
     ],
     "bssembly": "TEXPOLY triangleCount vertexAddr texAddr shade",
-    "description": "Draws one or more texture-mapped triangles on the visible 256x256 Canvas2D using a texture block read directly from the active ROM bank selected by ROMB. UVs are interpolated affinely across each triangle and wrap with a bitmask, so textures can be rotated, sheared, scaled, and tiled without copying the texture into RAM. Either triangle winding order is accepted, triangles are clipped to the screen, pixels are opaque, and draw order controls overlap.",
+    "description": "Draws one or more texture-mapped triangles on the visible 256x256 Canvas2D using a texture block read directly from the active ROM bank selected by ROMB. Textures support 1/2/4/8 bpp and an optional color-key transparent palette index (header byte 0 bit 7 enables it, byte 3 holds the index). UVs are interpolated affinely across each triangle and wrap with a bitmask, so textures can be rotated, sheared, scaled, and tiled without copying the texture into RAM. Either triangle winding order is accepted, triangles are clipped to the screen, keyed texels are transparent (existing canvas pixels show through), and draw order controls overlap.",
     "note": "triangleCount and shade are byte operands; vertexAddr is a 16-bit RAM byte address and texAddr is a 16-bit offset in the active ROM bank (use u16 variables or literals). examples/texpoly_demo.bs with examples/texpoly_demo.bsrom demonstrates 1/2/4bpp 256×256 textures, rotation, bank switching, and UV tiling."
   },
   {
@@ -2286,8 +2286,8 @@ const INSTRUCTION_DATA = [
       "texmeshdef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress, texBank, texAddr)"
     ],
     "bssembly": "TEXMESHDEF slot vertexAddress vertexCount triangleAddress triangleCount uvAddress texBank texAddr",
-    "description": "Defines a textured triangle mesh in one of 16 slots (0-15) for the software 3D renderer. It uses the same 6-byte vertex and 9-byte triangle table layouts as MESHDEF, adds a per-triangle-corner UV table, and binds the slot to a TEXPOLY -format texture block in a chosen ROM bank. Calling TEXMESHDEF replaces any flat or textured definition in the slot; calling MESHDEF on the same slot replaces it with a flat-coloured mesh.",
-    "note": "slot and texBank are byte operands ( slot 0-15, texBank 0-255). vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress and texAddr are 16-bit operands; in Bscript, plain numeric literals in arguments 2-6 and 8 are auto-converted to u16, and u16 variables or suffixed literals also work. examples/3d_textured_mesh_demo.bs with examples/3d_textured_mesh_demo.bsrom demonstrates textured cube and floor meshes using two ROM blocks; the Mesh Builder can generate both the program and.bsrom from a textured project."
+    "description": "Defines a textured triangle mesh in one of 32 slots (0-31) for the software 3D renderer. It uses the same 6-byte vertex and 9-byte triangle table layouts as MESHDEF, adds a per-triangle-corner UV table, and binds the slot to a TEXPOLY-format texture block in a chosen ROM bank (1/2/4/8 bpp, optional color-key transparency). Calling TEXMESHDEF replaces any flat or textured definition in the slot; calling MESHDEF on the same slot replaces it with a flat-coloured mesh.",
+    "note": "slot and texBank are byte operands (slot 0-31, texBank 0-255). vertexAddress, vertexCount, triangleAddress, triangleCount, uvAddress and texAddr are 16-bit operands; in Bscript, plain numeric literals in arguments 2-6 and 8 are auto-converted to u16, and u16 variables or suffixed literals also work. Color-keyed texels are discarded without writing color or depth. examples/3d_textured_mesh_demo.bs with examples/3d_textured_mesh_demo.bsrom demonstrates textured cube and floor meshes using two ROM blocks; the Mesh Builder can generate both the program and .bsrom from a textured project."
   },
   {
     "name": "BILLB",
@@ -2325,7 +2325,7 @@ const INSTRUCTION_DATA = [
       "billb(slot, x, y, z, scale)"
     ],
     "bssembly": "BILLB slot x y z scale",
-    "description": "Draws a mesh slot (0-15) as an upright camera-facing billboard: the renderer derives yaw from the current camera and keeps world up, ignoring pitch and roll. Geometry is positioned at (x, y, z) and uniformly scaled; unlike MESH, lighting is disabled so face and texture colours are emitted unshaded. The same mesh and texture data as MESH/TEXMESHDEF apply, local -Z is the intended front normal, and near clipping, backface culling, depth testing, bounding culling and fog still apply.",
+    "description": "Draws a mesh slot (0-31) as an upright camera-facing billboard: the renderer derives yaw from the current camera and keeps world up, ignoring pitch and roll. Geometry is positioned at (x, y, z) and uniformly scaled; unlike MESH, lighting is disabled so face and texture colours are emitted unshaded. The same mesh and texture data as MESH/TEXMESHDEF apply (including 1/2/4/8 bpp textures and color-key transparency), local -Z is the intended front normal, and near clipping, backface culling, depth testing, bounding culling and fog still apply.",
     "note": "slot is a byte operand; x, y, z and scale are 16-bit values. In Bscript, plain numeric literals in arguments 2-5 are auto-converted to u16, and u16 variables or suffixed literals also work. BILLB is equivalent to MESH with yaw = camera yaw, pitch = roll = 0, and shading forced to full brightness (1.0)."
   },
   {

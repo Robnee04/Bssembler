@@ -106,12 +106,15 @@
 
   // Preset palettes. "builtin" preserves the exact Bssembler COL 0-15 order
   // for 16 colors; 2/4 color variants pick practical high-contrast subsets.
+  // Counts are powers of two from 2 to 256 (8bpp = 256 colors).
   function makePresetPalette(name, count) {
-    count = count === 2 || count === 4 || count === 16 ? count : 16;
+    var n = Number(count);
+    if (!isPowerOfTwo(n) || n < 2 || n > 256) n = 16;
+    count = n;
     var i, out = [];
     if (name === 'grayscale') {
       for (i = 0; i < count; i++) {
-        var v = count === 1 ? 0 : Math.round(i * 255 / (count - 1));
+        var v = Math.round(i * 255 / (count - 1));
         out.push([v, v, v]);
       }
       return out;
@@ -131,7 +134,15 @@
           [159, 78, 68], [106, 191, 198]
         ];
       }
-      return [[0, 0, 0], [255, 255, 255]];
+      if (count === 2) return [[0, 0, 0], [255, 255, 255]];
+      // Larger palettes (8bpp etc.): start with the 16 built-in COL entries,
+      // then fill the remainder with a grayscale ramp so every index is usable.
+      out = paletteFromHex(BUILTIN_PALETTE_HEX).slice(0, Math.min(16, count));
+      for (i = out.length; i < count; i++) {
+        var g = Math.round((i - out.length) * 255 / Math.max(1, count - out.length - 1));
+        out.push([g, g, g]);
+      }
+      return out;
     }
     // Fallback to built-in.
     return makePresetPalette('builtin', count);
@@ -234,7 +245,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Row-aligned packing for TEXPOLY (1/2/4 bpp, MSB-first) and TXCOL (4bpp)
+  // Row-aligned packing for TEXPOLY (1/2/4/8 bpp, MSB-first) and TXCOL (4bpp)
   // ---------------------------------------------------------------------------
 
   function rowBytesFor(width, bpp) {
@@ -242,7 +253,7 @@
   }
 
   function packRows(pixels, width, height, bpp) {
-    if (bpp !== 1 && bpp !== 2 && bpp !== 4) throw new Error('Unsupported bpp: ' + bpp);
+    if (bpp !== 1 && bpp !== 2 && bpp !== 4 && bpp !== 8) throw new Error('Unsupported bpp: ' + bpp);
     var rowBytes = rowBytesFor(width, bpp);
     var out = new Uint8Array(rowBytes * height);
     var mask = (1 << bpp) - 1;
@@ -251,6 +262,10 @@
       var pixBase = y * width;
       for (var x = 0; x < width; x++) {
         var value = (pixels[pixBase + x] || 0) & mask;
+        if (bpp === 8) {
+          out[rowBase + x] = value;
+          continue;
+        }
         var bitPos = x * bpp;
         var byteIndex = rowBase + (bitPos >> 3);
         var shift = 8 - bpp - (bitPos & 7);
@@ -261,7 +276,7 @@
   }
 
   function unpackRows(bytes, width, height, bpp, offset) {
-    if (bpp !== 1 && bpp !== 2 && bpp !== 4) throw new Error('Unsupported bpp: ' + bpp);
+    if (bpp !== 1 && bpp !== 2 && bpp !== 4 && bpp !== 8) throw new Error('Unsupported bpp: ' + bpp);
     offset = offset || 0;
     var rowBytes = rowBytesFor(width, bpp);
     var out = new Uint8Array(width * height);
@@ -270,6 +285,10 @@
       var rowBase = offset + y * rowBytes;
       var pixBase = y * width;
       for (var x = 0; x < width; x++) {
+        if (bpp === 8) {
+          out[pixBase + x] = (bytes[rowBase + x] || 0) & 255;
+          continue;
+        }
         var bitPos = x * bpp;
         var byte = bytes[rowBase + (bitPos >> 3)] || 0;
         var shift = 8 - bpp - (bitPos & 7);
@@ -320,11 +339,20 @@
   // ---------------------------------------------------------------------------
 
   function texpolyModeForBpp(bpp) {
-    return bpp === 1 ? 0 : bpp === 2 ? 1 : bpp === 4 ? 2 : -1;
+    return bpp === 1 ? 0 : bpp === 2 ? 1 : bpp === 4 ? 2 : bpp === 8 ? 3 : -1;
   }
 
   function texpolyBppForMode(mode) {
-    return mode === 0 ? 1 : mode === 1 ? 2 : mode === 2 ? 4 : 0;
+    return mode === 0 ? 1 : mode === 1 ? 2 : mode === 2 ? 4 : mode === 3 ? 8 : 0;
+  }
+
+  function parseTransparentIndex(value, colors) {
+    if (value === null || value === undefined || value === '' || value === false) return null;
+    var idx = Number(value);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= colors) {
+      throw new Error('TEXPOLY transparent index must be an integer from 0 to ' + (colors - 1));
+    }
+    return idx;
   }
 
   function buildTexpolyBlock(options) {
@@ -335,8 +363,9 @@
       throw new Error('TEXPOLY width/height must be powers of two from 2 to 256');
     }
     var mode = texpolyModeForBpp(bpp);
-    if (mode < 0) throw new Error('TEXPOLY bpp must be 1, 2 or 4');
+    if (mode < 0) throw new Error('TEXPOLY bpp must be 1, 2, 4 or 8');
     var colors = 1 << bpp;
+    var transparentIndex = parseTransparentIndex(options.transparentIndex, colors);
     if (!options.palette || options.palette.length < colors) {
       throw new Error('TEXPOLY needs ' + colors + ' palette entries for ' + bpp + 'bpp');
     }
@@ -351,10 +380,11 @@
     var pixelBytes = packed.length;
     var blockBytes = dataOffset + pixelBytes;
     var out = new Uint8Array(blockBytes);
-    out[0] = mode;
+    // Byte 0: bits 0-1 = mode, bit 7 = color-key enabled. Byte 3 = color-key index.
+    out[0] = mode | (transparentIndex !== null ? 0x80 : 0);
     out[1] = Math.log2(width) | 0;
     out[2] = Math.log2(height) | 0;
-    out[3] = 0;
+    out[3] = transparentIndex !== null ? transparentIndex : 0;
     out[4] = paletteOffset & 255;
     out[5] = (paletteOffset >> 8) & 255;
     out[6] = dataOffset & 255;
@@ -379,7 +409,9 @@
       paletteBytes: paletteBytes,
       rowBytes: rowBytes,
       pixelBytes: pixelBytes,
-      blockBytes: blockBytes
+      blockBytes: blockBytes,
+      transparentIndex: transparentIndex,
+      alphaEnabled: transparentIndex !== null
     };
     return { bytes: out, meta: meta };
   }
@@ -398,12 +430,14 @@
       if (abs < 0 || abs >= ROM_BANK_SIZE) return 0;
       return abs < src.length ? src[abs] : 0;
     }
-    var mode = getByte(offset);
+    var rawMode = getByte(offset);
+    var mode = rawMode & 3;
+    var alphaEnabled = (rawMode & 0x80) !== 0;
+    if (rawMode & 0x7C) {
+      return { ok: false, error: 'Invalid TEXPOLY mode byte ' + rawMode + ' (reserved bits 2-6 must be 0)' };
+    }
     var logW = getByte(offset + 1);
     var logH = getByte(offset + 2);
-    if (mode > 2) {
-      return { ok: false, error: 'Invalid TEXPOLY mode byte ' + mode + ' (expected 0, 1 or 2)' };
-    }
     if (logW < 1 || logW > 8) {
       return { ok: false, error: 'Invalid log2(width) ' + logW + ' (expected 1..8)' };
     }
@@ -414,6 +448,13 @@
     var height = 1 << logH;
     var bpp = texpolyBppForMode(mode);
     var colors = 1 << bpp;
+    var transparentIndex = null;
+    if (alphaEnabled) {
+      transparentIndex = getByte(offset + 3);
+      if (transparentIndex >= colors) {
+        return { ok: false, error: 'TEXPOLY transparent index ' + transparentIndex + ' is outside the ' + colors + '-color palette' };
+      }
+    }
     var paletteOffset = getByte(offset + 4) | (getByte(offset + 5) << 8);
     var dataOffset = getByte(offset + 6) | (getByte(offset + 7) << 8);
     var paletteBytes = colors * 3;
@@ -434,6 +475,10 @@
     for (var y = 0; y < height; y++) {
       var rowBase = offset + dataOffset + y * rowBytes;
       for (var x = 0; x < width; x++) {
+        if (bpp === 8) {
+          pixels[y * width + x] = getByte(rowBase + x) & 255;
+          continue;
+        }
         var bitPos = x * bpp;
         var byte = getByte(rowBase + (bitPos >> 3));
         var shift = 8 - bpp - (bitPos & 7);
@@ -464,6 +509,8 @@
         paletteOffset + paletteBytes,
         dataOffset + pixelBytes
       ),
+      transparentIndex: transparentIndex,
+      alphaEnabled: alphaEnabled,
       reservedByte: getByte(offset + 3)
     };
   }
@@ -777,6 +824,7 @@
     lines.push('; TEXPOLY texture ' + meta.width + 'x' + meta.height + ' ' + bppLabel +
       ' - block at ROM bank ' + bank + ', bank offset ' + offset);
     lines.push('; Header: mode=' + meta.mode + ' log2w=' + meta.logW + ' log2h=' + meta.logH +
+      ' colorKey=' + (meta.transparentIndex == null ? 'off' : meta.transparentIndex) +
       ' paletteOffset=' + meta.paletteOffset + ' dataOffset=' + meta.dataOffset +
       ' (' + meta.blockBytes + ' bytes total)');
     lines.push('; Import the generated .bsrom in the emulator ROM panel before running.');
@@ -802,6 +850,8 @@
       mode: meta.mode,
       bpp: meta.bpp,
       colors: meta.colors,
+      transparentIndex: meta.transparentIndex == null ? null : meta.transparentIndex,
+      alphaEnabled: !!meta.alphaEnabled,
       width: meta.width,
       height: meta.height,
       log2Width: meta.logW,
@@ -819,7 +869,9 @@
         ? 'row-aligned bytes, MSB-first, bit 7 = leftmost texel'
         : meta.bpp === 2
           ? 'row-aligned bytes, 4 texels/byte, pixel 0 in bits 7-6'
-          : 'row-aligned bytes, 2 texels/byte, high nibble = left texel'
+          : meta.bpp === 4
+            ? 'row-aligned bytes, 2 texels/byte, high nibble = left texel'
+            : 'row-aligned bytes, 1 byte per texel (palette index)'
     };
     return manifest;
   }

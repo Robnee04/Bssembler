@@ -74,7 +74,9 @@ function getTxColCanvas(texAddr, shade) {
 }
 
 // TEXPOLY: textured triangles sampled directly from the active ROM bank.
-// Texture header (8 bytes): mode/bpp, log2(w), log2(h), reserved,
+// Texture header (8 bytes): byte 0 = mode (bits 0-1: 0=1bpp, 1=2bpp, 2=4bpp,
+// 3=8bpp) with bit 7 = color-key transparency enabled; log2(w), log2(h);
+// byte 3 = transparent palette index when bit 7 is set (0 otherwise);
 // paletteOffset u16 LE, dataOffset u16 LE. Pixels are packed MSB-first and
 // UVs wrap via bitmask, so one texture can tile arbitrarily.
 const TEXPOLY_HEADER_BYTES = 8;
@@ -111,26 +113,32 @@ function getTexPolyTexture(texAddr, bank) {
   let tex = null;
   if (texAddr >= 0 && texAddr + TEXPOLY_HEADER_BYTES <= ROM_BANK_SIZE) {
     const h = bankBase + texAddr;
-    const mode = romImage[h] & 3;
+    const rawMode = romImage[h];
+    const mode = rawMode & 3;
     const logW = romImage[h + 1];
     const logH = romImage[h + 2];
-    if (mode <= 2 && logW >= 1 && logW <= 8 && logH >= 1 && logH <= 8) {
+    if ((rawMode & 0x7C) === 0 && logW >= 1 && logW <= 8 && logH >= 1 && logH <= 8) {
       const width = 1 << logW;
       const height = 1 << logH;
-      const bpp = mode === 0 ? 1 : mode === 1 ? 2 : 4;
+      const bpp = mode === 0 ? 1 : mode === 1 ? 2 : mode === 2 ? 4 : 8;
       const colors = 1 << bpp;
+      const alphaEnabled = (rawMode & 0x80) !== 0;
+      const alphaKey = alphaEnabled ? romImage[h + 3] : -1;
       const paletteOffset = romImage[h + 4] | (romImage[h + 5] << 8);
       const dataOffset = romImage[h + 6] | (romImage[h + 7] << 8);
       const rowBytes = ((width * bpp) + 7) >> 3;
       const paletteBytes = colors * 3;
-      if (texAddr + paletteOffset + paletteBytes <= ROM_BANK_SIZE &&
+      if ((!alphaEnabled || alphaKey < colors) &&
+          texAddr + paletteOffset + paletteBytes <= ROM_BANK_SIZE &&
           texAddr + dataOffset + rowBytes * height <= ROM_BANK_SIZE) {
         tex = {
           mode,
+          bpp,
           widthMask: width - 1,
           heightMask: height - 1,
           rowBytes,
           colors,
+          alphaKey,
           paletteBase: bankBase + texAddr + paletteOffset,
           dataBase: bankBase + texAddr + dataOffset,
           palettes: new Array(8).fill(null)
@@ -165,6 +173,7 @@ function drawTexPoly(triCount, vertexAddr, texAddr, shade) {
   if (shade > 7) shade = 7;
   const palette = getTexPolyPalette(tex, shade);
   const mode = tex.mode;
+  const alphaKey = tex.alphaKey;
   const widthMask = tex.widthMask;
   const heightMask = tex.heightMask;
   const rowBytes = tex.rowBytes;
@@ -281,11 +290,14 @@ function drawTexPoly(triCount, vertexAddr, texAddr, shade) {
           } else if (mode === 1) {
             const packed = rom[dataBase + ty * rowBytes + (tx >> 2)];
             idx = (packed >> (6 - ((tx & 3) << 1))) & 3;
-          } else {
+          } else if (mode === 2) {
             const packed = rom[dataBase + ty * rowBytes + (tx >> 1)];
             idx = (tx & 1) ? (packed & 15) : (packed >> 4);
+          } else {
+            idx = rom[dataBase + ty * rowBytes + tx] & 255;
           }
-          pixels[rowBase + px] = palette[idx];
+          // Keyed texels stay transparent in the scratch buffer (pre-zeroed).
+          if (idx !== alphaKey) pixels[rowBase + px] = palette[idx];
         }
         w0 += dw0;
         w1 += dw1;
@@ -3108,7 +3120,7 @@ function drawPolygonEdge(x0, y0, x1, y1) {
 // The existing Canvas2D drawing path is left untouched.
 // ============================================================
 const R3D_SIZE = 256;
-const R3D_SLOTS = 16;
+const R3D_SLOTS = 32;
 const R3D_NEAR = 0.0625;       // near clip plane, world units
 const R3D_AMBIENT = 0.35;
 const R3D_DIFFUSE = 0.65;
@@ -3138,7 +3150,7 @@ const r3dTriY = new Float64Array(3);
 const r3dTriZ = new Float64Array(3);
 const r3dTriU = new Float64Array(3);
 const r3dTriV = new Float64Array(3);
-const r3dTexPalette = new Uint32Array(16);
+const r3dTexPalette = new Uint32Array(256);
 
 const r3dScene = {
   cx: 0, cy: 0, cz: 0,
@@ -3527,6 +3539,7 @@ function r3dRasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u
   const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
   const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
   const mode = tex.mode;
+  const alphaKey = tex.alphaKey;
   const widthMask = tex.widthMask;
   const heightMask = tex.heightMask;
   const rowBytes = tex.rowBytes;
@@ -3558,12 +3571,16 @@ function r3dRasterTextured(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2, u
           } else if(mode === 1) {
             const packed = rom[row + (tx >> 2)];
             ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
-          } else {
+          } else if(mode === 2) {
             const packed = rom[row + (tx >> 1)];
             ti = (tx & 1) ? (packed & 15) : (packed >> 4);
+          } else {
+            ti = rom[row + tx] & 255;
           }
-          depth[idx] = iz;
-          pixels[idx] = palette[ti];
+          if(ti !== alphaKey) {
+            depth[idx] = iz;
+            pixels[idx] = palette[ti];
+          }
         }
       }
       w0 += d0x; w1 += d1x; w2 += d2x;
@@ -3597,6 +3614,7 @@ function r3dRasterTexturedFog(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2
   const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
   const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
   const mode = tex.mode;
+  const alphaKey = tex.alphaKey;
   const widthMask = tex.widthMask;
   const heightMask = tex.heightMask;
   const rowBytes = tex.rowBytes;
@@ -3631,24 +3649,28 @@ function r3dRasterTexturedFog(x0, y0, z0, u0, v0, x1, y1, z1, u1, v1, x2, y2, z2
           } else if(mode === 1) {
             const packed = rom[row + (tx >> 2)];
             ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
-          } else {
+          } else if(mode === 2) {
             const packed = rom[row + (tx >> 1)];
             ti = (tx & 1) ? (packed & 15) : (packed >> 4);
-          }
-          depth[idx] = iz;
-          const sample = palette[ti];
-          let f = (1 / iz - fogStart) * fogInvRange;
-          if(f <= 0) {
-            pixels[idx] = sample;
-          } else if(f >= 1) {
-            pixels[idx] = fogPacked;
           } else {
-            const fi = (f * 256) | 0;
-            const inv = 256 - fi;
-            const rr = ((sample & 255) * inv + fogR * fi) >> 8;
-            const gg = (((sample >> 8) & 255) * inv + fogG * fi) >> 8;
-            const bb = (((sample >> 16) & 255) * inv + fogB * fi) >> 8;
-            pixels[idx] = (0xFF000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
+            ti = rom[row + tx] & 255;
+          }
+          if(ti !== alphaKey) {
+            depth[idx] = iz;
+            const sample = palette[ti];
+            let f = (1 / iz - fogStart) * fogInvRange;
+            if(f <= 0) {
+              pixels[idx] = sample;
+            } else if(f >= 1) {
+              pixels[idx] = fogPacked;
+            } else {
+              const fi = (f * 256) | 0;
+              const inv = 256 - fi;
+              const rr = ((sample & 255) * inv + fogR * fi) >> 8;
+              const gg = (((sample >> 8) & 255) * inv + fogG * fi) >> 8;
+              const bb = (((sample >> 16) & 255) * inv + fogB * fi) >> 8;
+              pixels[idx] = (0xFF000000 | (bb << 16) | (gg << 8) | rr) >>> 0;
+            }
           }
         }
       }

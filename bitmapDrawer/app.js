@@ -132,7 +132,7 @@
       texpoly: {
         width: 32, height: 32, bpp: 4, data: createDefaultTexpolyPixels(32, 32),
         palette: core.makePresetPalette('builtin', 16),
-        drawIndex: 4, shade: 0, tiles: 2,
+        drawIndex: 4, shade: 0, tiles: 2, transparentIndex: null,
         vertexAddr: 2048, triangleCount: 2, usageShade: 0, bank: 0, offset: 0
       }
     };
@@ -231,7 +231,7 @@
     try {
       var p = raw.texpoly;
       if (p && typeof p === 'object') {
-        var bpp = p.bpp === 1 || p.bpp === 2 || p.bpp === 4 ? p.bpp : 4;
+        var bpp = p.bpp === 1 || p.bpp === 2 || p.bpp === 4 || p.bpp === 8 ? p.bpp : 4;
         var colors = 1 << bpp;
         var pw = core.isValidTexpolySize(Number(p.width)) ? Number(p.width) : 32;
         var ph = core.isValidTexpolySize(Number(p.height)) ? Number(p.height) : 32;
@@ -247,6 +247,11 @@
           s.texpoly.height = ph;
           s.texpoly.bpp = bpp;
           s.texpoly.data = pd;
+        }
+        var savedKey = p.transparentIndex;
+        if (savedKey !== null && savedKey !== undefined && savedKey !== '') {
+          var keyNum = Number(savedKey);
+          if (Number.isInteger(keyNum) && keyNum >= 0 && keyNum < (1 << s.texpoly.bpp)) s.texpoly.transparentIndex = keyNum;
         }
         s.texpoly.drawIndex = intInRange(p.drawIndex, 0, (1 << s.texpoly.bpp) - 1, 4);
         s.texpoly.shade = intInRange(p.shade, 0, 7, 0);
@@ -312,6 +317,7 @@
         data: core.base64Encode(s.texpoly.data),
         palette: core.shallowHexPalette(s.texpoly.palette),
         drawIndex: s.texpoly.drawIndex, shade: s.texpoly.shade, tiles: s.texpoly.tiles,
+        transparentIndex: s.texpoly.transparentIndex == null ? null : s.texpoly.transparentIndex,
         vertexAddr: s.texpoly.vertexAddr, triangleCount: s.texpoly.triangleCount,
         usageShade: s.texpoly.usageShade, bank: s.texpoly.bank, offset: s.texpoly.offset
       }
@@ -641,7 +647,7 @@
     });
   }
 
-  function buildPaletteLogical(pixels, w, h, palette, shade) {
+  function buildPaletteLogical(pixels, w, h, palette, shade, transparentIndex) {
     var colors = palette.length;
     var shaded = core.shadePalette(palette, shade);
     return makeLogicalCanvas(w, h, function (buf) {
@@ -651,7 +657,11 @@
         if (idx >= colors) idx = 0;
         var c = shaded[idx];
         var o = i * 4;
-        buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
+        if (transparentIndex != null && idx === transparentIndex) {
+          buf[o] = 0; buf[o + 1] = 0; buf[o + 2] = 0; buf[o + 3] = 0;
+        } else {
+          buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255;
+        }
       }
     });
   }
@@ -693,7 +703,7 @@
     }
   }
 
-  function renderShadeStrip(canvas, pixels, w, h, palette, selectedShade) {
+  function renderShadeStrip(canvas, pixels, w, h, palette, selectedShade, transparentIndex) {
     if (!canvas) return;
     var tile = 32, gap = 6, labelH = 14;
     var totalW = 8 * tile + 7 * gap;
@@ -729,7 +739,11 @@
           if (idx >= colors) idx = 0;
           var c = shaded[idx];
           var o = (ty * tile + tx) * 4;
-          dd[o] = c[0]; dd[o + 1] = c[1]; dd[o + 2] = c[2]; dd[o + 3] = 255;
+          if (transparentIndex != null && idx === transparentIndex) {
+            dd[o] = 52; dd[o + 1] = 52; dd[o + 2] = 52; dd[o + 3] = 255;
+          } else {
+            dd[o] = c[0]; dd[o + 1] = c[1]; dd[o + 2] = c[2]; dd[o + 3] = 255;
+          }
         }
       }
       tctx.putImageData(img, 0, 0);
@@ -773,16 +787,20 @@
       var shadeT = t.shade;
       var factorT = SHADE_FACTORS[shadeT];
       var tiles = t.tiles;
-      var srcT = buildPaletteLogical(t.data, t.width, t.height, t.palette, shadeT);
+      var srcT = buildPaletteLogical(t.data, t.width, t.height, t.palette, shadeT, t.transparentIndex);
       var totalW = t.width * tiles, totalH = t.height * tiles;
       var scaleT = Math.min(280 / totalW, 280 / totalH, 12);
       if (scaleT >= 1) scaleT = Math.floor(scaleT);
       var destW = Math.max(1, Math.round(totalW * scaleT));
       var destH = Math.max(1, Math.round(totalH * scaleT));
-      paintScaledCanvas($('preview-tp-canvas'), srcT, destW, destH, { tiles: tiles });
-      setText('tp-preview-caption', t.width + '×' + t.height + ' tiled ' + tiles + '×' + tiles + ' at shade ' + shadeT + ' (×' + factorT + '/256)');
+      paintScaledCanvas($('preview-tp-canvas'), srcT, destW, destH, {
+        tiles: tiles,
+        checker: t.transparentIndex != null,
+        checkerSize: 8, checkerA: '#3d4a5b', checkerB: '#2a3442'
+      });
+      setText('tp-preview-caption', t.width + '×' + t.height + ' tiled ' + tiles + '×' + tiles + ' at shade ' + shadeT + ' (×' + factorT + '/256)' + (t.transparentIndex != null ? ' · key index ' + t.transparentIndex : ''));
       setText('tp-shade-label', shadeT + ' · ' + factorT + '/256');
-      renderShadeStrip($('preview-tp-strip'), t.data, t.width, t.height, t.palette, shadeT);
+      renderShadeStrip($('preview-tp-strip'), t.data, t.width, t.height, t.palette, shadeT, t.transparentIndex);
       setText('preview-badge', 'shade ' + shadeT + ' · ×' + factorT + '/256');
     }
   }
@@ -914,7 +932,8 @@
     var built;
     try {
       built = core.buildTexpolyBlock({
-        width: t.width, height: t.height, bpp: t.bpp, pixels: t.data, palette: t.palette
+        width: t.width, height: t.height, bpp: t.bpp, pixels: t.data, palette: t.palette,
+        transparentIndex: t.transparentIndex == null ? null : t.transparentIndex
       });
     } catch (err) {
       setNote('tp-placement-msg', 'Block build error: ' + err.message, 'error');
@@ -931,6 +950,7 @@
       ['Mode', meta.mode + ' (' + meta.bpp + 'bpp)'],
       ['Dimensions', meta.width + '×' + meta.height + ' px'],
       ['Colors', String(meta.colors)],
+      ['Color key', meta.transparentIndex == null ? 'off (opaque)' : 'palette index ' + meta.transparentIndex],
       ['Row bytes', meta.rowBytes + ' (' + meta.width + '×' + meta.bpp + 'b / 8)'],
       ['paletteOffset', String(meta.paletteOffset)],
       ['dataOffset', String(meta.dataOffset)],
@@ -1301,6 +1321,13 @@
     $('tp-width').value = String(state.texpoly.width);
     $('tp-height').value = String(state.texpoly.height);
     $('tp-bpp').value = String(state.texpoly.bpp);
+    var tpTransEl = $('tp-transparent');
+    if (tpTransEl) {
+      tpTransEl.max = String((1 << state.texpoly.bpp) - 1);
+      if (document.activeElement !== tpTransEl) {
+        tpTransEl.value = state.texpoly.transparentIndex == null ? '' : String(state.texpoly.transparentIndex);
+      }
+    }
     $('txcol-shade').value = String(state.txcol.shade);
     $('tp-shade').value = String(state.texpoly.shade);
     $('tp-tile').value = String(state.texpoly.tiles);
@@ -1437,7 +1464,7 @@
     var nw = core.parseInteger($('tp-width').value, state.texpoly.width);
     var nh = core.parseInteger($('tp-height').value, state.texpoly.height);
     var nb = core.parseInteger($('tp-bpp').value, state.texpoly.bpp);
-    if (!core.isValidTexpolySize(nw) || !core.isValidTexpolySize(nh) || [1, 2, 4].indexOf(nb) < 0) {
+    if (!core.isValidTexpolySize(nw) || !core.isValidTexpolySize(nh) || [1, 2, 4, 8].indexOf(nb) < 0) {
       renderAll();
       return;
     }
@@ -1468,6 +1495,7 @@
     }
     t.width = nw; t.height = nh; t.bpp = nb;
     t.data = newData; t.palette = newPal;
+    if (t.transparentIndex != null && t.transparentIndex >= colors) t.transparentIndex = null;
     t.drawIndex = Math.min(t.drawIndex, colors - 1);
     paletteSession = false;
     renderAll();
@@ -2099,14 +2127,17 @@
       var bank = rom.order[bi];
       var data = rom.banks.get(bank);
       for (var off = 0; off + 8 <= core.ROM_BANK_SIZE; off++) {
-        var mode = data[off];
-        if (mode > 2) continue;
+        var rawMode = data[off];
+        if (rawMode & 0x7C) continue;
+        var mode = rawMode & 3;
+        var alphaEnabled = (rawMode & 0x80) !== 0;
         var lw = data[off + 1], lh = data[off + 2];
         if (lw < 1 || lw > 8 || lh < 1 || lh > 8) continue;
-        if (data[off + 3] !== 0) continue;
+        if (!alphaEnabled && data[off + 3] !== 0) continue;
         if (data[off + 4] !== 8 || data[off + 5] !== 0) continue; // canonical paletteOffset = 8
-        var bpp = mode === 0 ? 1 : mode === 1 ? 2 : 4;
+        var bpp = mode === 0 ? 1 : mode === 1 ? 2 : mode === 2 ? 4 : 8;
         var colors = 1 << bpp;
+        if (alphaEnabled && data[off + 3] >= colors) continue;
         var dataOff = 8 + colors * 3;
         if ((data[off + 6] | (data[off + 7] << 8)) !== dataOff) continue;
         var rb = core.rowBytesFor(1 << lw, bpp);
@@ -2193,6 +2224,7 @@
     state.texpoly.bpp = parsed.bpp;
     state.texpoly.data = parsed.pixels;
     state.texpoly.palette = parsed.palette;
+    state.texpoly.transparentIndex = parsed.transparentIndex;
     state.texpoly.drawIndex = Math.min(state.texpoly.drawIndex, (1 << parsed.bpp) - 1);
     paletteSession = false;
     renderAll();
@@ -2201,8 +2233,10 @@
     var extra = '';
     if (parsed.paletteOffset !== canonicalPal || parsed.dataOffset !== canonicalData) {
       extra = ' (header offsets palette@' + parsed.paletteOffset + ', data@' + parsed.dataOffset + '; re-export uses canonical palette@8, data@' + canonicalData + ')';
-    } else if (parsed.reservedByte !== 0) {
+    } else if (!parsed.alphaEnabled && parsed.reservedByte !== 0) {
       extra = ' (reserved header byte was ' + parsed.reservedByte + '; re-export writes 0)';
+    } else if (parsed.alphaEnabled) {
+      extra = ' (color key index ' + parsed.transparentIndex + ')';
     }
     return {
       ok: true, width: parsed.width, height: parsed.height, bpp: parsed.bpp, blockBytes: parsed.blockBytes,
@@ -2248,6 +2282,26 @@
     // TEXPOLY settings
     ['tp-width', 'tp-height', 'tp-bpp'].forEach(function (id) {
       $(id).addEventListener('change', applyTexpolySettings);
+    });
+    $('tp-transparent').addEventListener('change', function () {
+      var t = state.texpoly;
+      var raw = $('tp-transparent').value.trim();
+      if (raw === '') {
+        pushHistory();
+        t.transparentIndex = null;
+      } else {
+        var n = core.parseInteger(raw, NaN);
+        var colors = 1 << t.bpp;
+        if (!Number.isFinite(n) || n < 0 || n >= colors) {
+          $('tp-transparent').value = t.transparentIndex == null ? '' : String(t.transparentIndex);
+          showToast('Color-key index must be an integer from 0 to ' + (colors - 1), true);
+          return;
+        }
+        pushHistory();
+        t.transparentIndex = n;
+      }
+      renderAll();
+      scheduleAutosave();
     });
 
     // Bit controls
@@ -2504,7 +2558,10 @@
     $('dl-tp-bin').addEventListener('click', function () {
       if (state.mode !== 'texpoly') return;
       var t = state.texpoly;
-      var built = core.buildTexpolyBlock({ width: t.width, height: t.height, bpp: t.bpp, pixels: t.data, palette: t.palette });
+      var built = core.buildTexpolyBlock({
+        width: t.width, height: t.height, bpp: t.bpp, pixels: t.data, palette: t.palette,
+        transparentIndex: t.transparentIndex == null ? null : t.transparentIndex
+      });
       var name = 'texpoly_' + t.width + 'x' + t.height + '_' + t.bpp + 'bpp.bin';
       downloadBytes(name, built.bytes);
       showToast('Downloaded ' + name);
@@ -2684,7 +2741,7 @@
     if (payload.mode === 'texpoly') {
       var tw = intInRange(payload.width, 2, 256, 16);
       var th = intInRange(payload.height, 2, 256, 16);
-      var tbpp = payload.bpp === 1 || payload.bpp === 2 || payload.bpp === 4 ? payload.bpp : 4;
+      var tbpp = payload.bpp === 1 || payload.bpp === 2 || payload.bpp === 4 || payload.bpp === 8 ? payload.bpp : 4;
       if (!core.isValidTexpolySize(tw) || !core.isValidTexpolySize(th)) return false;
       if (pixels.length < tw * th) return false;
       var maxV = (1 << tbpp) - 1;
@@ -2696,6 +2753,7 @@
       state.texpoly.bpp = tbpp;
       state.texpoly.data = pd;
       state.texpoly.palette = pal.map(function (c) { return [c[0], c[1], c[2]]; });
+      state.texpoly.transparentIndex = null;
       state.texpoly.drawIndex = intInRange(state.texpoly.drawIndex, 0, maxV, 0);
       state.texpoly.shade = 0;
       history.texpoly.undo = [];

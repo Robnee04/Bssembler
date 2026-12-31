@@ -8,7 +8,7 @@
 
 export const R3D = Object.freeze({
   SIZE: 256,
-  SLOTS: 16,
+  SLOTS: 32,
   NEAR: 0.0625,
   AMBIENT: 0.35,
   DIFFUSE: 0.65,
@@ -27,12 +27,17 @@ export const R3D = Object.freeze({
 export function parseTextureBlock(bytes) {
   const rom = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []);
   if (rom.length < 8) return null;
-  const mode = rom[0] & 3;
+  const rawMode = rom[0];
+  const mode = rawMode & 3;
+  if (rawMode & 0x7C) return null;
   const logW = rom[1], logH = rom[2];
-  if (mode > 2 || logW < 1 || logW > 8 || logH < 1 || logH > 8) return null;
+  if (logW < 1 || logW > 8 || logH < 1 || logH > 8) return null;
   const width = 1 << logW, height = 1 << logH;
-  const bpp = mode === 0 ? 1 : mode === 1 ? 2 : 4;
+  const bpp = mode === 0 ? 1 : mode === 1 ? 2 : mode === 2 ? 4 : 8;
   const colors = 1 << bpp;
+  const alphaEnabled = (rawMode & 0x80) !== 0;
+  const alphaKey = alphaEnabled ? rom[3] : -1;
+  if (alphaEnabled && alphaKey >= colors) return null;
   const paletteOffset = rom[4] | (rom[5] << 8);
   const dataOffset = rom[6] | (rom[7] << 8);
   const rowBytes = ((width * bpp) + 7) >> 3;
@@ -41,6 +46,7 @@ export function parseTextureBlock(bytes) {
   if (dataOffset + rowBytes * height > rom.length) return null;
   return {
     rom, mode, bpp, width, height, colors,
+    alphaEnabled, alphaKey,
     widthMask: width - 1,
     heightMask: height - 1,
     rowBytes,
@@ -151,7 +157,7 @@ export class SoftwareRenderer {
     this.triZ = new Float64Array(3);
     this.triU = new Float64Array(3);
     this.triV = new Float64Array(3);
-    this.texPalette = new Uint32Array(16);
+    this.texPalette = new Uint32Array(256);
     this.scene = {
       cx: 0, cy: 0, cz: 0,
       yaw: 0, pitch: 0, fov: 60,
@@ -379,6 +385,7 @@ export class SoftwareRenderer {
     const uz0 = iz0 * u0, uz1 = iz1 * u1, uz2 = iz2 * u2;
     const vz0 = iz0 * v0, vz1 = iz1 * v1, vz2 = iz2 * v2;
     const mode = tex.mode;
+    const alphaKey = tex.alphaKey;
     const widthMask = tex.widthMask;
     const heightMask = tex.heightMask;
     const rowBytes = tex.rowBytes;
@@ -410,12 +417,16 @@ export class SoftwareRenderer {
             } else if (mode === 1) {
               const packed = rom[row + (tx >> 2)];
               ti = (packed >> (6 - ((tx & 3) << 1))) & 3;
-            } else {
+            } else if (mode === 2) {
               const packed = rom[row + (tx >> 1)];
               ti = (tx & 1) ? (packed & 15) : (packed >> 4);
+            } else {
+              ti = rom[row + tx] & 255;
             }
-            depth[idx] = iz;
-            pixels[idx] = palette[ti];
+            if (ti !== alphaKey) {
+              depth[idx] = iz;
+              pixels[idx] = palette[ti];
+            }
           }
         }
         w0 += d0x; w1 += d1x; w2 += d2x;

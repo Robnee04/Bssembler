@@ -110,6 +110,7 @@ function getTextureBlockInfo(tex) {
       width: tex.width, height: tex.height, bpp: tex.bpp,
       palette: texturePaletteRgb(tex),
       pixels: tex.pixels,
+      transparentIndex: tex.transparentIndex == null ? null : tex.transparentIndex,
     });
     info = { bytes: res.bytes, meta: res.meta, parsed: parseTextureBlock(res.bytes) };
   } catch (err) {
@@ -634,7 +635,7 @@ function uniqueName(base) {
 
 function nextFreeSlot() {
   const used = new Set(project.meshes.map((m) => m.slot));
-  for (let s = 0; s < 16; s++) if (!used.has(s)) return s;
+  for (let s = 0; s < R3D.SLOTS; s++) if (!used.has(s)) return s;
   return -1;
 }
 
@@ -1112,7 +1113,8 @@ function updateTextureInfo(tex) {
   const infoEl = $("tex-info");
   if (!infoEl || !tex) return;
   const block = getTextureBlockInfo(tex);
-  let html = `<div><b>${esc(tex.name)}</b> · ${tex.width}×${tex.height} · ${tex.bpp} bpp (${paletteColorCount(tex.bpp)} colors)</div>`;
+  const keyText = tex.transparentIndex == null ? "opaque" : `color key index ${tex.transparentIndex}`;
+  let html = `<div><b>${esc(tex.name)}</b> · ${tex.width}×${tex.height} · ${tex.bpp} bpp (${paletteColorCount(tex.bpp)} colors) · ${keyText}</div>`;
   if (block.error) {
     html += `<div class="bad">${esc(block.error)}</div>`;
   } else {
@@ -1160,6 +1162,10 @@ function rebuildTextureEditor() {
   $("tex-width").value = String(tex.width);
   $("tex-height").value = String(tex.height);
   $("tex-bpp").value = String(tex.bpp);
+  if ($("tex-transparent")) {
+    $("tex-transparent").max = String(paletteColorCount(tex.bpp) - 1);
+    $("tex-transparent").value = tex.transparentIndex == null ? "" : String(tex.transparentIndex);
+  }
   drawTexturePreview(tex);
   drawSourcePreview(tex);
   updateTextureInfo(tex);
@@ -1378,6 +1384,35 @@ function bindTextures() {
     scheduleRefreshPanels();
     setTemporaryStatus(`Re-quantized "${updated.name}" to ${updated.bpp}bpp (${paletteColorCount(updated.bpp)} colors).`);
   });
+
+  if ($("tex-transparent")) {
+    $("tex-transparent").addEventListener("change", (e) => {
+      const tex = currentTexture();
+      if (!tex) return;
+      const raw = e.target.value.trim();
+      const colors = paletteColorCount(tex.bpp);
+      if (raw === "") {
+        tex.transparentIndex = null;
+      } else {
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 0 || n >= colors) {
+          e.target.value = tex.transparentIndex == null ? "" : String(tex.transparentIndex);
+          setTemporaryStatus(`Transparent index must be an integer from 0 to ${colors - 1}.`);
+          return;
+        }
+        tex.transparentIndex = n;
+      }
+      invalidateTextureCache(tex.id);
+      refreshTexturePanels();
+      updateCountsAndStatus();
+      markDirty();
+      scheduleSave();
+      scheduleRefreshPanels();
+      setTemporaryStatus(tex.transparentIndex == null
+        ? `"${tex.name}" is opaque (color key off).`
+        : `"${tex.name}" treats palette index ${tex.transparentIndex} as transparent.`);
+    });
+  }
 
   $("tex-auto").addEventListener("click", () => {
     const tex = currentTexture();
@@ -2551,7 +2586,7 @@ function bindMeshCard() {
     scheduleExport();
   });
   $("mesh-slot").addEventListener("change", (e) => {
-    const s = clamp(Math.round(Number(e.target.value) || 0), 0, 15);
+    const s = clamp(Math.round(Number(e.target.value) || 0), 0, R3D.SLOTS - 1);
     currentMesh().slot = s;
     e.target.value = s;
     rebuildMeshList();
@@ -2567,7 +2602,7 @@ function bindMeshCard() {
   });
   $("mesh-duplicate").addEventListener("click", () => {
     const slot = nextFreeSlot();
-    if (slot < 0) { setTemporaryStatus("All 16 mesh slots are in use — delete a mesh or reuse a slot before duplicating."); return; }
+    if (slot < 0) { setTemporaryStatus("All 32 mesh slots are in use - delete a mesh or reuse a slot before duplicating."); return; }
     const copy = cloneMesh(currentMesh());
     copy.slot = slot;
     copy.name = uniqueName(currentMesh().name + "_copy");
@@ -2610,7 +2645,7 @@ function bindPrimitives() {
   document.querySelectorAll("[data-prim]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const slot = nextFreeSlot();
-      if (slot < 0) { setTemporaryStatus("All 16 mesh slots are in use — delete a mesh or change a slot before adding a primitive."); return; }
+      if (slot < 0) { setTemporaryStatus("All 32 mesh slots are in use - delete a mesh or change a slot before adding a primitive."); return; }
       const kind = btn.dataset.prim;
       const mesh = prims[kind]();
       mesh.name = uniqueName(mesh.name);
@@ -2817,7 +2852,7 @@ function bindFiles() {
     e.target.value = "";
     if (!file) return;
     const slot = nextFreeSlot();
-    if (slot < 0) { alert("All 16 mesh slots are in use — delete a mesh or change a slot first."); return; }
+    if (slot < 0) { alert("All 32 mesh slots are in use - delete a mesh or change a slot first."); return; }
     try {
       const refTex = currentTexture();
       const mesh = parseObj(await file.text(), "#ffb060", refTex ? { texture: refTex } : {});

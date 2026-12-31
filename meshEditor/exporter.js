@@ -206,6 +206,7 @@ export function encodeTextureBlock(tex) {
     bpp: tex.bpp,
     palette: texturePaletteRgb(tex),
     pixels: tex.pixels,
+    transparentIndex: tex.transparentIndex == null ? null : tex.transparentIndex,
   });
 }
 

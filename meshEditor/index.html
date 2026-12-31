@@ -27,11 +27,11 @@
       <!-- Left column: model, primitives, tools, files -->
       <aside class="panel left">
         <section class="card">
-          <h2>Model <span class="badge">slots 0-15</span></h2>
+          <h2>Model <span class="badge">slots 0-31</span></h2>
           <div id="mesh-list" class="mesh-list"></div>
           <div class="field-grid compact">
             <label>Name <input type="text" id="mesh-name" spellcheck="false" maxlength="24"></label>
-            <label>Slot <input type="number" id="mesh-slot" min="0" max="15" step="1"></label>
+            <label>Slot <input type="number" id="mesh-slot" min="0" max="31" step="1"></label>
           </div>
           <div class="field-grid compact">
             <label>Texture <select id="mesh-texture" title="Assign a ROM texture to the current mesh (TEXMESHDEF)"><option value="">None (flat)</option></select></label>
@@ -319,16 +319,20 @@
                   </select>
                 </label>
                 <label>bpp
-                  <select id="tex-bpp" title="Bits per pixel: 1 (2 colors), 2 (4 colors), or 4 (16 colors)">
+                  <select id="tex-bpp" title="Bits per pixel: 1 (2 colors), 2 (4 colors), 4 (16 colors), or 8 (256 colors)">
                     <option value="1">1 bpp</option>
                     <option value="2">2 bpp</option>
                     <option value="4">4 bpp</option>
+                    <option value="8">8 bpp</option>
                   </select>
                 </label>
               </div>
               <div class="field-grid compact">
                 <label>Offset (bytes) <input type="number" id="tex-offset" min="0" max="65535" step="1" title="Byte offset within the 64 KB ROM bank; blocks in one bank cannot overlap"></label>
                 <button id="tex-auto" title="Re-quantize the current image to the selected bpp">Auto palette</button>
+              </div>
+              <div class="field-grid compact">
+                <label>Color-key index <input type="number" id="tex-transparent" min="0" max="15" step="1" placeholder="opaque" title="Palette index treated as fully transparent in textured meshes and previews; leave empty for opaque"></label>
               </div>
               <div class="tex-preview-row">
                 <div class="tex-thumbs">
@@ -349,7 +353,7 @@
               <div id="tex-palette" class="palette-grid"></div>
             </div>
           </div>
-          <p class="hint-text">Textures are stored in a TEXPOLY block (8-byte header + palette + packed pixels) inside a ROM bank (0-255). The block must fit within the bank&rsquo;s 64 KB, and blocks in one bank cannot overlap. Assign one to the current mesh in the Model card; the preview matches the emulator&rsquo;s <span class="mono">TEXMESHDEF</span> sampling.</p>
+          <p class="hint-text">Textures are stored in a TEXPOLY block (8-byte header + palette + packed pixels) inside a ROM bank (0-255) at 1/2/4/8 bpp. The optional color-key index makes matching texels fully transparent (discarded without writing depth) in textured meshes and previews; leave it empty for opaque textures. The block must fit within the bank&rsquo;s 64 KB, and blocks in one bank cannot overlap. Assign one to the current mesh in the Model card; the preview matches the emulator&rsquo;s <span class="mono">TEXMESHDEF</span> sampling.</p>
         </div>
 
         <div class="tab-body hidden" id="tab-export">
@@ -400,7 +404,7 @@
               <li><span class="mono">MESH</span> rotates roll (Z), then pitch (X), then yaw (Y); angles are byte angles (0-255 = one turn).</li>
               <li>Flat shading uses the fixed light (-0.35, 0.80, -0.45); near plane is 0.0625.</li>
               <li>Textured mesh (<span class="mono">TEXMESHDEF</span>): adds a UV table of 12 bytes per triangle (six <span class="mono">u16</span> little-endian Q12.4 values, 16 = 1 texel) plus a texture bank and offset. Textured faces use the same lighting shade on the texture palette; UVs wrap with a bitmask.</li>
-              <li>Textures are TEXPOLY blocks in a ROM bank: 8-byte header, RGB palette, then MSB-first packed pixels at 1/2/4 bpp. Export the ROM image (.bsrom) and import it in Bssembler before compiling/running a textured program.</li>
+              <li>Textures are TEXPOLY blocks in a ROM bank: 8-byte header (mode 0-3 = 1/2/4/8 bpp, bit 7 = color-key enabled, byte 3 = key palette index), RGB palette, then MSB-first packed pixels (1 byte per texel at 8 bpp). Export the ROM image (.bsrom) and import it in Bssembler before compiling/running a textured program.</li>
               <li>The preview runs the same software rasterizer math as the emulator, in Q8.8 with the same light and culling.</li>
             </ul>
           </details>

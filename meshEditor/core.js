@@ -18,8 +18,9 @@ export const TEXTURE_MIN_SIZE = 2;
 export const TEXTURE_MAX_SIZE = 256;
 export const MAX_UV = 65535;
 
+export const MAX_MESH_SLOTS = 32;
 export const TEXTURE_SIZES = [2, 4, 8, 16, 32, 64, 128, 256];
-export const TEXTURE_BPPS = [1, 2, 4];
+export const TEXTURE_BPPS = [1, 2, 4, 8];
 export const DEFAULT_TEXTURE_PALETTE = [
   "#000000", "#626262", "#898989", "#adadad",
   "#ffffff", "#9f4e44", "#cb7e75", "#6d5412",
@@ -162,6 +163,7 @@ export function makeBlankTexture(overrides = {}) {
   return normalizeTexture({
     id: overrides.id, name: overrides.name || "texture",
     width, height, bpp, palette, pixels,
+    transparentIndex: overrides.transparentIndex,
     bank: overrides.bank == null ? 0 : overrides.bank,
     offset: overrides.offset == null ? 0 : overrides.offset,
   });
@@ -202,7 +204,14 @@ export function normalizeTexture(raw, index = 0) {
   const id = (typeof src.id === "string" && src.id.trim()) ? src.id.trim() : "tex" + (index + 1);
   const name = String(src.name || id).slice(0, 32);
   const source = (typeof src.source === "string" && /^data:image\//.test(src.source)) ? src.source : null;
-  const tex = { id, name, width, height, bpp, palette, pixels, bank, offset };
+  // Color-key transparency: null = opaque, otherwise a palette index 0..colors-1.
+  const rawKey = src.transparentIndex;
+  let transparentIndex = null;
+  if (rawKey !== null && rawKey !== undefined && rawKey !== "") {
+    const k = Number(rawKey);
+    if (Number.isInteger(k) && k >= 0 && k < colors) transparentIndex = k;
+  }
+  const tex = { id, name, width, height, bpp, palette, pixels, transparentIndex, bank, offset };
   if (source) tex.source = source;
   return tex;
 }
@@ -216,6 +225,7 @@ export function serializeTexture(tex) {
     bpp: tex.bpp,
     palette: tex.palette.slice(),
     pixels: bytesToBase64(tex.pixels),
+    transparentIndex: tex.transparentIndex == null ? null : tex.transparentIndex,
     bank: tex.bank,
     offset: tex.offset,
   };
@@ -371,11 +381,13 @@ export function requantizeTexture(tex, bpp, width, height) {
   }
   const colors = paletteColorCount(nbpp);
   const q = quantizeRgba(rgba, nw, nh, colors);
+  const oldKey = tex.transparentIndex;
   return normalizeTexture({
     ...tex,
     width: nw, height: nh, bpp: nbpp,
     palette: q.palette.map((c) => "#" + c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join("")),
     pixels: q.pixels,
+    transparentIndex: oldKey != null && oldKey < colors ? oldKey : null,
   });
 }
 
@@ -388,6 +400,7 @@ export function textureFromRgba(rgba, width, height, bpp, overrides = {}) {
     width, height, bpp,
     palette: q.palette.map((c) => "#" + c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, "0")).join("")),
     pixels: q.pixels,
+    transparentIndex: overrides.transparentIndex,
     bank: overrides.bank == null ? 0 : overrides.bank,
     offset: overrides.offset == null ? 0 : overrides.offset,
   });
@@ -1335,7 +1348,7 @@ export function normalizeProject(raw) {
   if (Array.isArray(raw.meshes) && raw.meshes.length) {
     const textureIds = new Set(proj.textures.map((t) => t.id));
     proj.meshes = raw.meshes.map((m, i) => {
-      const mesh = makeMesh(String(m.name || ("mesh" + i)), clamp(Math.round(+m.slot) || 0, 0, 15));
+      const mesh = makeMesh(String(m.name || ("mesh" + i)), clamp(Math.round(+m.slot) || 0, 0, MAX_MESH_SLOTS - 1));
       if (Array.isArray(m.verts)) {
         mesh.verts = m.verts.map((v) => [
           clamp(Math.round(+v[0]) || 0, MIN_COORD, MAX_COORD),

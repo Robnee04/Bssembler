@@ -37,7 +37,7 @@
     </button>
     <button type="button" class="mode-tab" id="mode-texpoly" data-mode="texpoly" role="tab" aria-selected="false">
       <span class="mode-title">TEXPOLY texture</span>
-      <span class="mode-tag">ROM · 1/2/4 bpp</span>
+      <span class="mode-tag">ROM · 1/2/4/8 bpp</span>
       <span class="mode-desc">Banked ROM texture block · power-of-two 2..256 px · tiled &amp; shaded</span>
     </button>
   </nav>
@@ -100,6 +100,7 @@
                   <option value="1">1bpp · 2 colors</option>
                   <option value="2">2bpp · 4 colors</option>
                   <option value="4">4bpp · 16 colors</option>
+                  <option value="8">8bpp · 256 colors</option>
                 </select>
               </label>
             </div>
@@ -284,7 +285,7 @@
           </div>
 
           <div class="preview-block mode-only" data-for="texpoly">
-            <p class="hint">TEXPOLY textures are opaque, read directly from the active ROM bank, and wrap UVs with a bitmask. Preview tiles the texture and applies the same shade formula as TXCOL.</p>
+            <p class="hint">TEXPOLY textures are read directly from the active ROM bank and wrap UVs with a bitmask. Preview tiles the texture and applies the same shade formula as TXCOL; a color-key index shows as transparent (checker background).</p>
             <div class="preview-controls">
               <label class="slider-label">Shade
                 <input type="range" id="tp-shade" min="0" max="7" step="1" value="0">
@@ -487,6 +488,9 @@
               <label>ROM bank (0-255) <input type="number" id="tp-bank" min="0" max="255" step="1" value="0" inputmode="numeric"></label>
               <label>Bank offset (0-65535) <input type="number" id="tp-offset" min="0" max="65535" step="1" value="0" inputmode="numeric"></label>
             </div>
+            <div class="field-grid two">
+              <label>Color-key index (blank = opaque) <input type="number" id="tp-transparent" min="0" max="15" step="1" placeholder="opaque" inputmode="numeric" title="Palette index treated as transparent by textured meshes TEXMESHDEF/MESH/BILLB; blank keeps the texture opaque"></label>
+            </div>
             <div class="inline-note" id="tp-placement-msg" role="status"></div>
             <div id="tp-summary" class="stat-grid"></div>
             <p class="hint">Default block layout: <code>paletteOffset = 8</code>, <code>dataOffset = 8 + colors × 3</code>, then row-aligned pixels. Offset + block size must fit within the 64 KB bank.</p>
@@ -502,7 +506,7 @@
               <button type="button" class="btn" data-download="out-tp-hex" data-filename="texpoly-block.hex.txt">⇩ Download .txt</button>
               <button type="button" class="btn" id="dl-tp-bin">⇩ Download .bin</button>
             </div>
-            <p class="hint">8-byte header + palette + packed pixels. Header: <code>mode</code> (0=1bpp, 1=2bpp, 2=4bpp), <code>log2(width)</code>, <code>log2(height)</code>, <code>0</code>, <code>paletteOffset</code> u16 LE, <code>dataOffset</code> u16 LE. Pixels: rows byte-aligned and MSB-first.</p>
+            <p class="hint">8-byte header + palette + packed pixels. Header: byte 0 <code>mode</code> bits 0-1 (0=1bpp, 1=2bpp, 2=4bpp, 3=8bpp) with bit 7 = color-key enabled, <code>log2(width)</code>, <code>log2(height)</code>, byte 3 = transparent palette index when enabled (else 0), <code>paletteOffset</code> u16 LE, <code>dataOffset</code> u16 LE. Pixels: rows byte-aligned and MSB-first; 8bpp is 1 byte per texel. Color-keyed texels are discarded without writing color/depth in textured meshes (TEXMESHDEF/MESH/BILLB) and TEXPOLY.</p>
           </div>
         </section>
 
@@ -593,8 +597,8 @@
           <p><code>txcol(x, y0, y1, w, u, texAddru16, shade)</code> samples column <code>u</code> (clamped 0-15) and stretches it over inclusive <code>y0..y1</code> at width <code>w</code>. RAM block = exactly <strong>176 bytes</strong>: bytes 0-47 = 16 RGB palette triples; bytes 48-175 = 128 packed pixel bytes, 2 pixels/byte, <strong>high nibble = left pixel</strong>, row-major 16 rows × 8 bytes. Shade 0-7 uses exact factors <code>[256, 220, 184, 150, 118, 88, 62, 42]</code> with <code>min(255, round(channel × factor / 256))</code>. Opaque; ignores the current drawing color.</p>
         </article>
         <article class="help-item">
-          <h4>TEXPOLY <span class="badge">1/2/4 bpp · ROM</span></h4>
-          <p>Block lives in the active ROM bank (<code>romb(bank)</code>, 256 banks × 64 KB; reset returns to bank 0) at 16-bit offset <code>texAddr</code>. <strong>8-byte header</strong>: byte 0 mode (0=1bpp/2 colors, 1=2bpp/4, 2=4bpp/16), byte 1 <code>log2(width)</code>, byte 2 <code>log2(height)</code> (1-8 → 2..256), byte 3 reserved 0, bytes 4-5 paletteOffset u16 LE, bytes 6-7 dataOffset u16 LE (relative to block start). Palette = 2/4/16 RGB triples. Pixels: rows byte-aligned, MSB-first; 1bpp bit 7 = leftmost, 2bpp pixel 0 in bits 7-6, 4bpp high nibble = left. Default layout: paletteOffset 8, dataOffset 8 + colors×3. Opaque; shade 0-7 uses the same factors. <code>texpoly(triangleCount, vertexAddru16, texAddru16, shade)</code> reads vertices from RAM (8-byte records: x i16 LE, y i16 LE with 128 = 1 px; u u16 LE, v u16 LE with 16 = 1 texel) and wraps UVs by bitmask.</p>
+          <h4>TEXPOLY <span class="badge">1/2/4/8 bpp · ROM</span></h4>
+          <p>Block lives in the active ROM bank (<code>romb(bank)</code>, 256 banks × 64 KB; reset returns to bank 0) at 16-bit offset <code>texAddr</code>. <strong>8-byte header</strong>: byte 0 bits 0-1 = mode (0=1bpp/2 colors, 1=2bpp/4, 2=4bpp/16, 3=8bpp/256) with bit 7 = color-key transparency enabled, byte 1 <code>log2(width)</code>, byte 2 <code>log2(height)</code> (1-8 → 2..256), byte 3 = transparent palette index when bit 7 is set (0 otherwise), bytes 4-5 paletteOffset u16 LE, bytes 6-7 dataOffset u16 LE (relative to block start). Palette = 2/4/16/256 RGB triples. Pixels: rows byte-aligned, MSB-first; 1bpp bit 7 = leftmost, 2bpp pixel 0 in bits 7-6, 4bpp high nibble = left, 8bpp 1 byte per texel. Default layout: paletteOffset 8, dataOffset 8 + colors×3. Keyed texels are transparent (discarded, no depth write); shade 0-7 uses the same factors. <code>texpoly(triangleCount, vertexAddru16, texAddru16, shade)</code> reads vertices from RAM (8-byte records: x i16 LE, y i16 LE with 128 = 1 px; u u16 LE, v u16 LE with 16 = 1 texel) and wraps UVs by bitmask.</p>
         </article>
         <article class="help-item shortcuts">
           <h4>Keyboard shortcuts</h4>
@@ -622,7 +626,7 @@
             <li>Everything runs offline in the browser: no CDN, no p5.js, no network requests. Copy buttons use the clipboard with a fallback; downloads use Blob URLs.</li>
             <li>Mode, grids, palettes, tool settings and export fields autosave to <code>localStorage["bsAssetEditor"]</code>. No other localStorage keys are read or written.</li>
             <li>Export order for TEXPOLY: design the tile → download the <code>.bsrom</code> → import it in the emulator ROM panel → use the generated <code>romb</code>/<code>texpoly</code> snippet with your RAM vertex table.</li>
-            <li>PNG import supports a 1bpp threshold or Floyd-Steinberg dither, or nearest-palette / luminance mapping for 2/4/16-color modes.</li>
+            <li>PNG import supports a 1bpp threshold or Floyd-Steinberg dither, or nearest-palette / luminance mapping for 2/4/16/256-color modes.</li>
           </ul>
         </article>
       </div>
