@@ -21,6 +21,7 @@ export const COMPILER_ARGS = {
   SIN16: 2, COS16: 2, TIME16: 1, FRAME16: 1, OCLK: 1, FPS16: 1, RAMH16: 1,
   FONT: 1, ROMB: 1, MESHDEF: 5, SCENE: 6, MESH: 8, MSHOW: 0, RECT: 4, TXCOL: 7,
   HALT: 0, TEXPOLY: 4, TEXMESHDEF: 8, BILLB: 5, FOG: 5,
+  PATCH: 2, PTAB: 1,
 };
 
 function ensureParserArgs() {
@@ -41,6 +42,7 @@ const COMPILER_FORCED_U16 = {
   TEXMESHDEF: [1, 2, 3, 4, 5, 7],
   BILLB: [1, 2, 3, 4],
   FOG: [3, 4],
+  PTAB: [0],
 };
 
 const INSTRUCTION_DATA = [
@@ -2861,6 +2863,56 @@ const INSTRUCTION_DATA = [
     "bssembly": "SNDC channel note octave duration",
     "description": "Plays a note on a specific channel (0-4) using that channel’s current waveform. duration is measured in 10 ms steps, so 50 is 500 ms. Playing another note on the same channel fades out the previous voice and reuses the channel. Invalid channels and a duration of 0 are ignored.",
     "note": "Note 9 at octave 4 is A4 (440 Hz). Each octave doubles the frequency, and each step in note is one semitone. Channel waveform 3 is band-passed noise centered on the note frequency."
+  },
+  {
+    "name": "PATCH",
+    "id": "patch",
+    "category": "Sound",
+    "opcode": 106,
+    "operands": "Opcode 106 ? 2 operands",
+    "legacy": false,
+    "argCount": 2,
+    "variadic": false,
+    "params": [
+      {
+        "name": "channel",
+        "type": "u8"
+      },
+      {
+        "name": "preset",
+        "type": "u8"
+      }
+    ],
+    "signature": "patch(channel, preset)",
+    "bscriptForms": [
+      "patch(channel, preset)"
+    ],
+    "bssembly": "PATCH channel preset",
+    "description": "Assigns a shared sound preset to a channel for its next notes. Preset 0 restores the built-in default (instant full volume, no envelope, 50% square duty, channel waveform). Presets 1 and up read 7-byte records from the shared table selected by PTAB. PATCH changes future notes only; a note already sounding is not modified. Invalid channels and missing preset IDs are ignored.",
+    "note": "Record layout at table base + 1 + (preset - 1) * 7: waveform override (0-4, or 255 to keep the channel's WAVE setting), attack, decay, sustain, release, volume, pulse width. Attack/decay/release are in 10 ms ticks; sustain, volume and pulse width are 0-255 (pulse width 128 is 50% and values clamp to 1-254; it only affects square waveform 0). Reset/Execute restores preset 0 on every channel and clears the table address."
+  },
+  {
+    "name": "PTAB",
+    "id": "ptab",
+    "category": "Sound",
+    "opcode": 107,
+    "operands": "Opcode 107 ? 1 operand",
+    "legacy": false,
+    "argCount": 1,
+    "variadic": false,
+    "params": [
+      {
+        "name": "baseAddress",
+        "type": "u16"
+      }
+    ],
+    "signature": "ptab(baseAddress)",
+    "bscriptForms": [
+      "ptab(baseAddress)"
+    ],
+    "bssembly": "PTAB baseAddress",
+    "description": "Sets the RAM byte address of the shared sound preset table used by PATCH. The table starts with a count byte (0-255), followed by count 7-byte preset records for preset IDs 1..count. Preset 0 is built into the emulator and needs no table. The table is read when PATCH runs, so it can be built or overwritten at runtime; Reset/Execute clears the table address.",
+    "note": "In Bscript, baseAddress literals convert to u16 automatically and u16 variables work. Use put16 to build a table in RAM or ipt16 to copy one from ROM. Invalid or empty tables make non-zero PATCH IDs do nothing; PATCH(channel, 0) still works without a table."
   },
   {
     "name": "SND",

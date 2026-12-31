@@ -100,6 +100,7 @@ const U16_ARG_INSTRUCTIONS = {
   'TEXMESHDEF': [1, 2, 3, 4, 5, 7],
   'BILLB': [1, 2, 3, 4],
   'FOG': [3, 4],
+  'PTAB': [0],
 };
 
 export class Bssemblygen {

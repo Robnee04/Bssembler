@@ -1,5 +1,5 @@
 const addResourcesToCache = async (resources) => {
-  const cache = await caches.open("v12");
+  const cache = await caches.open("v13");
   await cache.addAll(resources);
 };
 
@@ -36,7 +36,7 @@ self.addEventListener("install", (event) => {
 });
 
 const putInCache = async (request, response) => {
-  const cache = await caches.open("v12");
+  const cache = await caches.open("v13");
   await cache.put(request, response);
 };
 

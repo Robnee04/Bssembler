@@ -32,8 +32,8 @@ async function main() {
   // 1. Instruction metadata
   // -------------------------------------------------------------------------
   const instructions = core.getInstructionList();
-  eq(instructions.length, 107, "metadata includes every reference entry");
-  eq(new Set(instructions.map(i => i.name)).size, 107, "instruction names are unique");
+  eq(instructions.length, 109, "metadata includes every reference entry");
+  eq(new Set(instructions.map(i => i.name)).size, 109, "instruction names are unique");
   for (const name of Object.keys(core.COMPILER_ARGS)) {
     ok(!!core.getInstruction(name), `metadata covers compiler mnemonic ${name}`);
   }
@@ -55,6 +55,14 @@ async function main() {
   eq(core.getInstruction("RGB").params.map(p => p.type), ["u8", "u8", "u8"]);
   eq(core.getInstruction("WAVE").params.map(p => p.name), ["channel", "waveform"]);
   eq(core.getInstruction("SNDC").argCount, 4);
+  const patchMeta = core.getInstruction("PATCH");
+  eq(patchMeta.opcode, 106);
+  eq(patchMeta.category, "Sound");
+  eq(patchMeta.params.map(p => p.name), ["channel", "preset"]);
+  const ptabMeta = core.getInstruction("PTAB");
+  eq(ptabMeta.opcode, 107);
+  eq(ptabMeta.category, "Sound");
+  eq(ptabMeta.params.map(p => p.type), ["u16"]);
   eq(core.getInstruction("ADD16").params.map(p => p.type), ["u16", "u16", "u16"]);
   eq(core.getInstruction("MUL16"), null);
   const meshdef = core.getInstruction("MESHDEF");

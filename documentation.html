@@ -200,14 +200,14 @@
               <tr><td><strong>ROM</strong></td><td>16 MB total: 256 banks &times; 64 KB (65536 bytes each). The active bank is selected by <code>ROMB</code>.</td></tr>
               <tr><td><strong>Screen</strong></td><td>256 &times; 256 pixels (65536 pixels), 24-bit RGB color. The framebuffer is persistent; programs clear it explicitly with <code>CLB</code>.</td></tr>
               <tr><td><strong>Color</strong></td><td>24-bit arbitrary color via <code>RGB</code>, or 16 fixed palette entries via <code>COL</code> (indices 0-15).</td></tr>
-              <tr><td><strong>Sound</strong></td><td>5 voices / channels with square, sawtooth, triangle, noise and sine waveforms, played through Web Audio.</td></tr>
+              <tr><td><strong>Sound</strong></td><td>5 voices / channels with square, sawtooth, triangle, noise and sine waveforms, plus shared preset patches (ADSR envelope, volume, pulse width and optional wave override) selected with <code>PATCH</code>/<code>PTAB</code>, played through Web Audio.</td></tr>
               <tr><td><strong>Input</strong></td><td>Keyboard key states, mouse position and buttons, and browser Gamepad API buttons/axes.</td></tr>
               <tr><td><strong>Timers</strong></td><td>A 16-bit millisecond counter (<code>TIME16</code>) and a 16-bit rendered-frame counter (<code>FRAME16</code>), both starting at 0 on reset/execute, advancing in real time or rendered frames, and wrapping at 65536 (about every 65.5 seconds for milliseconds and about every 18 minutes at 60 FPS for frames).</td></tr>
             </tbody>
           </table>
         </div>
         <div class="note">
-          <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
+          <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments, channel patches, preset table address and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
           <p>The visible canvas framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. The 3D mesh slots and the software 3D framebuffer/depth buffer and camera state <strong>are</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it.</p>
         </div>
       </section>
@@ -597,6 +597,22 @@ txt16(8, 24, 512u16, 2u16)</code></pre>
         <p>
           By default each channel uses its own matching waveform, so one of each wave can play at the same time. Use <code>wave(channel, waveform)</code> to change which waveform a channel will use for its next notes. Use <code>sndc(channel, note, octave, duration)</code> to play a note on a channel. Playing another note on a channel fades out its current voice and reuses that channel. A channel&rsquo;s wave setting only affects notes started after the <code>wave</code> instruction. Channels and wave types outside 0-4, and a duration of 0, are ignored.
         </p>
+        <p>
+          <strong>Sound patches (optional):</strong> <code>patch(channel, preset)</code> assigns a shared preset to a channel for its next notes, exactly like <code>wave</code>. Preset <code>0</code> is built in and reproduces the original voice (instant full volume, no envelope, 50% square, channel waveform). Presets <code>1</code> and up are 7-byte records in a table whose RAM byte address is set with <code>ptab(baseAddress)</code>: count byte at base, then each record <code>[wave, attack, decay, sustain, release, volume, pulseWidth]</code>. <code>wave</code> is 0-4 or 255 to keep the channel&rsquo;s <code>WAVE</code> setting; attack/decay/release are in 10&nbsp;ms ticks; sustain, volume and pulse width are 0-255 (pulse width 128 is 50%, clamped to 1-254, and only affects square wave 0). A note that changes no preset costs nothing extra: a channel <code>PATCH</code> is 3 bytes only when changed, and a packed tracker note adds at most one patch byte on the rows where the preset changes. Reset/Execute restores preset 0 on every channel and clears the table address.
+        </p>
+        <pre><code>; shared table at RAM 512: 1 preset = plucky square
+put16(1, 512u16)      ; count
+put16(0, 513u16)      ; wave override 0 = square
+put16(2, 514u16)      ; attack  2 ticks
+put16(8, 515u16)      ; decay   8 ticks
+put16(140, 516u16)    ; sustain level
+put16(10, 517u16)     ; release 10 ticks
+put16(210, 518u16)    ; volume
+put16(96, 519u16)     ; pulse width (narrower than 50%)
+ptab(512u16)
+patch(1, 1)           ; channel 1 uses preset 1 from now on
+sndc(1, 4, 4, 25)     ; E4 pluck, 250 ms + release
+patch(1, 0)           ; back to the built-in default voice</code></pre>
         <pre><code>wave(0, 2) ; channel 0 -&gt; triangle
 wave(1, 0) ; channel 1 -&gt; square
 wave(2, 4) ; channel 2 -&gt; sine
@@ -612,23 +628,23 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
           Sound starts through Web Audio when the first valid note plays. If the audio context is suspended, starting a valid note resumes it; ignored calls do not. The Volume slider sets the gain for voices started after you move it; notes already playing keep the volume they started with.
         </div>
         <p>
-          <strong>Sound Studio:</strong> open <a href="./soundEditor/">Sound studio</a> (also linked from the main page&rsquo;s Reference panel) to write tracker music and SFX banks for this five-voice hardware. The tracker has five channel columns, per-channel default waveforms, per-note waveform overrides, 10&nbsp;ms tick durations, patterns with an order list and loop, and an order/ring display so notes that outlast their row stay visible. The SFX Bank layers note events across channels with relative delays, gives each effect a priority (0&ndash;255, higher wins), warns when events share a channel and delay or steal a channel marked Music, and auditions through the same oscillator and noise math as the emulator. A shared Web Audio preview engine matches the emulator&rsquo;s note frequency (<code>440 &times; 2<sup>(octave-4)+(note-9)/12</sup></code>), waveform types, band-passed noise, retrigger fade and fixed-at-start volume.
+          <strong>Sound Studio:</strong> open <a href="./soundEditor/">Sound studio</a> (also linked from the main page&rsquo;s Reference panel) to write tracker music and SFX banks for this five-voice hardware. The tracker has five channel columns, per-channel default waveforms, per-note waveform overrides, 10&nbsp;ms tick durations, patterns with an order list and loop, and an order/ring display so notes that outlast their row stay visible. The SFX Bank layers note events across channels with relative delays, gives each effect a priority (0&ndash;255, higher wins), warns when events share a channel and delay or steal a channel marked Music, and auditions through the same oscillator and noise math as the emulator. A shared Web Audio preview engine matches the emulator&rsquo;s note frequency (<code>440 &times; 2<sup>(octave-4)+(note-9)/12</sup></code>), waveform types, band-passed noise, retrigger fade and fixed-at-start volume, plus the shared preset patches (envelope, volume-level scaling and pulse-width duty).
         </p>
         <p>
-          Sound Studio projects save as <code>.bssound.json</code> (and autosave in the browser). Exports use only existing instructions and never require new opcodes:
+          Sound Studio projects save as <code>.bssound.json</code> (and autosave in the browser). Projects without presets export the original byte-identical format using only the original instructions. Projects with presets add the shared 7-byte preset table to the end of packed data (1-byte count + 7 bytes per preset), emit <code>ptab</code> once at init, add a third patch-change mask byte per tracker row and a patch byte only on changed notes, and use 6-byte SFX events instead of 5:
         </p>
         <ul>
           <li><strong>Standalone song (.bs):</strong> a runnable program with the packed pattern data embedded after <code>EXT</code>/<code>BMP</code> (so it loads with the binary), addresses computed automatically, <code>ramh16</code> added when needed, and <code>oclk(1)</code> enabled so the row loop keeps time with <code>dly</code>.</li>
           <li><strong>Reusable player + ROM data (.bs + .bsrom):</strong> a pasteable init and <code>_snd_tick</code> routine plus a sparse BSROM image. Import the <code>.bsrom</code>, paste the block before your program code, then call <code>_snd_tick</code> once per step using <code>psh(3)</code>/<code>jmp(to:_snd_tick)</code>. Init copies the tables to a configurable RAM base with <code>romb</code>/<code>ipt16</code>; the manifest lists reserved variable names, RAM ranges, pattern addresses and the packed layout.</li>
           <li><strong>Song data / SFX data + loader:</strong> raw packed bytes in <code>.bin</code> and <code>.bsrom</code> form plus a loader snippet and manifest for your own playback or SFX scheduler, including non-blocking event tables.</li>
-          <li><strong>Non-blocking SFX scheduler (.bs + .bsrom):</strong> a reusable priority mixer using only <code>WAVE</code>, <code>SNDC</code>, <code>TIME16</code>, <code>PUT16</code>/<code>RET16</code>, <code>IPT16</code>/<code>ROMB</code> and control flow (no <code>DLY</code> and no new opcodes). Set <code>_snd_sfx_id</code> and call <code>_snd_sfx_play</code> to request an effect; call <code>_snd_sfx_tick</code> once per frame. Up to 4 effects run concurrently; priorities preempt the lowest slot when full and a per-channel guard stops lower-priority events from cutting a higher-priority voice. The export includes the scheduler data (<code>.bsrom</code>/<code>.bin</code>) with per-SFX priority records, manifest, RAM/ROM placement options and warnings.</li>
-          <li><strong>Callable SFX bank (.bs):</strong> <code>_snd_sfx_play</code> (select an ID in <code>_snd_sfx_id</code>) and <code>_snd_sfx_0..N</code> routines; delayed events use blocking <code>dly</code>. <strong>Direct snippets</strong> emit readable <code>wave</code>/<code>sndc</code> calls for one pattern or effect.</li>
+          <li><strong>Non-blocking SFX scheduler (.bs + .bsrom):</strong> a reusable priority mixer using <code>WAVE</code>, <code>SNDC</code>, <code>TIME16</code>, <code>PUT16</code>/<code>RET16</code>, <code>IPT16</code>/<code>ROMB</code>, optional <code>PTAB</code>/<code>PATCH</code> and control flow (no <code>DLY</code>). Set <code>_snd_sfx_id</code> and call <code>_snd_sfx_play</code> to request an effect; call <code>_snd_sfx_tick</code> once per frame. Up to 4 effects run concurrently; priorities preempt the lowest slot when full and a per-channel guard stops lower-priority events from cutting a higher-priority voice. The export includes the scheduler data (<code>.bsrom</code>/<code>.bin</code>) with per-SFX priority records, manifest, RAM/ROM placement options and warnings.</li>
+          <li><strong>Callable SFX bank (.bs):</strong> <code>_snd_sfx_play</code> (select an ID in <code>_snd_sfx_id</code>) and <code>_snd_sfx_0..N</code> routines; delayed events use blocking <code>dly</code>. <strong>Direct snippets</strong> emit readable <code>wave</code>/<code>sndc</code> calls (and table setup plus <code>patch</code> calls when presets are used) for one pattern or effect.</li>
         </ul>
         <p>
           <strong>Direct handoff:</strong> <em>Send to main editor</em> in the Export workspace loads the generated Bscript (and its <code>.bsrom</code> when present) directly in a new main-editor tab; <em>Attach in main</em> adds the current <code>.bssound.json</code> project as an asset to the current main project without replacing its source. Both use a one-shot <code>bsMainEditorHandoff</code> localStorage payload consumed on <code>?handoff=1</code>; imported text is treated as data only.
         </p>
         <p>
-          Packed songs reset each channel to the project default waveform at every pattern entry, so patterns are reusable regardless of order. Within a pattern, a note&rsquo;s waveform override carries forward until another override or a note using channel default. <code>examples/sound_demo.bs</code> is a generated standalone example built from the built-in <em>Neon Drive</em> demo project. Remember the hardware limits: no per-note volume, envelope, duty cycle, vibrato, pitch bend, true note-off or arbitrary waveforms; a rest does not stop a ringing note, and durations longer than 255 ticks (2.55&nbsp;s) must be split or shortened.
+          Packed songs reset each channel to the project default waveform and default patch at every pattern entry, so patterns are reusable regardless of order. Within a pattern, a note&rsquo;s waveform or patch override carries forward until another override or a note using channel default. <code>examples/sound_demo.bs</code> is a generated standalone example built from the built-in <em>Neon Drive</em> demo project. Remember the hardware limits: still no vibrato, pitch bend, true note-off or arbitrary user waveforms; envelopes and pulse width come from shared presets rather than per-note data, and durations longer than 255 ticks (2.55&nbsp;s) must be split or shortened.
         </p>
       </section>
 
@@ -829,8 +845,8 @@ BANK 2 128
         <ul><li><a href="#op-romb">ROMB</a></li><li><a href="#op-ipt16">IPT16</a></li><li><a href="#op-xpt16">XPT16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Sound <span>3 entries</span></h3>
-        <ul><li><a href="#op-wave">WAVE</a></li><li><a href="#op-sndc">SNDC</a></li><li><a href="#op-snd">SND</a></li></ul>
+        <h3>Sound <span>5 entries</span></h3>
+        <ul><li><a href="#op-wave">WAVE</a></li><li><a href="#op-sndc">SNDC</a></li><li><a href="#op-snd">SND</a></li><li><a href="#op-patch">PATCH</a></li><li><a href="#op-ptab">PTAB</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Output <span>2 entries</span></h3>
@@ -2433,6 +2449,40 @@ wave(1, 0) ; channel 1 -&gt; square</code></pre>
         <pre><code data-lang="bscript">wave(0, 2) ; channel 0 -&gt; triangle
 sndc(0, 0, 3, 50) ; C3 triangle, 500 ms
 sndc(1, 4, 4, 25) ; E4 on channel 1, 250 ms</code></pre>
+      </article>
+
+      <article class="op-card" id="op-patch">
+        <div class="op-card-head">
+          <h4><code class="op-name">PATCH</code></h4>
+          <span class="op-meta">Opcode 106 &middot; 2 operands</span>
+        </div>
+        <p>Assigns a shared sound preset to one of the five channels for its next notes. Preset 0 restores the built-in default (instant full volume, no envelope, 50% square, channel waveform). Presets 1 and up read 7-byte records from the table selected by <code>PTAB</code>: wave override (0-4 or 255 to keep the channel&rsquo;s <code>WAVE</code>), attack, decay, sustain, release, volume and pulse width. Invalid channels, missing preset IDs or a missing table are ignored. <code>PATCH</code> changes only future notes; a sounding voice is not modified.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>patch(channel, preset)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PATCH channel preset</code></dd></div>
+        </dl>
+        <p class="op-note">Attack, decay and release are in 10&nbsp;ms ticks; sustain and volume are 0-255 levels; pulse width 0-255 uses 128 for 50% and clamps to 1-254 for square waveform 0. Reset/Execute restores preset 0 on every channel and clears the table address.</p>
+        <pre><code data-lang="bscript">; table at RAM 512 with one preset (see PTAB layout)
+patch(1, 1) ; channel 1 uses preset 1 from now on
+sndc(1, 4, 4, 25)
+patch(1, 0) ; back to built-in default</code></pre>
+      </article>
+
+      <article class="op-card" id="op-ptab">
+        <div class="op-card-head">
+          <h4><code class="op-name">PTAB</code></h4>
+          <span class="op-meta">Opcode 107 &middot; 1 operand</span>
+        </div>
+        <p>Sets the RAM byte address of the shared sound preset table used by <code>PATCH</code>. Byte +0 is the preset count (0-255), followed by that many 7-byte records for preset IDs 1..count in order: wave override, attack, decay, sustain, release, volume, pulse width. Preset 0 is built in and needs no table. The table is read when <code>PATCH</code> runs, so it can be built with <code>put16</code> or copied from ROM; Reset/Execute clears the address.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>ptab(baseAddress)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>PTAB baseAddress</code></dd></div>
+        </dl>
+        <p class="op-note">In Bscript <code>baseAddress</code> literals convert to <code>u16</code> automatically and <code>u16</code> variables work. Keep the table clear of the loaded program/binary and within configured RAM; out-of-range reads return 0.</p>
+        <pre><code data-lang="bscript">put16(1, 512u16) ; preset count
+; 7 record bytes at 513..519: wave, A, D, S, R, vol, PW
+ptab(512u16)
+patch(0, 1)</code></pre>
       </article>
 
       <article class="op-card" id="op-snd">

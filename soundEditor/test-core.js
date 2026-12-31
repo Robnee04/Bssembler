@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const core = require('./sound-core.js');
+const { PreviewEngine } = require('./sound-engine.js');
 
 function makeBigProject() {
   let big = core.createProject();
@@ -211,6 +212,169 @@ async function main() {
   let threw = false;
   try { core.encodeBsrom(new Uint8Array(10), { bank: 0, offset: 65530 }); } catch (e) { threw = true; }
   ok(threw, 'BSROM rejects overflow');
+
+  // Shared sound preset patches: optional and only change the packed format
+  // when the project actually defines presets.
+  const patchProject = core.normalizeProject({
+    title: 'Patch Test',
+    rowsPerPattern: 4,
+    stepTicks: 10,
+    loop: false,
+    channelWaves: [0, 1, 2, 3, 4],
+    patches: [
+      { id: 'pluck', name: 'Pluck', wave: 0, attack: 2, decay: 10, sustain: 120, release: 8, volume: 220, pulseWidth: 96 },
+      { id: 'pad', name: 'Pad', wave: 2, attack: 30, decay: 20, sustain: 180, release: 40, volume: 160, pulseWidth: 999 },
+    ],
+    channelPatches: [0, 1, 0, 0, 0],
+    patterns: [{
+      id: 'p1', name: 'A', rows: [
+        [core.makeCell(0, 4, 20, null, 2), core.makeCell(4, 4, 20, null, 0), null, null, null],
+        [core.makeCell(2, 4, 20, null, 0), core.makeCell(5, 4, 20, null, 1), null, null, null],
+        [core.makeCell(4, 4, 20, null, 1), null, null, null, null],
+        [null, null, null, null, null],
+      ],
+    }],
+    order: ['p1'],
+    sfx: [{
+      id: 's1', name: 'Zap', priority: 99,
+      events: [
+        { delay: 0, channel: 1, note: 7, octave: 5, duration: 10, wave: 0, patch: 2 },
+        { delay: 2, channel: 1, note: 9, octave: 5, duration: 10, wave: 0, patch: 0 },
+      ],
+    }],
+  });
+  const addedPatch = core.newPatch(patchProject);
+  ok(addedPatch.id && !patchProject.patches.some((p) => p.id === addedPatch.id), 'newPatch generates a unique id');
+  eq(patchProject.patches.length, 2);
+  eq(patchProject.patches[1].pulseWidth, 254);
+  eq(patchProject.channelPatches, [0, 1, 0, 0, 0]);
+  eq(patchProject.patterns[0].rows[0][0].patch, 2);
+  eq(patchProject.sfx[0].events[0].patch, 2);
+  const clearedPatches = core.normalizeProject({
+    patches: [],
+    patterns: [{ id: 'a', rows: [[core.makeCell(0, 4, 5, null, 7)]] }],
+    sfx: [{ id: 'x', events: [{ delay: 0, channel: 0, note: 0, octave: 4, duration: 5, patch: 3 }] }],
+  });
+  eq(clearedPatches.patterns[0].rows[0][0].patch, null);
+  eq(clearedPatches.sfx[0].events[0].patch, null);
+  const patchSong = core.packSong(patchProject);
+  eq(patchSong.usesPatches, true);
+  eq(patchSong.presetTableLength, 15);
+  eq(patchSong.presetTableOffset, patchSong.patternStreamOffset + patchSong.patternOffsets[1]);
+  eq(Array.from(patchSong.bytes.slice(patchSong.presetTableOffset)), [
+    2, 0, 2, 10, 120, 8, 220, 96,
+    2, 30, 20, 180, 40, 160, 254,
+  ]);
+  eq(Array.from(patchSong.patterns[0].bytes), [
+    3, 0, 3, 64, 20, 2, 68, 20, 0,
+    3, 0, 3, 66, 20, 0, 69, 20, 1,
+    1, 0, 1, 68, 20, 1,
+    0, 0, 0,
+  ]);
+  const patchSfx = core.packSfxBank(patchProject);
+  eq(patchSfx.eventBytes, 6);
+  eq(patchSfx.bytes.length, 1 + 2 * 2 + 2 * 6 + 15);
+  eq(Array.from(patchSfx.bytes.slice(5)), [0, 1, 87, 10, 0, 2, 2, 1, 89, 10, 0, 0, 2, 0, 2, 10, 120, 8, 220, 96, 2, 30, 20, 180, 40, 160, 254]);
+  eq(patchSfx.presetTableOffset, 17);
+  const patchSched = core.packSfxScheduler(patchProject);
+  eq(patchSched.eventBytes, 6);
+  eq(patchSched.presetTableOffset, 15);
+  eq(Array.from(patchSched.bytes), [
+    1, 99, 2, 0, 1, 87, 10, 0, 2, 2, 1, 89, 10, 0, 0,
+    2, 0, 2, 10, 120, 8, 220, 96, 2, 30, 20, 180, 40, 160, 254,
+  ]);
+  const patchKinds = [
+    ['direct-pattern', { patternId: 'p1' }],
+    ['direct-sfx', { sfxId: 's1' }],
+    ['sfx-bank', {}],
+    ['sfx-scheduler', {}],
+    ['sfx-data', {}],
+    ['song-data', {}],
+    ['song-player', {}],
+    ['song-standalone', {}],
+  ];
+  const patchBuilt = {};
+  for (const [kind, opts] of patchKinds) {
+    const result = await core.exportProject(patchProject, kind, opts);
+    ok(result.ok, 'patch ' + kind + ' exports: ' + (result.error || ''));
+    patchBuilt[kind] = result;
+    if (result.text) {
+      const compiled = await core.assembleBscript(result.text);
+      ok(compiled.bytes.length > 0, 'patch ' + kind + ' compiles');
+    }
+  }
+  ok(/ptab\(3200\)/.test(patchBuilt['direct-pattern'].text), 'direct pattern initializes preset table');
+  ok(/patch\(0, 2\)/.test(patchBuilt['direct-pattern'].text), 'direct pattern emits patch changes');
+  ok(/patch\(1, 2\)/.test(patchBuilt['direct-sfx'].text), 'direct sfx emits event patch');
+  ok(/ptab\(3234\)/.test(patchBuilt['song-player'].text), 'song player sets base-relative preset table');
+  ok(/patch\(_snd_patch\)/.test(patchBuilt['song-player'].text) || /patch\(\d+, _snd_patch\)/.test(patchBuilt['song-player'].text), 'song player applies packed patch changes');
+  ok(/patch\(_snd_sfx_ev_ch, _snd_sfx_ev_patch\)/.test(patchBuilt['sfx-scheduler'].text), 'scheduler applies event patch byte');
+  const patchStandalone = patchBuilt['song-standalone'];
+  eq(patchStandalone.summary.dataBytes, patchSong.bytes.length);
+  eq(Array.from(patchStandalone.binary.slice(patchStandalone.summary.dataStart)), Array.from(patchSong.bytes));
+  ok(patchStandalone.text.includes('ptab(' + (patchStandalone.summary.dataStart + patchSong.presetTableOffset) + ')'), 'standalone points ptab at embedded table');
+  const patchAsm = await core.assembleBscript('ptab(3200)\npatch(2, 1)\nsndc(2, 9, 4, 10)\n');
+  ok(/\bPTAB\b/.test(patchAsm.bssembly) && /\bPATCH\b/.test(patchAsm.bssembly), 'Bscript compiles ptab/patch mnemonics');
+
+  // Preview engine mirrors preset envelopes, wave override and pulse width
+  {
+    const engine = new PreviewEngine();
+    const notes = [];
+    let periodic = 0;
+    const ctx = {
+      currentTime: 10,
+      sampleRate: 44100,
+      destination: {},
+      createGain() {
+        const node = { events: [], connect() {}, disconnect() {} };
+        node.gain = {
+          setValueAtTime(v, t) { node.events.push(['set', v, t]); },
+          linearRampToValueAtTime(v, t) { node.events.push(['ramp', v, t]); },
+          cancelScheduledValues() {},
+          cancelAndHoldAtTime() {},
+        };
+        return node;
+      },
+      createOscillator() {
+        const node = {
+          type: 'sine', frequency: { value: 0 }, connect() {}, disconnect() {},
+          setPeriodicWave() { node.type = 'periodic'; periodic++; },
+          start() {}, stop() {},
+        };
+        notes.push(node);
+        return node;
+      },
+      createPeriodicWave(real, imag) { return { real, imag }; },
+    };
+    engine.ctx = ctx;
+    engine.setVolume(0.2);
+    engine.setPatches([
+      { wave: 0, attack: 2, decay: 8, sustain: 140, release: 10, volume: 210, pulseWidth: 96 },
+      { wave: null, attack: 0, decay: 0, sustain: 255, release: 0, volume: 255, pulseWidth: 128 },
+    ]);
+    eq(engine.schedulePatch(2, 99), false, 'preview rejects missing preset');
+    eq(engine.schedulePatch(2, 1), true);
+    const voice = engine.scheduleNote(2, 4, 4, 10, 10);
+    ok(voice && voice.wave === 0, 'preview applies preset wave override');
+    eq(notes[notes.length - 1].type, 'periodic', 'preview uses a custom pulse wave');
+    eq(periodic, 1);
+    eq(voice.endTime, 10.2, 'preview extends voice by release time');
+    const events = engine.voices[engine.voices.length - 1].gain.events;
+    ok(events[0][0] === 'set' && events[0][1] === 0 && Math.abs(events[0][2] - 10) < 1e-9);
+    ok(events.some(e => e[0] === 'ramp' && Math.abs(e[1] - 0.2 * 210 / 255) < 1e-9 && Math.abs(e[2] - 10.02) < 1e-9), 'preview attack ramp');
+    ok(events.some(e => e[0] === 'ramp' && Math.abs(e[1] - 0.2 * 210 / 255 * 140 / 255) < 1e-9 && Math.abs(e[2] - 10.1) < 1e-9), 'preview decay to sustain');
+    ok(events.some(e => e[0] === 'ramp' && Math.abs(e[1]) < 1e-9 && Math.abs(e[2] - 10.2) < 1e-9), 'preview release ramp');
+    eq(engine.schedulePatch(2, 0), true);
+    const voice2 = engine.scheduleNote(2, 4, 4, 10, 20);
+    ok(voice2 && voice2.wave === 2, 'preview patch 0 restores channel wave');
+    eq(notes[notes.length - 1].type, 'triangle');
+    eq(voice2.endTime, 20.1);
+    engine.schedulePatch(2, 2);
+    const voice3 = engine.scheduleNote(2, 4, 4, 10, 30);
+    ok(voice3 && voice3.wave === 2, 'preview null wave override keeps channel wave');
+    engine.resetPatches();
+    eq(engine.patchForChannel(2), 0);
+  }
 
   // All demo exports build and compile
   const kinds = [

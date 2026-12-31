@@ -992,6 +992,8 @@ const ARGs = {
   'TEXMESHDEF': 8,
   'BILLB': 5,
   'FOG': 5,
+  'PATCH': 2,
+  'PTAB': 1,
 }
 
 const CMDs = Object.keys(ARGs);

@@ -87,6 +87,7 @@
     entryOctave: 4,
     entryDuration: 10,
     entryWave: null,
+    entryPatch: null,
     exportKind: 'song-standalone',
     exportPatternId: null,
     exportSfxId: null,
@@ -242,6 +243,12 @@
     } else {
       var ew = Number(src.entryWave);
       ui.entryWave = Number.isFinite(ew) ? clampNumber(ew, 0, 4, 0) : null;
+    }
+    if (src.entryPatch === null || src.entryPatch === undefined || src.entryPatch === 'default') {
+      ui.entryPatch = null;
+    } else {
+      var ep = Number(src.entryPatch);
+      ui.entryPatch = Number.isFinite(ep) ? clampNumber(ep, 0, 255, 0) : null;
     }
     var ek = typeof src.exportKind === 'string' && EXPORT_KINDS[src.exportKind] ? src.exportKind : 'song-standalone';
     ui.exportKind = ek;
@@ -523,6 +530,8 @@
     }
     var ctx = engine.ctx;
     engine.resetWaves(project.channelWaves);
+    engine.setPatches(project.patches);
+    engine.resetPatches();
     playback = {
       mode: 'tracker',
       nextTime: ctx.currentTime + 0.07,
@@ -567,6 +576,7 @@
       var row = Math.min(playback.row, project.rowsPerPattern - 1);
       if (playback.row === 0) {
         for (var c = 0; c < Core.SOUND_CHANNELS; c++) engine.scheduleWave(c, project.channelWaves[c]);
+        for (var pc = 0; pc < Core.SOUND_CHANNELS; pc++) engine.schedulePatch(pc, project.channelPatches[pc] || 0);
       }
       var cells = pattern.rows[row] || [];
       for (var ch = 0; ch < Core.SOUND_CHANNELS; ch++) {
@@ -574,6 +584,8 @@
         if (!cell) continue;
         var desired = cell.wave == null ? project.channelWaves[ch] : cell.wave;
         if (desired !== engine.waveForChannel(ch)) engine.scheduleWave(ch, desired);
+        var desiredPatch = cell.patch == null ? (project.channelPatches[ch] || 0) : cell.patch;
+        if (desiredPatch !== engine.patchForChannel(ch)) engine.schedulePatch(ch, desiredPatch);
         engine.scheduleNote(ch, cell.note, cell.octave, cell.duration, playback.nextTime);
       }
       playback.rowsQueue.push({
@@ -647,14 +659,17 @@
       return;
     }
     var start = ctx.currentTime + 0.05;
+    engine.setPatches(project.patches);
     var events = sortedSfxEvents(sfx);
     var maxEnd = start;
     var maxTicks = 1;
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
       var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
+      var evPatch = ev.patch == null ? (project.channelPatches[ev.channel] || 0) : ev.patch;
       var t = start + ev.delay * 0.01;
       engine.scheduleWave(ev.channel, wave);
+      engine.schedulePatch(ev.channel, evPatch);
       engine.scheduleNote(ev.channel, ev.note, ev.octave, ev.duration, t);
       var end = t + ev.duration * 0.01;
       if (end > maxEnd) maxEnd = end;
@@ -677,8 +692,11 @@
     try {
       var ctx = engine.ensureContext();
       var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
+      var evPatch = ev.patch == null ? (project.channelPatches[ev.channel] || 0) : ev.patch;
       var t = ctx.currentTime + 0.02;
+      engine.setPatches(project.patches);
       engine.scheduleWave(ev.channel, wave);
+      engine.schedulePatch(ev.channel, evPatch);
       engine.scheduleNote(ev.channel, ev.note, ev.octave, ev.duration, t);
     } catch (e) {
       showToast(e && e.message ? e.message : 'Audio is not available', true);
@@ -842,6 +860,20 @@
     return html;
   }
 
+  function patchOptionsHtml(selected, includeDefault) {
+    var html = '';
+    if (includeDefault) {
+      html += '<option value="default"' + (selected == null ? ' selected' : '') + '>Channel default</option>';
+    }
+    html += '<option value="0"' + (selected === 0 ? ' selected' : '') + '>0 - Built-in default</option>';
+    var list = project && project.patches ? project.patches : [];
+    for (var i = 0; i < list.length; i++) {
+      var id = i + 1;
+      html += '<option value="' + id + '"' + (selected === id ? ' selected' : '') + '>' + id + ' - ' + esc(list[i].name) + '</option>';
+    }
+    return html;
+  }
+
   function octaveOptionsHtml(selected) {
     var html = '';
     for (var o = 0; o <= 8; o++) {
@@ -862,18 +894,25 @@
   function initStaticSelects() {
     $('entry-octave').innerHTML = octaveOptionsHtml(ui.entryOctave);
     $('entry-wave').innerHTML = waveOptionsHtml(ui.entryWave, true);
+    if ($('entry-patch')) $('entry-patch').innerHTML = patchOptionsHtml(ui.entryPatch, true);
     $('cell-note').innerHTML = noteSelectOptionsHtml(null, true);
     $('cell-octave').innerHTML = octaveOptionsHtml(4);
     $('cell-wave').innerHTML = waveOptionsHtml(null, true);
+    if ($('cell-patch')) $('cell-patch').innerHTML = patchOptionsHtml(null, true);
   }
 
   function syncEntryControls() {
     ui.entryOctave = clampNumber(ui.entryOctave, 0, 8, 4);
     ui.entryDuration = clampNumber(ui.entryDuration, 1, 255, 10);
     if (ui.entryWave != null) ui.entryWave = clampNumber(ui.entryWave, 0, 4, 0);
+    if (ui.entryPatch != null) {
+      ui.entryPatch = clampNumber(ui.entryPatch, 0, 255, 0);
+      if (ui.entryPatch > project.patches.length) ui.entryPatch = 0;
+    }
     $('entry-octave').value = String(ui.entryOctave);
     $('entry-duration').value = String(ui.entryDuration);
     $('entry-wave').value = ui.entryWave == null ? 'default' : String(ui.entryWave);
+    if ($('entry-patch')) $('entry-patch').value = ui.entryPatch == null ? 'default' : String(ui.entryPatch);
     $('entry-duration-ms').textContent = '= ' + (ui.entryDuration * 10) + ' ms';
   }
 
@@ -933,13 +972,128 @@
         var rv = Core.ROLES[r];
         roleOpts += '<option value="' + rv + '"' + (rv === role ? ' selected' : '') + '>' + Core.ROLE_LABELS[rv] + '</option>';
       }
+      var patchOpts = patchOptionsHtml(project.channelPatches[c] || 0, false);
       html += '<div class="channel-setting ch-' + c + '">' +
         '<span class="ch-label"><i class="ch-dot"></i>CH ' + c + '</span>' +
         '<label><small>Wave</small><select data-channel="' + c + '" data-field="wave" aria-label="Channel ' + c + ' default waveform">' + waveOpts + '</select></label>' +
+        '<label><small>Patch</small><select data-channel="' + c + '" data-field="patch" aria-label="Channel ' + c + ' default preset">' + patchOpts + '</select></label>' +
         '<label><small>Role</small><select data-channel="' + c + '" data-field="role" aria-label="Channel ' + c + ' role">' + roleOpts + '</select></label>' +
         '</div>';
     }
     return html;
+  }
+
+  function refreshPatchSelectOptions() {
+    var entry = $('entry-patch');
+    if (entry) {
+      entry.innerHTML = patchOptionsHtml(ui.entryPatch, true);
+      entry.value = ui.entryPatch == null ? 'default' : String(ui.entryPatch);
+    }
+    var cell = $('cell-patch');
+    if (cell) {
+      var cur = cell.value;
+      var sel = cur == null || cur === '' || cur === 'default' ? null : clampNumber(cur, 0, 255, 0);
+      cell.innerHTML = patchOptionsHtml(sel, true);
+      cell.value = sel == null ? 'default' : String(sel);
+    }
+  }
+
+  function renderPatches() {
+    var list = $('patch-list');
+    if (!list) return;
+    var html = '';
+    if (!project.patches.length) {
+      html = '<p class="hint">No preset patches yet. Preset 0 is built in (no envelope, full volume, 50% square).</p>';
+    } else {
+      project.patches.forEach(function (p, i) {
+        var waveOpts = '<option value="keep"' + (p.wave == null ? ' selected' : '') + '>Keep channel wave</option>';
+        for (var w = 0; w < Core.SOUND_WAVES.length; w++) {
+          waveOpts += '<option value="' + w + '"' + (p.wave === w ? ' selected' : '') + '>' + w + ' - ' + Core.WAVE_LABELS[w] + '</option>';
+        }
+        html += '<div class="patch-row" data-patch-index="' + i + '">' +
+          '<div class="patch-head"><strong>' + (i + 1) + '</strong>' +
+          '<input type="text" data-patch-index="' + i + '" data-patch-field="name" maxlength="40" value="' + esc(p.name) + '" aria-label="Preset ' + (i + 1) + ' name">' +
+          '<button type="button" class="btn danger" data-patch-remove="' + i + '" title="Delete preset" aria-label="Delete preset ' + (i + 1) + '">x</button></div>' +
+          '<div class="patch-fields">' +
+          '<label><small>Wave</small><select data-patch-index="' + i + '" data-patch-field="wave" aria-label="Preset ' + (i + 1) + ' waveform">' + waveOpts + '</select></label>' +
+          '<label><small>A</small><input type="number" data-patch-index="' + i + '" data-patch-field="attack" min="0" max="255" step="1" value="' + p.attack + '" aria-label="Preset ' + (i + 1) + ' attack"></label>' +
+          '<label><small>D</small><input type="number" data-patch-index="' + i + '" data-patch-field="decay" min="0" max="255" step="1" value="' + p.decay + '" aria-label="Preset ' + (i + 1) + ' decay"></label>' +
+          '<label><small>S</small><input type="number" data-patch-index="' + i + '" data-patch-field="sustain" min="0" max="255" step="1" value="' + p.sustain + '" aria-label="Preset ' + (i + 1) + ' sustain"></label>' +
+          '<label><small>R</small><input type="number" data-patch-index="' + i + '" data-patch-field="release" min="0" max="255" step="1" value="' + p.release + '" aria-label="Preset ' + (i + 1) + ' release"></label>' +
+          '<label><small>Vol</small><input type="number" data-patch-index="' + i + '" data-patch-field="volume" min="0" max="255" step="1" value="' + p.volume + '" aria-label="Preset ' + (i + 1) + ' volume"></label>' +
+          '<label><small>PW</small><input type="number" data-patch-index="' + i + '" data-patch-field="pulseWidth" min="1" max="254" step="1" value="' + p.pulseWidth + '" aria-label="Preset ' + (i + 1) + ' pulse width"></label>' +
+          '</div></div>';
+      });
+    }
+    list.innerHTML = html;
+    refreshPatchSelectOptions();
+  }
+
+  function handlePatchFieldChange(el) {
+    var idx = Number(el.dataset.patchIndex);
+    var field = el.dataset.patchField;
+    var p = project.patches[idx];
+    if (!p || !field) return;
+    var next;
+    var value = el.value;
+    if (field === 'name') {
+      next = Core.cleanText(value, 'Preset ' + (idx + 1), 40);
+      el.value = next;
+    } else if (field === 'wave') {
+      next = value === 'keep' ? null : clampNumber(value, 0, 4, 0);
+    } else {
+      var limits = {
+        attack: [0, 255, 0],
+        decay: [0, 255, 0],
+        sustain: [0, 255, 255],
+        release: [0, 255, 0],
+        volume: [0, 255, 255],
+        pulseWidth: [1, 254, 128],
+      };
+      if (!limits[field]) return;
+      var lim = limits[field];
+      next = clampNumber(value, lim[0], lim[1], lim[2]);
+      el.value = String(next);
+    }
+    if (p[field] === next) return;
+    checkpoint('patch-' + (idx + 1) + '-' + field);
+    p[field] = next;
+    stopPlayback();
+    renderPatches();
+    renderChannelSettings();
+    renderSfxEditor();
+    scheduleSave();
+    scheduleExport();
+  }
+
+  function removePatchAt(idx) {
+    var p = project.patches[idx];
+    if (!p) return;
+    stopPlayback();
+    checkpoint('patch-delete');
+    var removedId = idx + 1;
+    project.patches.splice(idx, 1);
+    function remap(ref) {
+      if (ref == null) return null;
+      if (ref === removedId) return 0;
+      if (ref > removedId) return ref - 1;
+      return ref;
+    }
+    for (var c = 0; c < Core.SOUND_CHANNELS; c++) {
+      project.channelPatches[c] = remap(project.channelPatches[c] || 0);
+    }
+    project.patterns.forEach(function (pat) {
+      pat.rows.forEach(function (row) {
+        row.forEach(function (cell) { if (cell && cell.patch != null) cell.patch = remap(cell.patch); });
+      });
+    });
+    project.sfx.forEach(function (sfx) {
+      sfx.events.forEach(function (ev) { if (ev.patch != null) ev.patch = remap(ev.patch); });
+    });
+    renderAll();
+    scheduleSave();
+    scheduleExport(0);
+    showToast('Deleted preset "' + p.name + '" (Ctrl+Z to undo)');
   }
 
   function renderChannelSettings() {
@@ -1032,6 +1186,7 @@
         inner += '<span class="cell-meta">';
         inner += '<span class="cell-duration">' + cell.duration + '</span>';
         if (cell.wave != null) inner += '<span class="cell-wave-badge">' + Core.WAVE_SHORT[cell.wave] + '</span>';
+        if (cell.patch != null) inner += '<span class="cell-wave-badge">P' + cell.patch + '</span>';
         inner += '</span>';
       } else {
         inner += '<span class="cell-note">···</span>';
@@ -1085,35 +1240,45 @@
     var octEl = $('cell-octave');
     var durEl = $('cell-duration');
     var waveEl = $('cell-wave');
+    var patchEl = $('cell-patch');
     var apply = $('cell-apply');
     var clear = $('cell-clear');
     var pos = $('cell-position');
     if (!sel) {
       pos.textContent = 'No cell selected';
-      [noteEl, octEl, durEl, waveEl, apply, clear].forEach(function (el) { if (el) el.disabled = true; });
+      [noteEl, octEl, durEl, waveEl, patchEl, apply, clear].forEach(function (el) { if (el) el.disabled = true; });
       return;
     }
     var p = currentPattern();
     var cell = p && p.rows[sel.row] ? p.rows[sel.row][sel.channel] : null;
     pos.textContent = 'Row ' + pad2(sel.row) + ' · CH ' + sel.channel + (cell ? ' · ' + Core.formatNote(cell) : ' · empty');
-    [noteEl, octEl, durEl, waveEl, apply].forEach(function (el) { if (el) el.disabled = false; });
+    [noteEl, octEl, durEl, waveEl, patchEl, apply].forEach(function (el) { if (el) el.disabled = false; });
     if (clear) clear.disabled = !cell;
     if (cell) {
       noteEl.value = String(cell.note);
       octEl.value = String(cell.octave);
       durEl.value = String(cell.duration);
       waveEl.value = cell.wave == null ? 'default' : String(cell.wave);
+      if (patchEl) {
+        patchEl.innerHTML = patchOptionsHtml(cell.patch, true);
+        patchEl.value = cell.patch == null ? 'default' : String(cell.patch);
+      }
     } else {
       noteEl.value = '';
       octEl.value = String(ui.entryOctave);
       durEl.value = String(ui.entryDuration);
       waveEl.value = ui.entryWave == null ? 'default' : String(ui.entryWave);
+      if (patchEl) {
+        patchEl.innerHTML = patchOptionsHtml(ui.entryPatch, true);
+        patchEl.value = ui.entryPatch == null ? 'default' : String(ui.entryPatch);
+      }
     }
   }
 
   function renderAll() {
     syncModeUi();
     renderSong();
+    renderPatches();
     renderChannelSettings();
     renderOrder();
     renderPatternToolbar();
@@ -1196,7 +1361,9 @@
     var dur = clampNumber($('cell-duration').value, 1, 255, 10);
     var wv = $('cell-wave').value;
     var wave = wv === 'default' ? null : clampNumber(wv, 0, 4, 0);
-    setCellAt(row, ch, Core.makeCell(note, oct, dur, wave), false);
+    var pv = $('cell-patch') ? $('cell-patch').value : 'default';
+    var patch = pv === 'default' ? null : clampNumber(pv, 0, 255, 0);
+    setCellAt(row, ch, Core.makeCell(note, oct, dur, wave, patch), false);
   }
 
   function selectPattern(patternId) {
@@ -1366,7 +1533,7 @@
       dupCount[key] = (dupCount[key] || 0) + 1;
     });
     if (!sfx.events.length) {
-      body.innerHTML = '<tr><td colspan="8" class="empty-cell">No events yet — click “+ Add event” to add a channel hit.</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="empty-cell">No events yet — click “+ Add event” to add a channel hit.</td></tr>';
       return;
     }
     var html = '';
@@ -1380,6 +1547,7 @@
         chanOpts += '<option value="' + c + '"' + (c === ev.channel ? ' selected' : '') + '>CH ' + c + '</option>';
       }
       var waveOpts = waveOptionsHtml(ev.wave, true);
+      var patchOpts = patchOptionsHtml(ev.patch, true);
       html += '<tr data-event-index="' + i + '">' +
         '<td class="index">' + (i + 1) + '</td>' +
         '<td><input type="number" data-index="' + i + '" data-field="delay" min="0" max="255" step="1" value="' + ev.delay + '" title="' + esc(delayTitle) + '">' +
@@ -1389,6 +1557,7 @@
         '<td><select class="oct-select" data-index="' + i + '" data-field="octave" aria-label="Event ' + (i + 1) + ' octave">' + octaveOptionsHtml(ev.octave) + '</select></td>' +
         '<td><input type="number" data-index="' + i + '" data-field="duration" min="1" max="255" step="1" value="' + ev.duration + '" title="Length in 10 ms ticks"></td>' +
         '<td><select class="wave-select" data-index="' + i + '" data-field="wave" aria-label="Event ' + (i + 1) + ' waveform">' + waveOpts + '</select></td>' +
+        '<td><select class="wave-select" data-index="' + i + '" data-field="patch" aria-label="Event ' + (i + 1) + ' patch">' + patchOpts + '</select></td>' +
         '<td class="actions"><button type="button" class="btn" data-action="audition" data-index="' + i + '" title="Audition this event now">▶</button>' +
         '<button type="button" class="btn danger" data-action="delete" data-index="' + i + '" title="Delete event" aria-label="Delete event ' + (i + 1) + '">×</button></td>' +
         '</tr>';
@@ -1550,6 +1719,9 @@
     if (field === 'wave') {
       checkpoint('sfx-' + sfx.id + '-' + idx + '-' + field);
       ev.wave = value === 'default' ? null : clampNumber(value, 0, 4, 0);
+    } else if (field === 'patch') {
+      checkpoint('sfx-' + sfx.id + '-' + idx + '-' + field);
+      ev.patch = value === 'default' ? null : clampNumber(value, 0, 255, 0);
     } else {
       var limits = {
         delay: [0, 255, 0],
@@ -2035,6 +2207,11 @@
       saveUiPrefs();
       populateCellInspector();
     });
+    if ($('entry-patch')) $('entry-patch').addEventListener('change', function () {
+      ui.entryPatch = this.value === 'default' ? null : clampNumber(this.value, 0, 255, 0);
+      saveUiPrefs();
+      populateCellInspector();
+    });
 
     // tracker grid
     $('tracker-grid').addEventListener('click', function (e) {
@@ -2100,6 +2277,11 @@
           project.channelWaves[ch] = clampNumber(sel.value, 0, 4, ch);
           renderChannelSettings();
           renderTrackerGrid();
+          renderExportSettings();
+        } else if (field === 'patch') {
+          project.channelPatches[ch] = clampNumber(sel.value, 0, project.patches.length, 0);
+          renderChannelSettings();
+          renderSfxEditor();
           renderExportSettings();
         } else if (field === 'role') {
           project.channelRoles[ch] = Core.ROLES.indexOf(sel.value) !== -1 ? sel.value : 'music';
@@ -2258,6 +2440,26 @@
       else if (btn.dataset.action === 'delete') deleteSfxEvent(idx);
     });
 
+    // shared sound presets
+    if ($('patch-add')) $('patch-add').addEventListener('click', function () {
+      stopPlayback();
+      checkpoint('patch-add');
+      project.patches.push(Core.newPatch(project));
+      renderAll();
+      scheduleSave();
+      scheduleExport(0);
+    });
+    if ($('patch-list')) $('patch-list').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('button[data-patch-remove]') : null;
+      if (!btn) return;
+      removePatchAt(Number(btn.dataset.patchRemove));
+    });
+    if ($('patch-list')) $('patch-list').addEventListener('change', function (e) {
+      var el = e.target.closest ? e.target.closest('[data-patch-field][data-patch-index]') : null;
+      if (!el) return;
+      handlePatchFieldChange(el);
+    });
+
     // project shortcuts
     $('btn-export-shortcut').addEventListener('click', function () {
       setMode('export');
@@ -2403,7 +2605,7 @@
     if (Object.prototype.hasOwnProperty.call(NOTE_KEYS, lower)) {
       e.preventDefault();
       var note = NOTE_KEYS[lower];
-      setCellAt(selectedCell.row, selectedCell.channel, Core.makeCell(note, ui.entryOctave, ui.entryDuration, ui.entryWave), true);
+      setCellAt(selectedCell.row, selectedCell.channel, Core.makeCell(note, ui.entryOctave, ui.entryDuration, ui.entryWave, ui.entryPatch), true);
     }
   }
 

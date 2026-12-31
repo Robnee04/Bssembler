@@ -305,6 +305,13 @@ const SOUND_WAVES = ["square", "sawtooth", "triangle", "noise", "sine"];
 const SOUND_CHANNELS = SOUND_WAVES.length;
 let soundVoices = new Array(SOUND_CHANNELS).fill(null);
 let soundChannelWaves = Array.from({ length: SOUND_CHANNELS }, (_, i) => i);
+// PATCH assigns one of these per channel. Preset 0 is the built-in default;
+// wave 255 means "keep the channel's WAVE setting".
+const SOUND_DEFAULT_PATCH = Object.freeze({
+  wave: 255, attack: 0, decay: 0, sustain: 255, release: 0, volume: 255, pulseWidth: 128
+});
+let soundChannelPatches = Array.from({ length: SOUND_CHANNELS }, () => ({ ...SOUND_DEFAULT_PATCH }));
+let soundPatchTableBase = -1;
 
 let rData = [];
 let mData = [];
@@ -1296,6 +1303,8 @@ const OP_POLY = CMDs.indexOf("POLY");
 const OP_POLYAT = CMDs.indexOf("POLYAT");
 const OP_SNDC = CMDs.indexOf("SNDC");
 const OP_WAVE = CMDs.indexOf("WAVE");
+const OP_PATCH = CMDs.indexOf("PATCH");
+const OP_PTAB = CMDs.indexOf("PTAB");
 const OP_AND = CMDs.indexOf("AND");
 const OP_OR = CMDs.indexOf("OR");
 const OP_XOR = CMDs.indexOf("XOR");
@@ -1895,6 +1904,17 @@ function execute() {
       );
       cursor+=3;
     break;
+    case OP_PATCH://PATCH
+      setChannelPatch(
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2)
+      );
+      cursor+=3;
+    break;
+    case OP_PTAB://PTAB
+      setPatchTable(readPointer16Num(cursor+1));
+      cursor+=2;
+    break;
     case OP_AND://AND
       writePointerNum(cursor+3, readPointerNum(cursor+1) & readPointerNum(cursor+2));
       cursor+=4;
@@ -2473,10 +2493,129 @@ function randRange(min, max) {
 // --- Sound engine: 5 channels, one per waveform ---
 // WAVE assigns a waveform to a channel; channels default to one of each wave
 // (0 square, 1 sawtooth, 2 triangle, 3 noise, 4 sine).
-// SNDC plays on an explicit channel using its assigned waveform and fades out
-// whatever was already playing there.
+// PATCH assigns a shared preset (ADSR, volume, pulse width and optional
+// waveform override) to a channel for its future notes. Preset 0 is the
+// built-in default, which exactly matches the pre-PATCH sound behavior.
+// SNDC plays on an explicit channel using its assigned waveform/patch and
+// fades out whatever was already playing there.
 // SND is the legacy form: it uses channel `wave` and assigns that channel's
 // waveform to `wave`, which preserves one-voice-per-wave behaviour.
+function cloneDefaultPatch() {
+  return { ...SOUND_DEFAULT_PATCH };
+}
+
+function readPatchTableByte(address) {
+  if(!(address >= 0 && address * 8 + 8 <= mData.length)) return 0;
+  return readByteNum(address);
+}
+
+function setPatchTable(address) {
+  if(!(address >= 0 && address <= 65535)) return false;
+  soundPatchTableBase = address;
+  return true;
+}
+
+function readPatchRecord(preset) {
+  if(!(preset >= 1) || soundPatchTableBase < 0) return null;
+  const base = soundPatchTableBase;
+  const count = readPatchTableByte(base);
+  if(preset > count) return null;
+  const address = base + 1 + (preset - 1) * 7;
+  const wave = readPatchTableByte(address);
+  return {
+    wave: wave <= SOUND_WAVES.length - 1 ? wave : 255,
+    attack: readPatchTableByte(address + 1),
+    decay: readPatchTableByte(address + 2),
+    sustain: readPatchTableByte(address + 3),
+    release: readPatchTableByte(address + 4),
+    volume: readPatchTableByte(address + 5),
+    pulseWidth: readPatchTableByte(address + 6)
+  };
+}
+
+function setChannelPatch(channel, preset) {
+  if(!(channel >= 0 && channel < SOUND_CHANNELS)) return false;
+  if(preset === 0) {
+    soundChannelPatches[channel] = cloneDefaultPatch();
+    return true;
+  }
+  const record = readPatchRecord(preset);
+  if(record === null) return false;
+  soundChannelPatches[channel] = record;
+  return true;
+}
+
+function isDefaultPatch(patch) {
+  return patch.attack === 0 && patch.decay === 0 && patch.sustain === 255 &&
+    patch.release === 0 && patch.volume === 255 && patch.pulseWidth === 128;
+}
+
+function getPulseWave(width) {
+  const clamped = Math.max(1, Math.min(254, Math.round(width)));
+  const cache = aCtx.__bssPulseWaveCache || (aCtx.__bssPulseWaveCache = new Map());
+  if(cache.has(clamped)) return cache.get(clamped);
+  const duty = clamped / 255;
+  const harmonics = 32;
+  const real = new Float32Array(harmonics + 1);
+  const imag = new Float32Array(harmonics + 1);
+  for(let k = 1; k <= harmonics; k++) {
+    const a = Math.PI * k * duty;
+    real[k] = (2 / (Math.PI * k)) * Math.sin(2 * a);
+    imag[k] = (2 / (Math.PI * k)) * (1 - Math.cos(2 * a));
+  }
+  const wave = aCtx.createPeriodicWave(real, imag, { disableNormalization: false });
+  cache.set(clamped, wave);
+  return wave;
+}
+
+function schedulePatchEnvelope(param, start, noteEnd, patch, uiVolume) {
+  const peak = uiVolume * (patch.volume / 255);
+  const sustain = peak * (patch.sustain / 255);
+  const A = Math.max(0, patch.attack * 0.01);
+  const D = Math.max(0, patch.decay * 0.01);
+  const R = Math.max(0, patch.release * 0.01);
+  const tA = start + A;
+  const tD = tA + D;
+  const attackTarget = D > 0 ? peak : sustain;
+  function coreEnv(t) {
+    if(t <= start) return A > 0 ? 0 : (A === 0 && D > 0 ? peak : sustain);
+    if(A > 0 && t < tA) return attackTarget * ((t - start) / A);
+    if(D > 0 && t < tD) {
+      const decayStart = Math.max(tA, start);
+      const p0 = A > 0 ? peak : peak;
+      return p0 + (sustain - p0) * ((t - decayStart) / D);
+    }
+    return sustain;
+  }
+  const fadeStart = Math.max(start, noteEnd - 0.005);
+  function envelopeAt(t) {
+    if(t <= start) return A > 0 ? 0 : (A === 0 && D > 0 ? peak : sustain);
+    if(t < noteEnd) return Math.max(0, coreEnv(t));
+    if(R > 0) {
+      if(t >= noteEnd + R) return 0;
+      return Math.max(0, coreEnv(noteEnd) * (1 - (t - noteEnd) / R));
+    }
+    if(t >= noteEnd) return 0;
+    if(t <= fadeStart) return Math.max(0, coreEnv(t));
+    const fadeEndVal = coreEnv(noteEnd);
+    return Math.max(0, fadeEndVal * (1 - (t - fadeStart) / Math.max(0.000001, noteEnd - fadeStart)));
+  }
+  const candidates = [start, noteEnd];
+  if(A > 0) candidates.push(tA);
+  if(D > 0) candidates.push(tD);
+  if(R > 0) candidates.push(noteEnd + R);
+  else candidates.push(fadeStart);
+  const times = candidates
+    .filter(t => t >= start)
+    .sort((a, b) => a - b)
+    .filter((t, i, arr) => i === 0 || t - arr[i - 1] > 0.0000005);
+  if(times[times.length - 1] < noteEnd + R) times.push(noteEnd + R);
+  param.setValueAtTime(envelopeAt(times[0]), times[0]);
+  for(let i = 1; i < times.length; i++) {
+    param.linearRampToValueAtTime(envelopeAt(times[i]), times[i]);
+  }
+}
+
 function setChannelWave(channel, wave) {
   if(channel >= SOUND_CHANNELS || wave >= SOUND_WAVES.length) return false;
   soundChannelWaves[channel] = wave;
@@ -2485,36 +2624,47 @@ function setChannelWave(channel, wave) {
 
 function playChannel(channel, note, octave, duration) {
   if(channel >= SOUND_CHANNELS || duration <= 0) return false;
-  return startChannelSound(channel, soundChannelWaves[channel], note, octave, duration);
+  const patch = soundChannelPatches[channel] || SOUND_DEFAULT_PATCH;
+  const wave = patch.wave <= SOUND_WAVES.length - 1 ? patch.wave : soundChannelWaves[channel];
+  return startChannelSound(channel, wave, note, octave, duration, patch);
 }
 
 function playSound(wave, note, octave, duration) {
   if(wave >= SOUND_WAVES.length || duration <= 0) return false;
   soundChannelWaves[wave] = wave;
-  return startChannelSound(wave, wave, note, octave, duration);
+  return startChannelSound(wave, wave, note, octave, duration, soundChannelPatches[wave] || SOUND_DEFAULT_PATCH);
 }
 
-function startChannelSound(channel, wave, note, octave, duration) {
+function startChannelSound(channel, wave, note, octave, duration, patch) {
   if(aCtx == null) aCtx = new AudioContext();
   if(aCtx.state === "suspended") aCtx.resume().catch(() => {});
   if(soundVoices[channel] !== null) fadeOutSoundVoice(soundVoices[channel]);
-  return startSoundVoice(channel, wave, note, octave, duration);
+  return startSoundVoice(channel, wave, note, octave, duration, patch || SOUND_DEFAULT_PATCH);
 }
 
-function startSoundVoice(channel, wave, note, octave, duration) {
+function startSoundVoice(channel, wave, note, octave, duration, patch) {
+  patch = patch || SOUND_DEFAULT_PATCH;
   const now = aCtx.currentTime;
   const endTime = now + duration / 100;
-  const volume = +document.getElementById("volume").value;
+  const uiVolume = +document.getElementById("volume").value;
+  const defaultPatch = isDefaultPatch(patch);
+  const peakVolume = defaultPatch ? uiVolume : uiVolume * (patch.volume / 255);
+  const releaseSeconds = patch.release * 0.01;
+  const stopTime = defaultPatch ? endTime + 0.001 : (patch.release > 0 ? endTime + releaseSeconds : endTime) + 0.001;
   const gainNode = aCtx.createGain();
   gainNode.connect(aCtx.destination);
-  gainNode.gain.setValueAtTime(volume, now);
-  gainNode.gain.setValueAtTime(volume, Math.max(now, endTime - 0.005));
-  gainNode.gain.linearRampToValueAtTime(0, endTime);
+  if(defaultPatch) {
+    gainNode.gain.setValueAtTime(uiVolume, now);
+    gainNode.gain.setValueAtTime(uiVolume, Math.max(now, endTime - 0.005));
+    gainNode.gain.linearRampToValueAtTime(0, endTime);
+  } else {
+    schedulePatchEnvelope(gainNode.gain, now, endTime, patch, uiVolume);
+  }
 
   const frequency = 440 * Math.pow(2, (octave - 4) + (note - 9) / 12);
   let source, filter = null;
   if(wave === 3) {
-    const bufferSize = Math.max(1, Math.round(aCtx.sampleRate * duration / 100));
+    const bufferSize = Math.max(1, Math.round(aCtx.sampleRate * (stopTime - now)));
     const noiseBuffer = aCtx.createBuffer(1, bufferSize, aCtx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for(let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
@@ -2527,19 +2677,23 @@ function startSoundVoice(channel, wave, note, octave, duration) {
     filter.connect(gainNode);
   } else {
     source = aCtx.createOscillator();
-    source.type = SOUND_WAVES[wave];
+    if(wave === 0 && patch.pulseWidth !== 128) {
+      source.setPeriodicWave(getPulseWave(patch.pulseWidth));
+    } else {
+      source.type = SOUND_WAVES[wave];
+    }
     source.frequency.value = frequency;
     source.connect(gainNode);
   }
 
   const voice = {
-    channel, source, gain: gainNode, filter, wave, note, octave, volume,
+    channel, source, gain: gainNode, filter, wave, note, octave, volume: peakVolume,
     released: false, ended: false
   };
   soundVoices[channel] = voice;
   source.onended = () => cleanupSoundVoice(voice);
   source.start(now);
-  source.stop(endTime + 0.001);
+  source.stop(stopTime);
   return true;
 }
 
@@ -2575,7 +2729,9 @@ function resetSoundVoices() {
       soundVoices[i] = null;
     }
     soundChannelWaves[i] = i;
+    soundChannelPatches[i] = cloneDefaultPatch();
   }
+  soundPatchTableBase = -1;
 }
 
 function nextExecute(time) {

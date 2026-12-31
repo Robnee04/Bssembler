@@ -837,3 +837,14 @@ main { padding: 0 0 24px; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Shared sound preset editor */
+.patch-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.patch-row { border: 1px solid var(--border); border-radius: 6px; background: var(--inset); padding: 6px; }
+.patch-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.patch-head strong { min-width: 18px; color: var(--accent); font-family: var(--mono); font-size: 11px; }
+.patch-head input { flex: 1; min-width: 0; }
+.patch-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.patch-fields label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.patch-fields small { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+.patch-fields input, .patch-fields select { width: 100%; min-width: 0; }

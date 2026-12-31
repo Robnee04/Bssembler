@@ -94,7 +94,16 @@
           <div class="card-head"><h2>Channels</h2><span class="muted">defaults &amp; roles</span></div>
           <div class="card-body">
             <div id="channel-settings" class="channel-settings"></div>
-            <p class="hint">Default waveforms reset at the start of every pattern and after emulator Reset. An event's Wave override changes that channel from that event onward in the pattern; choosing channel default switches back.</p>
+            <p class="hint">Default waveforms and patches reset at the start of every pattern and after emulator Reset. An event's Wave or Patch override changes that channel from that event onward in the pattern; choosing channel default switches back.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>Preset patches</h2><span class="muted">shared table</span></div>
+          <div class="card-body">
+            <div id="patch-list" class="patch-list"></div>
+            <button type="button" id="patch-add" class="btn">+ New preset</button>
+            <p class="hint">Preset 0 is built in (no envelope, full volume, 50% square). Presets 1+ live once in a shared 7-byte table (wave, A, D, S, R, volume, pulse width); notes cost 0 extra bytes until a channel or cell changes patch.</p>
           </div>
         </section>
 
@@ -139,6 +148,7 @@
             <label class="inline">Octave <select id="entry-octave" aria-label="Entry octave"></select></label>
             <label class="inline">Length <input type="number" id="entry-duration" min="1" max="255" step="1" value="10" inputmode="numeric"> <span id="entry-duration-ms" class="hint"></span></label>
             <label class="inline">Wave <select id="entry-wave" aria-label="Entry waveform override"></select></label>
+            <label class="inline">Patch <select id="entry-patch" aria-label="Entry patch override"></select></label>
             <span class="hint entry-help">Keys: <kbd>Z</kbd><kbd>S</kbd><kbd>X</kbd><kbd>D</kbd><kbd>C</kbd><kbd>V</kbd><kbd>G</kbd><kbd>B</kbd><kbd>H</kbd><kbd>N</kbd><kbd>J</kbd><kbd>M</kbd> = C..B · arrows move · <kbd>Del</kbd> clears · <kbd>Space</kbd> plays</span>
           </div>
 
@@ -152,6 +162,7 @@
             <label class="inline">Oct <select id="cell-octave" aria-label="Selected cell octave"></select></label>
             <label class="inline">Dur <input type="number" id="cell-duration" min="1" max="255" step="1" inputmode="numeric" aria-label="Selected cell duration ticks"></label>
             <label class="inline">Wave <select id="cell-wave" aria-label="Selected cell waveform override"></select></label>
+            <label class="inline">Patch <select id="cell-patch" aria-label="Selected cell patch override"></select></label>
             <button type="button" id="cell-apply" class="btn primary">Apply</button>
             <button type="button" id="cell-clear" class="btn">Clear</button>
           </div>
@@ -176,11 +187,12 @@
           <div class="card-head"><h2>Hardware rules</h2></div>
           <div class="card-body">
             <ul class="rules-list">
-              <li>5 monophonic channels; a new note cuts whatever was playing on that channel.</li>
+              <li>5 monophonic channels; a new note cuts whatever was playing on that channel. <code>PATCH channel, preset</code> assigns a shared ADSR/volume/pulse-width preset to future notes; <code>PTAB base</code> points at the preset table in RAM/ROM.</li>
+              <li>Preset 0 matches the classic voice (instant full volume, no envelope, 50% square). Presets 1+ add attack, decay, sustain, release, volume and pulse width; the wave field can keep the channel's <code>WAVE</code> or override it.</li>
               <li>5 waveforms: square (0), sawtooth (1), triangle (2), noise (3), sine (4). Noise is band-passed at the note frequency.</li>
-              <li>Duration is <strong>1–255 ticks of 10 ms</strong> (max 2.55 s). A rest does not stop a ringing note; shorten its duration instead.</li>
-              <li>There is no per-note volume, envelope, duty, vibrato or true note-off. Volume is preview-only and notes keep the volume they started with.</li>
-              <li><code>HALT</code>/Reset stop sound; reset restores each channel's default waveform.</li>
+              <li>Duration is <strong>1-255 ticks of 10 ms</strong> (max 2.55 s). A rest does not stop a ringing note; shorten its duration instead.</li>
+              <li>Patches are shared and captured when a note starts; there is no per-note automation, vibrato, pitch bend, true note-off or arbitrary user waveform.</li>
+              <li><code>HALT</code>/Reset stop sound; reset restores each channel's default waveform and preset 0.</li>
             </ul>
           </div>
         </section>
@@ -232,7 +244,7 @@
             <table class="sfx-events" id="sfx-events">
               <thead>
                 <tr>
-                  <th>#</th><th>Delay (ticks)</th><th>Channel</th><th>Note</th><th>Oct</th><th>Length (ticks)</th><th>Wave</th><th>Actions</th>
+                  <th>#</th><th>Delay (ticks)</th><th>Channel</th><th>Note</th><th>Oct</th><th>Length (ticks)</th><th>Wave</th><th>Patch</th><th>Actions</th>
                 </tr>
               </thead>
               <tbody id="sfx-events-body"></tbody>
@@ -324,7 +336,7 @@
           <div class="card-head"><h2>Project</h2></div>
           <div class="card-body">
             <p class="hint" id="export-project-info"></p>
-            <p class="hint">Generated Bscript only uses documented <code>WAVE</code>/<code>SNDC</code>, <code>DLY</code>, <code>TIME16</code>, <code>PUT16</code>/<code>RET16</code>/<code>IPT16</code>, <code>ROMB</code> and control-flow instructions. No new opcodes or VM changes are needed.</p>
+            <p class="hint">Generated Bscript uses documented <code>WAVE</code>/<code>SNDC</code>, <code>DLY</code>, <code>TIME16</code>, <code>PUT16</code>/<code>RET16</code>/<code>IPT16</code>, <code>ROMB</code> and control-flow instructions. Projects with presets also use <code>PTAB</code>/<code>PATCH</code> and append the shared preset table; projects without presets keep the original byte-identical format.</p>
           </div>
         </section>
       </aside>

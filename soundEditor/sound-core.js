@@ -43,6 +43,7 @@
     'TIME16': 1, 'FRAME16': 1, 'OCLK': 1, 'FPS16': 1, 'RAMH16': 1, 'FONT': 1, 'ROMB': 1,
     'MESHDEF': 5, 'SCENE': 6, 'MESH': 8, 'MSHOW': 0, 'RECT': 4, 'TXCOL': 7,
     'HALT': 0, 'TEXPOLY': 4, 'TEXMESHDEF': 8, 'BILLB': 5, 'FOG': 5,
+    'PATCH': 2, 'PTAB': 1,
   };
   var CMDS = Object.keys(ARGS);
 
@@ -144,6 +145,12 @@
   // Data model
   // ---------------------------------------------------------------------------
 
+  function normalizePatchValue(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    var n = Number(raw);
+    return Number.isFinite(n) ? clamp(n, 0, 255) : null;
+  }
+
   function normalizeCell(raw) {
     if (!raw || typeof raw !== 'object') return null;
     var note = Number(raw.note);
@@ -158,14 +165,47 @@
       octave: asInt(raw.octave, 4, 0, 8),
       duration: asInt(raw.duration, 10, 1, MAX_TICKS),
       wave: wave,
+      patch: normalizePatchValue(raw.patch),
     };
   }
 
-  function makeCell(note, octave, duration, wave) {
+  function makeCell(note, octave, duration, wave, patch) {
     return normalizeCell({
       note: note, octave: octave, duration: duration,
       wave: wave === undefined ? null : wave,
+      patch: patch === undefined ? null : patch,
     });
+  }
+
+  function normalizePatch(raw, index, usedIds) {
+    var baseId = cleanId(raw && raw.id) || ('patch' + (index + 1));
+    var id = uniqueId(baseId, usedIds);
+    var name = cleanText(raw && raw.name, 'Preset ' + (index + 1), 40);
+    var wave = null;
+    if (raw && raw.wave !== null && raw.wave !== undefined && raw.wave !== '') {
+      var w = Number(raw.wave);
+      if (Number.isFinite(w)) wave = clamp(w, 0, 4);
+    }
+    return {
+      id: id,
+      name: name,
+      wave: wave,
+      attack: asInt(raw && raw.attack, 0, 0, 255),
+      decay: asInt(raw && raw.decay, 0, 0, 255),
+      sustain: asInt(raw && raw.sustain, 255, 0, 255),
+      release: asInt(raw && raw.release, 0, 0, 255),
+      volume: asInt(raw && raw.volume, 255, 0, 255),
+      pulseWidth: asInt(raw && raw.pulseWidth, 128, 1, 254),
+    };
+  }
+
+  function createPatch(overrides) {
+    var src = overrides || {};
+    return normalizePatch({
+      id: src.id, name: src.name, wave: src.wave,
+      attack: src.attack, decay: src.decay, sustain: src.sustain,
+      release: src.release, volume: src.volume, pulseWidth: src.pulseWidth,
+    }, 0, {});
   }
 
   function emptyRow() {
@@ -211,6 +251,7 @@
       octave: asInt(raw.octave, 4, 0, 8),
       duration: asInt(raw.duration, 10, 1, MAX_TICKS),
       wave: wave,
+      patch: normalizePatchValue(raw.patch),
     };
   }
 
@@ -249,6 +290,21 @@
       channelRoles.push(role);
     }
 
+    var srcPatches = Array.isArray(src.patches) ? src.patches : [];
+    if (srcPatches.length > 255) srcPatches = srcPatches.slice(0, 255);
+    var patchIds = {};
+    var patches = [];
+    for (var pt = 0; pt < srcPatches.length; pt++) {
+      patches.push(normalizePatch(srcPatches[pt], pt, patchIds));
+    }
+    var channelPatchesSrc = Array.isArray(src.channelPatches) ? src.channelPatches : [];
+    var channelPatches = [];
+    for (var cp = 0; cp < SOUND_CHANNELS; cp++) {
+      var cpVal = asInt(channelPatchesSrc[cp], 0, 0, 255);
+      if (cpVal > patches.length) cpVal = 0;
+      channelPatches.push(cpVal);
+    }
+
     var srcPatterns = Array.isArray(src.patterns) && src.patterns.length ? src.patterns : [];
     if (!srcPatterns.length) {
       srcPatterns = [{ id: 'p1', name: 'Pattern A', rows: [] }];
@@ -281,6 +337,31 @@
       sfx.push(normalizeSfx(srcSfx[s], s, sfxIds, channelWaves));
     }
 
+    if (!patches.length) {
+      for (var pc = 0; pc < SOUND_CHANNELS; pc++) channelPatches[pc] = 0;
+      patterns.forEach(function (pat) {
+        pat.rows.forEach(function (row) {
+          row.forEach(function (cell) { if (cell) cell.patch = null; });
+        });
+      });
+      sfx.forEach(function (s) {
+        s.events.forEach(function (ev) { ev.patch = null; });
+      });
+    } else {
+      function cleanPatchRef(value) {
+        if (value === null || value === undefined) return null;
+        return value > patches.length ? 0 : value;
+      }
+      patterns.forEach(function (pat) {
+        pat.rows.forEach(function (row) {
+          row.forEach(function (cell) { if (cell) cell.patch = cleanPatchRef(cell.patch); });
+        });
+      });
+      sfx.forEach(function (s) {
+        s.events.forEach(function (ev) { ev.patch = cleanPatchRef(ev.patch); });
+      });
+    }
+
     var expSrc = src.export && typeof src.export === 'object' ? src.export : {};
     var exp = {
       songBase: clampBase(expSrc.songBase, DEFAULT_BASE),
@@ -300,6 +381,8 @@
       loop: src.loop !== false,
       channelWaves: channelWaves,
       channelRoles: channelRoles,
+      patches: patches,
+      channelPatches: channelPatches,
       patterns: patterns,
       order: order,
       sfx: sfx,
@@ -315,6 +398,8 @@
       loop: true,
       channelWaves: [0, 1, 2, 3, 4],
       channelRoles: ['music', 'music', 'music', 'music', 'music'],
+      patches: [],
+      channelPatches: [0, 0, 0, 0, 0],
       patterns: [{ id: 'p1', name: 'Pattern A' }],
       order: ['p1'],
       sfx: [],
@@ -461,6 +546,18 @@
     return used;
   }
 
+  function usedPatchIds(project) {
+    var used = {};
+    var list = project && project.patches ? project.patches : [];
+    for (var i = 0; i < list.length; i++) used[list[i].id] = true;
+    return used;
+  }
+
+  function newPatch(project, name) {
+    var count = project && project.patches ? project.patches.length : 0;
+    return normalizePatch({ name: name || ('Preset ' + (count + 1)) }, count, usedPatchIds(project || {}));
+  }
+
   function newPattern(project, name) {
     var id = nextId('p', usedPatternIds(project));
     return createPattern(id, name || ('Pattern ' + (project.patterns.length + 1)), project.rowsPerPattern);
@@ -491,6 +588,7 @@
       octave: 4,
       duration: 10,
       wave: null,
+      patch: null,
     };
   }
 
@@ -590,22 +688,63 @@
   // Packing
   // ---------------------------------------------------------------------------
 
+  function projectUsesPatches(project) {
+    return !!(project && project.patches && project.patches.length);
+  }
+
+  /* Shared preset table layout:
+   *   +0                 preset count (0..255, records follow for IDs 1..count)
+   *   per preset (7 bytes): waveform override (0..4, or 255 = keep channel WAVE),
+   *                         attack, decay, sustain, release, volume, pulse width
+   * Preset 0 is the emulator's built-in default and is not stored. */
+  function packPresetTable(project) {
+    var list = project.patches || [];
+    if (list.length > 255) throw new Error('Too many sound presets (maximum 255).');
+    var bytes = [list.length];
+    list.forEach(function (p) {
+      bytes.push(p.wave == null ? 255 : p.wave);
+      bytes.push(asInt(p.attack, 0, 0, 255));
+      bytes.push(asInt(p.decay, 0, 0, 255));
+      bytes.push(asInt(p.sustain, 255, 0, 255));
+      bytes.push(asInt(p.release, 0, 0, 255));
+      bytes.push(asInt(p.volume, 255, 0, 255));
+      bytes.push(asInt(p.pulseWidth, 128, 1, 254));
+    });
+    return Uint8Array.from(bytes);
+  }
+
+  function channelPatchAt(project, channel) {
+    if (!projectUsesPatches(project)) return 0;
+    return (project.channelPatches && project.channelPatches[channel]) || 0;
+  }
+
+  function eventPatch(project, channel, patch) {
+    return patch == null ? channelPatchAt(project, channel) : patch;
+  }
+
   /* Pattern stream format (uncompressed, row-oriented):
    *   event mask byte (bits 0-4 = channel has an event)
    *   wave-change mask byte (bits 0-4 = channel emits a wave byte before its note)
+   *   patch-change mask byte (bits 0-4) only when the project defines presets
    *   for each channel 0..4 with an event, in channel order:
    *     pitch byte  = (octave << 4) | note
    *     duration byte (1..255)
    *     wave byte (0..4) only when the channel's wave-change bit is set
-   * Each pattern starts with every channel on its project default wave, so the
-   * packed wave changes are relative to those defaults. */
+   *     patch byte (0..255) only when the channel's patch-change bit is set
+   * Each pattern starts with every channel on its project default wave/patch, so
+   * packed changes are relative to those defaults. Projects without presets keep
+   * the original two-mask layout and byte-identical data. */
   function packPattern(project, pattern) {
     var out = [];
     var currentWave = project.channelWaves.slice();
+    var usesPatches = projectUsesPatches(project);
+    var currentPatch = [];
+    for (var ci = 0; ci < SOUND_CHANNELS; ci++) currentPatch.push(channelPatchAt(project, ci));
     var rows = pattern.rows.length;
     for (var r = 0; r < rows; r++) {
       var eventMask = 0;
       var waveMask = 0;
+      var patchMask = 0;
       var rowBytes = [];
       for (var c = 0; c < SOUND_CHANNELS; c++) {
         var cell = pattern.rows[r][c];
@@ -617,11 +756,19 @@
           waveMask |= (1 << c);
           currentWave[c] = desired;
         }
+        var desiredPatch = eventPatch(project, c, cell.patch);
+        var patchChanged = usesPatches && desiredPatch !== currentPatch[c];
+        if (patchChanged) {
+          patchMask |= (1 << c);
+          currentPatch[c] = desiredPatch;
+        }
         rowBytes.push((cell.octave << 4) | cell.note);
         rowBytes.push(cell.duration);
         if (changed) rowBytes.push(desired);
+        if (patchChanged) rowBytes.push(desiredPatch);
       }
       out.push(eventMask, waveMask);
+      if (usesPatches) out.push(patchMask);
       for (var b = 0; b < rowBytes.length; b++) out.push(rowBytes[b]);
     }
     return Uint8Array.from(out);
@@ -670,6 +817,13 @@
       var arr = patterns[p].bytes;
       for (var j = 0; j < arr.length; j++) bytes.push(arr[j]);
     }
+    var presetTableOffset = bytes.length;
+    var presetTableLength = 0;
+    if (projectUsesPatches(project)) {
+      var presetTable = packPresetTable(project);
+      presetTableLength = presetTable.length;
+      for (var pb = 0; pb < presetTable.length; pb++) bytes.push(presetTable[pb]);
+    }
     if (bytes.length > 65535) throw new Error('Packed song data is too large (maximum 65535 bytes).');
 
     var outPatterns = patterns.map(function (p, idx) {
@@ -690,6 +844,9 @@
       patternStreamOffset: streamOffset,
       patternOffsets: offsets,
       patterns: outPatterns,
+      usesPatches: projectUsesPatches(project),
+      presetTableOffset: presetTableOffset,
+      presetTableLength: presetTableLength,
     };
   }
 
@@ -718,6 +875,7 @@
         var ev = item.ev;
         var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
         stream.push(ev.delay, ev.channel, (ev.octave << 4) | ev.note, ev.duration, wave);
+        if (projectUsesPatches(project)) stream.push(eventPatch(project, ev.channel, ev.patch));
       });
       var length = stream.length - start;
       if (length > 65535) throw new Error('SFX "' + sfx.name + '" is too large.');
@@ -738,6 +896,13 @@
     }
     var streamOffset = bytes.length;
     for (var s = 0; s < stream.length; s++) bytes.push(stream[s]);
+    var presetTableOffset = bytes.length;
+    var presetTableLength = 0;
+    if (projectUsesPatches(project)) {
+      var presetTable = packPresetTable(project);
+      presetTableLength = presetTable.length;
+      for (var pb = 0; pb < presetTable.length; pb++) bytes.push(presetTable[pb]);
+    }
     if (bytes.length > 65535) throw new Error('Packed SFX bank is too large (maximum 65535 bytes).');
     return {
       bytes: Uint8Array.from(bytes),
@@ -745,6 +910,10 @@
       streamOffset: streamOffset,
       offsets: offsets,
       entries: entries,
+      eventBytes: projectUsesPatches(project) ? 6 : 5,
+      usesPatches: projectUsesPatches(project),
+      presetTableOffset: presetTableOffset,
+      presetTableLength: presetTableLength,
     };
   }
 
@@ -918,7 +1087,8 @@
     var marks = {};
     marks[0] = 'order length + order list (' + packed.orderLength + ' entries)';
     marks[1 + packed.orderLength] = 'pattern count + pattern directory';
-    marks[packed.patternStreamOffset] = 'packed pattern stream (' + (packed.bytes.length - packed.patternStreamOffset) + ' bytes)';
+    marks[packed.patternStreamOffset] = 'packed pattern stream (' + (packed.presetTableOffset - packed.patternStreamOffset) + ' bytes)';
+    if (packed.presetTableLength > 0) marks[packed.presetTableOffset] = 'shared sound preset table (' + packed.presetTableLength + ' bytes)';
     packed.patterns.forEach(function (p) {
       marks[packed.patternStreamOffset + p.offset] = 'pattern ' + p.index + ': ' + cleanComment(p.name) + ' (' + p.length + ' bytes)';
     });
@@ -964,8 +1134,11 @@
     var list = [
       { section: 'order header + order list', offset: 0, length: 1 + packed.orderLength },
       { section: 'pattern count + offset directory', offset: 1 + packed.orderLength, length: 1 + 2 * (packed.patternCount + 1) },
-      { section: 'packed pattern stream', offset: packed.patternStreamOffset, length: packed.bytes.length - packed.patternStreamOffset },
+      { section: 'packed pattern stream', offset: packed.patternStreamOffset, length: packed.presetTableOffset - packed.patternStreamOffset },
     ];
+    if (packed.presetTableLength > 0) {
+      list.push({ section: 'shared sound preset table', offset: packed.presetTableOffset, length: packed.presetTableLength });
+    }
     packed.patterns.forEach(function (p) {
       list.push({
         section: 'pattern ' + p.index + ' "' + p.name + '"',
@@ -979,8 +1152,11 @@
   function sfxSections(packed) {
     var list = [
       { section: 'SFX count + offset directory', offset: 0, length: packed.streamOffset },
-      { section: 'SFX event stream', offset: packed.streamOffset, length: packed.bytes.length - packed.streamOffset },
+      { section: 'SFX event stream', offset: packed.streamOffset, length: packed.presetTableOffset - packed.streamOffset },
     ];
+    if (packed.presetTableLength > 0) {
+      list.push({ section: 'shared sound preset table', offset: packed.presetTableOffset, length: packed.presetTableLength });
+    }
     packed.entries.forEach(function (e) {
       list.push({
         section: 'SFX "' + e.name + '" events',
@@ -1010,6 +1186,20 @@
   // Direct snippets
   // ---------------------------------------------------------------------------
 
+  var DIRECT_PRESET_BASE = 3200;
+
+  function directPresetTableInfo(project) {
+    if (!projectUsesPatches(project)) return { used: false, lines: [], ramRows: 128 };
+    var bytes = packPresetTable(project);
+    var base = DIRECT_PRESET_BASE;
+    var ramRows = Math.max(128, Math.ceil((base + bytes.length) / 32));
+    var lines = [];
+    lines.push('; --- shared sound preset table (' + bytes.length + ' bytes at RAM ' + base + ') ---');
+    for (var i = 0; i < bytes.length; i++) lines.push('put16(' + bytes[i] + ', ' + (base + i) + 'u16)');
+    lines.push('ptab(' + base + ')');
+    return { used: true, base: base, ramRows: ramRows, bytes: bytes, lines: lines };
+  }
+
   function buildDirectPattern(project, patternId) {
     var pattern = findPattern(project, patternId) || project.patterns[0];
     if (!pattern) return { ok: false, error: 'No pattern selected.' };
@@ -1019,10 +1209,21 @@
       'One pass of this pattern only; rows are separated by dly(' + project.stepTicks + ') (' + (project.stepTicks * MS_PER_TICK) + ' ms).',
       'Resets all five channel waveforms to this project\'s defaults at the start.',
     ]);
+    var tableInfo = directPresetTableInfo(project);
+    if (tableInfo.used && tableInfo.ramRows > 128) lines.push('ramh16(' + tableInfo.ramRows + 'u16)');
     lines.push('');
     var currentWave = project.channelWaves.slice();
     for (var c = 0; c < SOUND_CHANNELS; c++) {
       lines.push('wave(' + c + ', ' + project.channelWaves[c] + ') ; ch' + c + ' default ' + WAVE_SHORT[project.channelWaves[c]]);
+    }
+    var usesPatches = projectUsesPatches(project);
+    var currentPatch = [];
+    for (var cp = 0; cp < SOUND_CHANNELS; cp++) currentPatch.push(usesPatches ? channelPatchAt(project, cp) : 0);
+    if (tableInfo.used) {
+      for (var tl = 0; tl < tableInfo.lines.length; tl++) lines.push(tableInfo.lines[tl]);
+      for (var tc = 0; tc < SOUND_CHANNELS; tc++) {
+        if (currentPatch[tc] !== 0) lines.push('patch(' + tc + ', ' + currentPatch[tc] + ')');
+      }
     }
     var rows = project.rowsPerPattern;
     var lastEventRow = -1;
@@ -1040,6 +1241,13 @@
         if (desired !== currentWave[c2]) {
           rowEvents.push('wave(' + c2 + ', ' + desired + ')');
           currentWave[c2] = desired;
+        }
+        if (usesPatches) {
+          var desiredPatch = cell.patch == null ? channelPatchAt(project, c2) : cell.patch;
+          if (desiredPatch !== currentPatch[c2]) {
+            rowEvents.push('patch(' + c2 + ', ' + desiredPatch + ')');
+            currentPatch[c2] = desiredPatch;
+          }
         }
         rowEvents.push('sndc(' + c2 + ', ' + cell.note + ', ' + cell.octave + ', ' + cell.duration + ')');
       }
@@ -1079,13 +1287,12 @@
 
   function sfxEventText(ev, project) {
     var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
-    return {
-      wave: wave,
-      lines: [
-        'wave(' + ev.channel + ', ' + wave + ')',
-        'sndc(' + ev.channel + ', ' + ev.note + ', ' + ev.octave + ', ' + ev.duration + ')',
-      ],
-    };
+    var lines = ['wave(' + ev.channel + ', ' + wave + ')'];
+    if (projectUsesPatches(project)) {
+      lines.push('patch(' + ev.channel + ', ' + eventPatch(project, ev.channel, ev.patch) + ')');
+    }
+    lines.push('sndc(' + ev.channel + ', ' + ev.note + ', ' + ev.octave + ', ' + ev.duration + ')');
+    return { wave: wave, lines: lines };
   }
 
   function groupSfxEvents(sfx) {
@@ -1114,7 +1321,13 @@
       'Song: ' + cleanComment(project.title),
       'Delay between event groups uses blocking dly() calls.',
     ]);
+    var tableInfo = directPresetTableInfo(project);
+    if (tableInfo.used && tableInfo.ramRows > 128) lines.push('ramh16(' + tableInfo.ramRows + 'u16)');
     lines.push('');
+    if (tableInfo.used) {
+      for (var tl = 0; tl < tableInfo.lines.length; tl++) lines.push(tableInfo.lines[tl]);
+      lines.push('');
+    }
     var groups = groupSfxEvents(sfx);
     var warnings = [];
     if (!groups.length) {
@@ -1173,7 +1386,13 @@
       'Editing _snd_sfx_id and calling _snd_sfx_play uses one variable slot.',
       'Delayed events use blocking DLY; simultaneous layers share the 5 channels.',
     ]);
+    var tableInfo = directPresetTableInfo(project);
+    if (tableInfo.used && tableInfo.ramRows > 128) lines.push('ramh16(' + tableInfo.ramRows + 'u16)');
     lines.push('');
+    if (tableInfo.used) {
+      for (var tl = 0; tl < tableInfo.lines.length; tl++) lines.push(tableInfo.lines[tl]);
+      lines.push('');
+    }
     lines.push('var _snd_sfx_id = 0');
     lines.push('');
     lines.push('; --- play by ID ---');
@@ -1245,6 +1464,11 @@
   // Song player generation
   // ---------------------------------------------------------------------------
 
+  var PLAYER_PATCH_VARS = [
+    { name: '_snd_patchmask', width: 'u8', purpose: 'row patch-change bitmask (bits 0-4)' },
+    { name: '_snd_patch', width: 'u8', purpose: 'preset ID passed to patch' },
+  ];
+
   var PLAYER_VARS = [
     { name: '_snd_row', width: 'u8', purpose: 'current row (0..rowsPerPattern-1)' },
     { name: '_snd_order', width: 'u8', purpose: 'current order-list position' },
@@ -1260,14 +1484,16 @@
     { name: '_snd_rowptr', width: 'u16', purpose: 'read pointer into the packed pattern stream' },
   ];
 
-  function playerVariableLines(lines) {
+  function playerVariableLines(lines, usesPatches) {
     lines.push('; --- generated variables (reserved names) ---');
-    PLAYER_VARS.forEach(function (v) {
+    var vars = usesPatches ? PLAYER_VARS.concat(PLAYER_PATCH_VARS) : PLAYER_VARS;
+    vars.forEach(function (v) {
       lines.push(v.width === 'u16' ? 'var ' + v.name + ':u16 = 0u16' : 'var ' + v.name + ' = 0');
     });
   }
 
-  function playerBodyLines(project, packed, mode, patternBase) {
+  function playerBodyLines(project, packed, mode, patternBase, dataBase) {
+    var usesPatches = projectUsesPatches(project);
     var lines = [];
     var order = packed.order;
     var orderLen = packed.orderLength;
@@ -1275,6 +1501,9 @@
     var stepTicks = project.stepTicks;
     var stepMs = stepTicks * MS_PER_TICK;
     lines.push('; --- initialize playback state ---');
+    if (usesPatches) {
+      lines.push('ptab(' + (dataBase + packed.presetTableOffset) + ') ; shared sound preset table');
+    }
     lines.push('_snd_order = 0');
     lines.push('_snd_row = 0');
     lines.push('_snd_done = 0');
@@ -1317,6 +1546,11 @@
     for (var c = 0; c < SOUND_CHANNELS; c++) {
       lines.push('wave(' + c + ', ' + project.channelWaves[c] + ')');
     }
+    if (usesPatches) {
+      for (var pc = 0; pc < SOUND_CHANNELS; pc++) {
+        lines.push('patch(' + pc + ', ' + channelPatchAt(project, pc) + ')');
+      }
+    }
     lines.push('jmp(to:_snd_process)');
     lines.push('');
     lines.push('loc:_snd_process');
@@ -1324,6 +1558,10 @@
     lines.push('inc16(_snd_rowptr)');
     lines.push('ret16(_snd_rowptr, _snd_wavemask)');
     lines.push('inc16(_snd_rowptr)');
+    if (usesPatches) {
+      lines.push('ret16(_snd_rowptr, _snd_patchmask)');
+      lines.push('inc16(_snd_rowptr)');
+    }
     for (var ch = 0; ch < SOUND_CHANNELS; ch++) {
       var maskBit = 1 << ch;
       var waveBit = 1 << ch;
@@ -1340,6 +1578,14 @@
       lines.push('inc16(_snd_rowptr)');
       lines.push('wave(' + ch + ', _snd_wave)');
       lines.push('loc:_snd_nowave_' + ch);
+      if (usesPatches) {
+        lines.push('and(_snd_patchmask, ' + waveBit + ', _snd_tmp)');
+        lines.push('eql(_snd_tmp, 0, to:_snd_nopatch_' + ch + ')');
+        lines.push('ret16(_snd_rowptr, _snd_patch)');
+        lines.push('inc16(_snd_rowptr)');
+        lines.push('patch(' + ch + ', _snd_patch)');
+        lines.push('loc:_snd_nopatch_' + ch);
+      }
       lines.push('and(_snd_pitch, 15, _snd_note)');
       lines.push('div(_snd_pitch, 16, _snd_oct)');
       lines.push('sndc(' + ch + ', _snd_note, _snd_oct, _snd_dur)');
@@ -1384,7 +1630,7 @@
     return Object.keys(uniquePatternAddresses).length * 2 + packed.orderLength + 24;
   }
 
-  function buildStandaloneProgram(project, packed, patternBase, dataBytes, ramRows) {
+  function buildStandaloneProgram(project, packed, patternBase, dataBytes, ramRows, dataBase) {
     var lines = [];
     commentHeader(lines, 'Standalone song - ' + cleanComment(project.title), [
       'Step: ' + project.stepTicks + ' ticks (' + (project.stepTicks * MS_PER_TICK) + ' ms) | rows/pattern: ' + project.rowsPerPattern,
@@ -1394,11 +1640,11 @@
     if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
     lines.push('oclk(1) ; keep the song loop running between DLY waits');
     lines.push('');
-    playerVariableLines(lines);
+    playerVariableLines(lines, projectUsesPatches(project));
     lines.push('');
     lines.push('; --- packed data is appended after EXT at the end of this file ---');
     lines.push('');
-    var body = playerBodyLines(project, packed, 'standalone', patternBase);
+    var body = playerBodyLines(project, packed, 'standalone', patternBase, dataBase == null ? patternBase : dataBase);
     // Insert the skipped-if-data comment not needed; append body then EXT + BMP.
     for (var i = 0; i < body.length; i++) lines.push(body[i]);
     lines.push('');
@@ -1421,27 +1667,29 @@
     ]);
     if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
     lines.push('');
-    playerVariableLines(lines);
+    playerVariableLines(lines, projectUsesPatches(project));
     lines.push('');
     lines.push('; --- one-time init: load packed song data from ROM ---');
     lines.push('romb(' + bank + ')');
     lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + packed.bytes.length + 'u16)');
     lines.push('');
-    var body = playerBodyLines(project, packed, 'player', base + packed.patternStreamOffset);
+    var body = playerBodyLines(project, packed, 'player', base + packed.patternStreamOffset, base);
     for (var i = 0; i < body.length; i++) lines.push(body[i]);
     return lines.join('\n') + '\n';
   }
 
-  function variableManifest() {
-    return PLAYER_VARS.map(function (v) {
+  function variableManifest(usesPatches) {
+    var vars = usesPatches ? PLAYER_VARS.concat(PLAYER_PATCH_VARS) : PLAYER_VARS;
+    return vars.map(function (v) {
       return { name: v.name, width: v.width, purpose: v.purpose };
     });
   }
 
   function songPlayerManifest(project, packed, base, patternBase, extraLabels, extraNotes) {
+    var usesPatches = projectUsesPatches(project);
     return {
       data: manifestData(base, songSections(packed)),
-      variables: variableManifest(),
+      variables: variableManifest(usesPatches),
       labels: [
         { name: '_snd_tick', purpose: 'call with psh(3) / jmp(to:_snd_tick) once per step' },
         { name: '_snd_start', purpose: 'after init, execution continues here' },
@@ -1449,9 +1697,13 @@
       notes: [
         'Packed data base: RAM ' + base + ' (0x' + hex(base) + '), ' + packed.bytes.length + ' bytes, ends at ' + (base + packed.bytes.length - 1) + ' (0x' + hex(base + packed.bytes.length - 1) + ').',
         'Pattern stream starts at RAM ' + patternBase + ' (0x' + hex(patternBase) + '); order table at +0, directory at +' + (1 + packed.orderLength) + ', stream at +' + packed.patternStreamOffset + '.',
-        'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave.',
-        'Every pattern entry resets channels 0-4 to project default waves (' + project.channelWaves.join(', ') + ').',
-      ].concat(extraNotes || []),
+        usesPatches
+          ? 'Pattern stream format: event mask + wave-change mask + patch-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave, optional patch.'
+          : 'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave.',
+        'Every pattern entry resets channels 0-4 to project default waves (' + project.channelWaves.join(', ') + ')' + (usesPatches ? ' and default patches (' + project.channelPatches.join(', ') + ').' : '.'),
+      ].concat(usesPatches ? [
+        'Shared preset table starts at RAM ' + (base + packed.presetTableOffset) + ' (0x' + hex(base + packed.presetTableOffset) + '), ' + packed.presetTableLength + ' bytes.',
+      ] : []).concat(extraNotes || []),
     };
   }
 
@@ -1490,7 +1742,9 @@
       'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + '.',
       'Pattern stream starts at RAM ' + patternBase + ' (0x' + hex(patternBase) + ').',
       'Song data layout: order length at +0, order entries at +1, pattern count at +' + (1 + packed.orderLength) + ', ' + (packed.patternCount + 1) + ' offsets at +' + (2 + packed.orderLength) + ', pattern stream at +' + packed.patternStreamOffset + '.',
-      'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave. Each pattern starts on project default waves.',
+      projectUsesPatches(project)
+        ? 'Pattern stream format: event mask + wave-change mask + patch-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave, optional patch. Preset table follows the pattern stream at +' + packed.presetTableOffset + ' (' + packed.presetTableLength + ' bytes).'
+        : 'Pattern stream format: event mask + wave-change mask (each bits 0-4), then per active channel pitch ((oct<<4)|note), duration, optional wave. Each pattern starts on project default waves.',
     ];
     return {
       ok: true,
@@ -1621,7 +1875,7 @@
       var patternBase = dataStart + packed.patternStreamOffset;
 
       // Pass B: write real pattern addresses and real embedded data.
-      var program = buildStandaloneProgram(project, packed, patternBase, data, ramRows);
+      var program = buildStandaloneProgram(project, packed, patternBase, data, ramRows, dataStart);
       var asmB;
       try {
         asmB = await assembleBscript(program);
@@ -1719,6 +1973,7 @@
       events.forEach(function (ev) {
         var wave = ev.wave == null ? project.channelWaves[ev.channel] : ev.wave;
         bytes.push(ev.delay, ev.channel, (ev.octave << 4) | ev.note, ev.duration, wave);
+        if (projectUsesPatches(project)) bytes.push(eventPatch(project, ev.channel, ev.patch));
       });
       entries.push({
         index: index,
@@ -1731,12 +1986,23 @@
       });
       totalEvents += events.length;
     });
+    var presetTableOffset = bytes.length;
+    var presetTableLength = 0;
+    if (projectUsesPatches(project)) {
+      var presetTable = packPresetTable(project);
+      presetTableLength = presetTable.length;
+      for (var pb = 0; pb < presetTable.length; pb++) bytes.push(presetTable[pb]);
+    }
     if (bytes.length > 65535) throw new Error('Scheduler SFX data is too large (maximum 65535 bytes).');
     return {
       bytes: Uint8Array.from(bytes),
       count: project.sfx.length,
       entries: entries,
       totalEvents: totalEvents,
+      eventBytes: projectUsesPatches(project) ? 6 : 5,
+      usesPatches: projectUsesPatches(project),
+      presetTableOffset: presetTableOffset,
+      presetTableLength: presetTableLength,
     };
   }
 
@@ -1788,8 +2054,21 @@
     SCHEDULER_VARS.push({ name: '_snd_sfx_s' + svj + '_ptr', width: 'u16', purpose: 'slot ' + svj + ' next event pointer' });
   }
 
-  function schedulerVariableLines(lines) {
-    SCHEDULER_VARS.forEach(function (v) {
+  var SCHEDULER_PATCH_VARS = [
+    { name: '_snd_sfx_ev_patch', width: 'u8', purpose: 'current event patch byte' },
+  ];
+
+  function schedulerVars(usesPatches) {
+    if (!usesPatches) return SCHEDULER_VARS;
+    var insertAt = 0;
+    for (var i = 0; i < SCHEDULER_VARS.length; i++) {
+      if (SCHEDULER_VARS[i].name === '_snd_sfx_ev_wave') { insertAt = i + 1; break; }
+    }
+    return SCHEDULER_VARS.slice(0, insertAt).concat(SCHEDULER_PATCH_VARS, SCHEDULER_VARS.slice(insertAt));
+  }
+
+  function schedulerVariableLines(lines, usesPatches) {
+    schedulerVars(usesPatches).forEach(function (v) {
       var is16 = v.width === 'u16';
       var init = v.init != null ? v.init : (is16 ? '0u16' : '0');
       lines.push('var ' + v.name + (is16 ? ':u16' : '') + ' = ' + init);
@@ -1798,6 +2077,8 @@
 
   function buildSfxSchedulerProgram(project, packed, base, bank, romOffset, stateBase, ramRows) {
     var lines = [];
+    var evBytes = packed.eventBytes || 5;
+    var usesPatches = !!packed.usesPatches;
     commentHeader(lines, 'Non-blocking SFX scheduler + priority mixer - ' + cleanComment(project.title), [
       'Play an effect: set _snd_sfx_id to its index (0..' + (packed.count - 1) + ') then psh(3) / jmp(to:_snd_sfx_play).',
       'Call once per frame: psh(3) / jmp(to:_snd_sfx_tick). No DLY; timing comes from TIME16 in 10 ms ticks.',
@@ -1808,11 +2089,12 @@
     ]);
     if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
     lines.push('');
-    schedulerVariableLines(lines);
+    schedulerVariableLines(lines, usesPatches);
     lines.push('');
     lines.push('; --- one-time init: copy data from ROM and clear channel state ---');
     lines.push('romb(' + bank + ')');
     lines.push('ipt16(' + romOffset + 'u16, ' + base + 'u16, ' + packed.bytes.length + 'u16)');
+    if (usesPatches) lines.push('ptab(' + (base + packed.presetTableOffset) + ')');
     lines.push('_snd_sfx_chbase = ' + stateBase + 'u16');
     lines.push('_snd_sfx_chptr = ' + stateBase + 'u16');
     lines.push('_snd_sfx_ci = 0');
@@ -1841,11 +2123,7 @@
     lines.push('inc16(_snd_sfx_scan)');
     lines.push('loc:_snd_sfx_skip_events');
     lines.push('eql(_snd_sfx_left, 0, to:_snd_sfx_skip_done)');
-    lines.push('inc16(_snd_sfx_scan)');
-    lines.push('inc16(_snd_sfx_scan)');
-    lines.push('inc16(_snd_sfx_scan)');
-    lines.push('inc16(_snd_sfx_scan)');
-    lines.push('inc16(_snd_sfx_scan)');
+    for (var sb = 0; sb < evBytes; sb++) lines.push('inc16(_snd_sfx_scan)');
     lines.push('dec(_snd_sfx_left)');
     lines.push('jmp(to:_snd_sfx_skip_events)');
     lines.push('loc:_snd_sfx_skip_done');
@@ -1964,6 +2242,10 @@
       lines.push('inc16(' + ptr + ')');
       lines.push('ret16(' + ptr + ', _snd_sfx_ev_wave)');
       lines.push('inc16(' + ptr + ')');
+      if (usesPatches) {
+        lines.push('ret16(' + ptr + ', _snd_sfx_ev_patch)');
+        lines.push('inc16(' + ptr + ')');
+      }
       lines.push('dec(' + left + ')');
       lines.push('_snd_sfx_chptr = _snd_sfx_chbase');
       lines.push('_snd_sfx_ci = 0');
@@ -1980,6 +2262,7 @@
       lines.push('gth(_snd_sfx_chprio, ' + prio + ', to:' + pre + '_events)');
       lines.push('loc:' + pre + '_play');
       lines.push('wave(_snd_sfx_ev_ch, _snd_sfx_ev_wave)');
+      if (usesPatches) lines.push('patch(_snd_sfx_ev_ch, _snd_sfx_ev_patch)');
       lines.push('and(_snd_sfx_ev_pitch, 15, _snd_sfx_note)');
       lines.push('div(_snd_sfx_ev_pitch, 16, _snd_sfx_oct)');
       lines.push('sndc(_snd_sfx_ev_ch, _snd_sfx_note, _snd_sfx_oct, _snd_sfx_ev_dur)');
@@ -2041,7 +2324,9 @@
     if (musicHits) {
       warnings.push(musicHits + ' SFX event' + (musicHits === 1 ? '' : 's') + ' use channel' + (musicHits === 1 ? ' marked' : 's marked') + ' Music; mark dedicated SFX channels in the channel map or only play them while those voices are free.');
     }
-    var dataList = [{ section: 'SFX scheduler records (priority, event count, 5-byte events)', offset: 0, length: bytes.length }];
+    var evBytes = packed.eventBytes || 5;
+    var usesPatches = !!packed.usesPatches;
+    var dataList = [{ section: 'SFX scheduler records (priority, event count, ' + evBytes + '-byte events' + (usesPatches ? ' + preset table' : '') + ')', offset: 0, length: bytes.length }];
     packed.entries.forEach(function (e) {
       dataList.push({
         section: 'SFX "' + e.name + '" (priority ' + e.priority + ', ' + e.eventCount + ' events)',
@@ -2052,7 +2337,7 @@
     var notes = [
       'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Download the .bsrom and import it in the emulator or ROM Editor.',
       'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + ', then clears ' + SCHEDULER_STATE_BYTES + ' bytes of channel state at RAM ' + stateBase + '..' + (stateEnd - 1) + '.',
-      'Data layout: count at +0, then per SFX: priority (u8), eventCount (u8), then eventCount records of [delay, channel, (octave<<4)|note, duration, wave]. Events sorted by delay.',
+      'Data layout: count at +0, then per SFX: priority (u8), eventCount (u8), then eventCount records of [delay, channel, (octave<<4)|note, duration, wave' + (usesPatches ? ', patch' : '') + ']. Events sorted by delay.' + (usesPatches ? ' Shared preset table follows the SFX records at +' + packed.presetTableOffset + ' (' + packed.presetTableLength + ' bytes).' : ''),
       'Pure non-blocking scheduler: no DLY in the generated routines. _snd_sfx_tick uses TIME16 to convert real elapsed milliseconds to 10 ms ticks and caps a single call at 32 ticks.',
       'Priority 0..255 (higher wins). Up to ' + SCHEDULER_VOICES + ' concurrent effect slots. When all slots are busy, the lowest-priority slot is replaced if the requested priority >= it; lower requests are dropped.',
       'Channel ownership guard: while a channel is still sounding for a higher-priority effect, a lower-priority due event on that same channel is skipped. Equal or higher priority events take the channel.',
@@ -2070,7 +2355,7 @@
       romFilename: slugify(project.title, 'sound') + '-sfx-scheduler.bsrom',
       manifest: {
         data: manifestData(base, dataList),
-        variables: SCHEDULER_VARS.map(function (v) { return { name: v.name, width: v.width, purpose: v.purpose }; }),
+        variables: schedulerVars(usesPatches).map(function (v) { return { name: v.name, width: v.width, purpose: v.purpose }; }),
         labels: [
           { name: '_snd_sfx_play', purpose: 'request SFX _snd_sfx_id using psh(3) / jmp(to:_snd_sfx_play)' },
           { name: '_snd_sfx_tick', purpose: 'advance active SFX once per frame using psh(3) / jmp(to:_snd_sfx_tick)' },
@@ -2091,6 +2376,10 @@
         events: packed.totalEvents,
         slotCount: SCHEDULER_VOICES,
         ramRows: ramRows,
+        eventBytes: evBytes,
+        usesPatches: usesPatches,
+        presetTableOffset: packed.presetTableOffset,
+        presetTableLength: packed.presetTableLength,
         entries: packed.entries.map(function (e) {
           return {
             id: e.id,
@@ -2179,7 +2468,7 @@
     var lines = [];
     commentHeader(lines, 'SFX bank data-only export - ' + cleanComment(project.title), [
       'Data block: ' + bytes.length + ' bytes | RAM base: ' + base + ' (0x' + hex(base) + ') | ROM: bank ' + bank + ' offset ' + romOffset + ' (0x' + hex(romOffset) + ')',
-      'Events are sorted by delay per effect; each event is 5 bytes: delay, channel, (oct<<4)|note, duration, wave.',
+      'Events are sorted by delay per effect; each event is ' + packed.eventBytes + ' bytes: delay, channel, (oct<<4)|note, duration, wave' + (packed.eventBytes === 6 ? ', patch' : '') + '.',
     ]);
     lines.push('');
     if (ramRows > 128) lines.push('ramh16(' + ramRows + 'u16)');
@@ -2195,9 +2484,11 @@
     var notes = [
       'ROM placement: bank ' + bank + ', offset ' + romOffset + '..' + (romOffset + bytes.length - 1) + '. Download the .bsrom and import it in the emulator or ROM Editor.',
       'Loader copies ' + bytes.length + ' bytes to RAM ' + base + '..' + (end - 1) + '.',
-      'Layout: count at +0, (count+1) u16 LE stream offsets at +1, event stream at +' + packed.streamOffset + '. Each event is 5 bytes: delay, channel, pitch ((oct<<4)|note), duration, wave.',
-      'Event count for SFX i = (offset[i+1] - offset[i]) / 5. Wave is fully resolved (0..4).',
-    ];
+      'Layout: count at +0, (count+1) u16 LE stream offsets at +1, event stream at +' + packed.streamOffset + '. Each event is ' + packed.eventBytes + ' bytes: delay, channel, pitch ((oct<<4)|note), duration, wave' + (packed.eventBytes === 6 ? ', patch' : '') + '.',
+      'Event count for SFX i = (offset[i+1] - offset[i]) / ' + packed.eventBytes + '. Wave is fully resolved (0..4).' + (packed.eventBytes === 6 ? ' Patch is fully resolved (0..preset count).' : ''),
+    ].concat(packed.presetTableLength ? [
+      'Shared preset table follows the event stream at +' + packed.presetTableOffset + ' (' + packed.presetTableLength + ' bytes); pass its RAM address to ptab before playing patched events.',
+    ] : []);
     return {
       ok: true,
       kind: 'sfx-data',
@@ -2296,6 +2587,8 @@
     slugify: slugify,
     normalizeCell: normalizeCell,
     makeCell: makeCell,
+    normalizePatch: normalizePatch,
+    createPatch: createPatch,
     emptyRow: emptyRow,
     createPattern: createPattern,
     createProject: createProject,
@@ -2306,6 +2599,7 @@
     usedPatternIds: usedPatternIds,
     usedSfxIds: usedSfxIds,
     newPattern: newPattern,
+    newPatch: newPatch,
     newSfx: newSfx,
     newSfxEvent: newSfxEvent,
     formatNote: formatNote,
@@ -2318,6 +2612,7 @@
     resizeProjectRows: resizeProjectRows,
     patternRinging: patternRinging,
     packPattern: packPattern,
+    packPresetTable: packPresetTable,
     packSong: packSong,
     packSfxBank: packSfxBank,
     encodeBsrom: encodeBsrom,
