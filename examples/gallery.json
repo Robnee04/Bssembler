@@ -59,14 +59,14 @@
     },
     {
       "id": "3d_arena_demo",
-      "title": "3D Arena Demo",
+      "title": "Sky Isle Arena",
       "category": "3D",
       "difficulty": "Intermediate",
       "file": "3d_arena_demo.bs",
       "thumbnail": "thumbnails/3d_arena_demo.svg",
-      "description": "A 30 fps third-person arena: tiled floor, perimeter walls, a cyan capsule player and three moving collidable crates with HUD.",
-      "tags": ["mesh", "3d", "game", "input", "collision"],
-      "controls": "WASD move · Left/Right orbit · Space jump"
+      "description": "A 30 fps third-person island level: faceted low-poly terrain over a heightfield, checker water, camera-facing billboard trees and flag, jump pad, checkpoint, 6 gems gating a stone-and-bronze exit arch, 3 stompable chasing enemies, 2 bouncing crates, HUD and banner messages.",
+      "tags": ["mesh", "3d", "game", "input", "collision", "terrain", "billboards", "triggers"],
+      "controls": "WASD move · Left/Right orbit · Space jump · R restart"
     },
     {
       "id": "texpoly_demo",

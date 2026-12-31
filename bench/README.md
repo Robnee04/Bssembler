@@ -59,6 +59,15 @@ Live bench-runner result (Chrome 150, 1024x1024 canvas, median of 5 runs):
 
 The new renderer path is about **5.2x** faster for this scene despite adding
 perspective, near clipping, depth testing and lighting. These are un-SYNced
-CPU throughput numbers, not presented game frame rates; the arena example
-uses `FPS16(30) + SYN` and measured 0.5 ms/frame of CPU work (median of 120
-manually stepped frames) in the same build.
+CPU throughput numbers, not presented game frame rates.
+
+The renderer now also performs conservative per-mesh bounding-sphere/frustum
+culling plus a pre-shade skip for triangles entirely behind the near plane.
+Re-running the full 21-workload benchmark runner after those additions kept
+every workload's canvas hash, lit count, log and probe result identical to the
+pre-culling baseline and all canvases repeat-stable (`3d_poly_bench` hash
+`789262e5936d5319`, `3d_mesh_bench` hash `77501ee57d3bdb49`); timings vary with
+machine load. The expanded Sky Isle Arena example (`examples/3d_arena_demo.bs`)
+uses `FPS16(30) + SYN` and measured **0.8 ms/frame** CPU median (mean 0.828,
+p95 1.0) over 120 manually stepped frames in the same build, with terrain
+sectors, billboards, enemies, gems, triggers and heightfield collision.

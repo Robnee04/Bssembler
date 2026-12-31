@@ -228,6 +228,31 @@
       "stopAtHalt": true,
       "timeoutMs": 10000,
       "title": "Examples: 3D mesh demo (2 frames)"
+    },
+    {
+      "id": "examples_3d_arena_demo",
+      "title": "Examples: Sky Isle Arena (2 frames)",
+      "file": "../examples/3d_arena_demo.bs",
+      "source": "",
+      "romFile": "",
+      "frames": 2,
+      "maxInstructions": 500000,
+      "scale": 2,
+      "seed": 1592594996,
+      "stopAtHalt": true,
+      "timeoutMs": 10000,
+      "expect": {
+        "binaryBytes": 11581,
+        "cursor": 3641,
+        "framesRun": 2,
+        "halted": false,
+        "lit": 65536,
+        "log": [],
+        "ramHash": "f30dbdad94aa69fb",
+        "regsHash": "e69bebd35c7e1c93",
+        "romHash": "fd3cc03d4997a80e",
+        "screenHash": "347f30e187fcbfbf"
+      }
     }
   ],
   "defaults": {
@@ -241,6 +266,6 @@
   "description": "Deterministic finite examples and short frame-limited previews.",
   "format": "bsregress",
   "name": "Bssembler Test Lab built-in manifest",
-  "updatedAt": "2026-12-30T23:12:52.311Z",
+  "updatedAt": "2026-12-30T23:59:25.812Z",
   "version": 1
 }

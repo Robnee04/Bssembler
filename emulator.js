@@ -2947,6 +2947,28 @@ function r3dReadFixed16(addr) {
   return v >= 32768 ? v - 65536 : v;
 }
 
+function r3dMeshBounds(verts, vcount) {
+  if(vcount === 0) return { cx: 0, cy: 0, cz: 0, r: 0 };
+  let minX = verts[0], minY = verts[1], minZ = verts[2];
+  let maxX = minX, maxY = minY, maxZ = minZ;
+  for(let i = 1; i < vcount; i++) {
+    const x = verts[i * 3], y = verts[i * 3 + 1], z = verts[i * 3 + 2];
+    if(x < minX) minX = x; else if(x > maxX) maxX = x;
+    if(y < minY) minY = y; else if(y > maxY) maxY = y;
+    if(z < minZ) minZ = z; else if(z > maxZ) maxZ = z;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const cz = (minZ + maxZ) / 2;
+  let r = 0;
+  for(let i = 0; i < vcount; i++) {
+    const dx = verts[i * 3] - cx, dy = verts[i * 3 + 1] - cy, dz = verts[i * 3 + 2] - cz;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if(d > r) r = d;
+  }
+  return { cx, cy, cz, r };
+}
+
 function r3dMeshDefine(slot, vaddr, vcount, taddr, tcount) {
   if(slot < 0 || slot >= R3D_SLOTS) return;
   if(vcount < 0 || tcount < 0 || vcount > 65535 || tcount > 65535) return;
@@ -2970,7 +2992,7 @@ function r3dMeshDefine(slot, vaddr, vcount, taddr, tcount) {
     colors[i * 3 + 1]  = readByteNum(a + 7);
     colors[i * 3 + 2]  = readByteNum(a + 8);
   }
-  r3dMeshes[slot] = { vcount, tcount, verts, indices, colors };
+  r3dMeshes[slot] = { vcount, tcount, verts, indices, colors, bounds: r3dMeshBounds(verts, vcount) };
 }
 
 function r3dTexMeshDefine(slot, vaddr, vcount, taddr, tcount, uvaddr, texBank, texAddr) {
@@ -3006,7 +3028,8 @@ function r3dTexMeshDefine(slot, vaddr, vcount, taddr, tcount, uvaddr, texBank, t
   }
   r3dMeshes[slot] = {
     vcount, tcount, verts, indices, colors,
-    textured: true, uvs, texBank, texAddr
+    textured: true, uvs, texBank, texAddr,
+    bounds: r3dMeshBounds(verts, vcount)
   };
 }
 
@@ -3311,6 +3334,19 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
   const tx = sc.v00 * dx + sc.v01 * dy + sc.v02 * dz;
   const ty = sc.v10 * dx + sc.v11 * dy + sc.v12 * dz;
   const tz = sc.v20 * dx + sc.v21 * dy + sc.v22 * dz;
+  const b = mesh.bounds;
+  if(b) {
+    const vcx = a00 * b.cx + a01 * b.cy + a02 * b.cz + tx;
+    const vcy = a10 * b.cx + a11 * b.cy + a12 * b.cz + ty;
+    const vcz = a20 * b.cx + a21 * b.cy + a22 * b.cz + tz;
+    const vr = b.r * scale;
+    if(isFinite(vcx) && isFinite(vcy) && isFinite(vcz) && isFinite(vr)) {
+      if(vcz + vr < R3D_NEAR) return;
+      const halfK = 128 / sc.focal;
+      if(Math.abs(vcx) - vr > (vcz + vr) * halfK) return;
+      if(Math.abs(vcy) - vr > (vcz + vr) * halfK) return;
+    }
+  }
   const verts = mesh.verts;
   const view = r3dView;
   for(let i = 0; i < vcount; i++) {
@@ -3329,6 +3365,7 @@ function r3dDrawMesh(slot, x16, y16, z16, yawByte, pitchByte, rollByte, scale16)
     const ax = view[p0], ay = view[p0 + 1], az = view[p0 + 2];
     const bx = view[p1], by = view[p1 + 1], bz = view[p1 + 2];
     const cx = view[p2], cy = view[p2 + 1], cz = view[p2 + 2];
+    if(az < R3D_NEAR && bz < R3D_NEAR && cz < R3D_NEAR) continue;
     const shade = r3dShade(ax, ay, az, bx, by, bz, cx, cy, cz);
     if(textured) {
       const uo = t * 6;
