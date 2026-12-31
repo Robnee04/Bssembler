@@ -4,11 +4,11 @@
 ; Step: 2 ticks (20 ms) | rows/pattern: 106
 ; Order: 34 entries over 34 patterns | loop: yes
 ; Paste this block before your program code. Its init runs once, then execution jumps over the routine.
-; Data lives in ROM bank 0 at offset 0 (9480 bytes) and is copied to RAM 13000 by ipt16.
+; Data lives in ROM bank 0 at offset 0 (13941 bytes) and is copied to RAM 13000 by ipt16.
 ; After reset, call _snd_tick once every 20 ms: psh(3) / jmp(to:_snd_tick).
 ; Tip: enable overclock (oclk(1) once at startup) so row steps do not drift behind the game loop.
 ; ================================================================
-ramh16(703u16)
+ramh16(842u16)
 
 ; --- generated variables (reserved names) ---
 var _snd_row = 0
@@ -23,12 +23,15 @@ var _snd_wave = 0
 var _snd_tmp = 0
 var _snd_done = 0
 var _snd_rowptr:u16 = 0u16
+var _snd_patchmask = 0
+var _snd_patch = 0
 
 ; --- one-time init: load packed song data from ROM ---
 romb(0)
-ipt16(0u16, 13000u16, 9480u16)
+ipt16(0u16, 13000u16, 13941u16)
 
 ; --- initialize playback state ---
+ptab(26863) ; shared sound preset table
 _snd_order = 0
 _snd_row = 0
 _snd_done = 0
@@ -89,103 +92,103 @@ loc:_snd_order_0
 _snd_rowptr = 13106u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_1
-_snd_rowptr = 13392u16
+_snd_rowptr = 13508u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_2
-_snd_rowptr = 13660u16
+_snd_rowptr = 13893u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_3
-_snd_rowptr = 13932u16
+_snd_rowptr = 14306u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_4
-_snd_rowptr = 14204u16
+_snd_rowptr = 14716u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_5
-_snd_rowptr = 14478u16
+_snd_rowptr = 15129u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_6
-_snd_rowptr = 14740u16
+_snd_rowptr = 15535u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_7
-_snd_rowptr = 15006u16
+_snd_rowptr = 15942u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_8
-_snd_rowptr = 15272u16
+_snd_rowptr = 16356u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_9
-_snd_rowptr = 15540u16
+_snd_rowptr = 16761u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_10
-_snd_rowptr = 15806u16
+_snd_rowptr = 17161u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_11
-_snd_rowptr = 16080u16
+_snd_rowptr = 17576u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_12
-_snd_rowptr = 16370u16
+_snd_rowptr = 18004u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_13
-_snd_rowptr = 16654u16
+_snd_rowptr = 18435u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_14
-_snd_rowptr = 16938u16
+_snd_rowptr = 18857u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_15
-_snd_rowptr = 17212u16
+_snd_rowptr = 19270u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_16
-_snd_rowptr = 17484u16
+_snd_rowptr = 19678u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_17
-_snd_rowptr = 17760u16
+_snd_rowptr = 20091u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_18
-_snd_rowptr = 18032u16
+_snd_rowptr = 20503u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_19
-_snd_rowptr = 18305u16
+_snd_rowptr = 20890u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_20
-_snd_rowptr = 18580u16
+_snd_rowptr = 21277u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_21
-_snd_rowptr = 18855u16
+_snd_rowptr = 21665u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_22
-_snd_rowptr = 19124u16
+_snd_rowptr = 22046u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_23
-_snd_rowptr = 19425u16
+_snd_rowptr = 22460u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_24
-_snd_rowptr = 19694u16
+_snd_rowptr = 22841u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_25
-_snd_rowptr = 19997u16
+_snd_rowptr = 23258u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_26
-_snd_rowptr = 20260u16
+_snd_rowptr = 23632u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_27
-_snd_rowptr = 20529u16
+_snd_rowptr = 24025u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_28
-_snd_rowptr = 20806u16
+_snd_rowptr = 24428u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_29
-_snd_rowptr = 21077u16
+_snd_rowptr = 24823u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_30
-_snd_rowptr = 21372u16
+_snd_rowptr = 25243u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_31
-_snd_rowptr = 21641u16
+_snd_rowptr = 25636u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_32
-_snd_rowptr = 21918u16
+_snd_rowptr = 26039u16
 jmp(to:_snd_pattern_start)
 loc:_snd_order_33
-_snd_rowptr = 22191u16
+_snd_rowptr = 26437u16
 jmp(to:_snd_pattern_start)
 
 loc:_snd_pattern_start
@@ -194,12 +197,19 @@ wave(1, 3)
 wave(2, 0)
 wave(3, 1)
 wave(4, 0)
+patch(0, 1)
+patch(1, 8)
+patch(2, 2)
+patch(3, 5)
+patch(4, 4)
 jmp(to:_snd_process)
 
 loc:_snd_process
 ret16(_snd_rowptr, _snd_mask)
 inc16(_snd_rowptr)
 ret16(_snd_rowptr, _snd_wavemask)
+inc16(_snd_rowptr)
+ret16(_snd_rowptr, _snd_patchmask)
 inc16(_snd_rowptr)
 ; channel 0
 and(_snd_mask, 1, _snd_tmp)
@@ -214,6 +224,12 @@ ret16(_snd_rowptr, _snd_wave)
 inc16(_snd_rowptr)
 wave(0, _snd_wave)
 loc:_snd_nowave_0
+and(_snd_patchmask, 1, _snd_tmp)
+eql(_snd_tmp, 0, to:_snd_nopatch_0)
+ret16(_snd_rowptr, _snd_patch)
+inc16(_snd_rowptr)
+patch(0, _snd_patch)
+loc:_snd_nopatch_0
 and(_snd_pitch, 15, _snd_note)
 div(_snd_pitch, 16, _snd_oct)
 sndc(0, _snd_note, _snd_oct, _snd_dur)
@@ -232,6 +248,12 @@ ret16(_snd_rowptr, _snd_wave)
 inc16(_snd_rowptr)
 wave(1, _snd_wave)
 loc:_snd_nowave_1
+and(_snd_patchmask, 2, _snd_tmp)
+eql(_snd_tmp, 0, to:_snd_nopatch_1)
+ret16(_snd_rowptr, _snd_patch)
+inc16(_snd_rowptr)
+patch(1, _snd_patch)
+loc:_snd_nopatch_1
 and(_snd_pitch, 15, _snd_note)
 div(_snd_pitch, 16, _snd_oct)
 sndc(1, _snd_note, _snd_oct, _snd_dur)
@@ -250,6 +272,12 @@ ret16(_snd_rowptr, _snd_wave)
 inc16(_snd_rowptr)
 wave(2, _snd_wave)
 loc:_snd_nowave_2
+and(_snd_patchmask, 4, _snd_tmp)
+eql(_snd_tmp, 0, to:_snd_nopatch_2)
+ret16(_snd_rowptr, _snd_patch)
+inc16(_snd_rowptr)
+patch(2, _snd_patch)
+loc:_snd_nopatch_2
 and(_snd_pitch, 15, _snd_note)
 div(_snd_pitch, 16, _snd_oct)
 sndc(2, _snd_note, _snd_oct, _snd_dur)
@@ -268,6 +296,12 @@ ret16(_snd_rowptr, _snd_wave)
 inc16(_snd_rowptr)
 wave(3, _snd_wave)
 loc:_snd_nowave_3
+and(_snd_patchmask, 8, _snd_tmp)
+eql(_snd_tmp, 0, to:_snd_nopatch_3)
+ret16(_snd_rowptr, _snd_patch)
+inc16(_snd_rowptr)
+patch(3, _snd_patch)
+loc:_snd_nopatch_3
 and(_snd_pitch, 15, _snd_note)
 div(_snd_pitch, 16, _snd_oct)
 sndc(3, _snd_note, _snd_oct, _snd_dur)
@@ -286,6 +320,12 @@ ret16(_snd_rowptr, _snd_wave)
 inc16(_snd_rowptr)
 wave(4, _snd_wave)
 loc:_snd_nowave_4
+and(_snd_patchmask, 16, _snd_tmp)
+eql(_snd_tmp, 0, to:_snd_nopatch_4)
+ret16(_snd_rowptr, _snd_patch)
+inc16(_snd_rowptr)
+patch(4, _snd_patch)
+loc:_snd_nopatch_4
 and(_snd_pitch, 15, _snd_note)
 div(_snd_pitch, 16, _snd_oct)
 sndc(4, _snd_note, _snd_oct, _snd_dur)
