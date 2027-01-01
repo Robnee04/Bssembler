@@ -4,5 +4,8 @@ bobomb-assets/
 # Generated Inside the Castle lobby static profile output
 castle-lobby-assets/
 
+# Generated Punch-Out NES extraction/reference/import output
+punchout-assets/
+
 # Local scratch outputs and audio/video render artifacts
 artifacts/
