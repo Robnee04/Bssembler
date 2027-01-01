@@ -31,6 +31,7 @@ import { assembleBscript } from '../meshEditor/exporter.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const AssetCore = require(path.join(ROOT, 'bitmapDrawer', 'core.js'));
+const Collision = require(path.join(ROOT, 'collision.js'));
 
 export const EXPECTED_ROM_SHA1 = '9bef1128717f958171a4afac3ed78ee2bb4e86ce';
 export const EXPECTED_ROM_SIZE = 8 * 1024 * 1024;
@@ -47,6 +48,106 @@ export const ROM_BANK_SIZE = 65536;
 
 export const MAP_MODEL = 'bob_omb_battlefield_area1';
 export const PROP_MODELS = ['chain_chomp_gate', 'grate_door', 'seesaw_platform'];
+
+// Stage 4 collision package constants.
+export const COLLISION_MAGIC = 'BCOL';
+export const COLLISION_VERSION = 1;
+export const COLLISION_TRAILER = 'BEND';
+export const COLLISION_HEADER_BYTES = 8;
+export const COLLISION_DIR_ENTRY_BYTES = 16;
+export const COLLISION_VERTEX_BYTES = 6;
+export const COLLISION_TRIANGLE_BYTES = 8;
+export const COLLISION_QUANTIZATION = 'raw Q8.8 = round(sm64 / 2); 256 = 1 world unit';
+export const COLLISION_FLAGS = Object.freeze({
+  SLIPPERY: 0x01,
+  VERY_SLIPPERY: 0x02,
+  NOT_SLIPPERY: 0x04,
+  HANGABLE: 0x08,
+  NO_CAM_COLLISION: 0x10,
+  BOSS_FIGHT_CAMERA: 0x20,
+  CAMERA_ROTATE_LEFT: 0x40,
+  CLOSE_CAMERA: 0x80,
+});
+export const COLLISION_GRID = Object.freeze({
+  cells: 16,
+  cellSizeSm64: 1024,
+  boundarySm64: 8192,
+  cellBufferSm64: 50,
+  queryBufferSm64: 78,
+});
+
+// Stage 5 spawn table package constants. The original 8-byte record sketch
+// in the Stage 0 notes was arithmetically impossible (four metadata bytes plus
+// three i16 Q8.8 coordinates = 10 bytes); the frozen Stage 5 record is 10 B.
+export const SPAWN_MAGIC = 'BSPN';
+export const SPAWN_VERSION = 1;
+export const SPAWN_TRAILER = 'BEND';
+export const SPAWN_HEADER_BYTES = 8;
+export const SPAWN_RECORD_BYTES = 10;
+export const SPAWN_RECORD_FIELDS = Object.freeze([
+  'type', 'yaw', 'act', 'param', 'x', 'y', 'z',
+]);
+
+// Stable object type IDs (Stage 0 table plus appended IDs 28-32 for source
+// placements the draft table omitted; existing IDs are unchanged).
+export const OBJECT_TYPES = Object.freeze([
+  Object.freeze({ id: 0, key: 'NONE', description: 'none' }),
+  Object.freeze({ id: 1, key: 'SPAWN', description: 'derived player spawn (MARIO_POS / warp node 0A)' }),
+  Object.freeze({ id: 2, key: 'WARP_NODE', description: 'scripted warp object (spin/fading warp)' }),
+  Object.freeze({ id: 3, key: 'RED_COIN', description: 'red coin' }),
+  Object.freeze({ id: 4, key: 'HIDDEN_RED_COIN_STAR', description: 'hidden red-coin star spawn' }),
+  Object.freeze({ id: 5, key: 'YELLOW_COIN', description: 'yellow coin / coin formation' }),
+  Object.freeze({ id: 6, key: 'BOBOMB', description: 'bob-omb' }),
+  Object.freeze({ id: 7, key: 'GOOMBA', description: 'goomba / goomba triplet spawner' }),
+  Object.freeze({ id: 8, key: 'SIGNPOST', description: 'wooden signpost' }),
+  Object.freeze({ id: 9, key: 'TREE', description: 'tree (map/special)' }),
+  Object.freeze({ id: 10, key: 'CANNON_CLOSED', description: 'closed cannon' }),
+  Object.freeze({ id: 11, key: 'CANNON_OPEN', description: 'open/water-bomb cannon' }),
+  Object.freeze({ id: 12, key: 'BREAKABLE_BOX', description: 'breakable box' }),
+  Object.freeze({ id: 13, key: 'ONE_UP_HEART', description: '1-up or recovery heart' }),
+  Object.freeze({ id: 14, key: 'METAL_BALL', description: 'metal ball / bowling ball spawner' }),
+  Object.freeze({ id: 15, key: 'CHAIN_CHOMP_GATE', description: 'chain chomp gate' }),
+  Object.freeze({ id: 16, key: 'SEESAW', description: 'seesaw platform' }),
+  Object.freeze({ id: 17, key: 'GRATE', description: 'openable grate' }),
+  Object.freeze({ id: 18, key: 'CHECKERBOARD_ELEVATOR', description: 'checkerboard elevator' }),
+  Object.freeze({ id: 19, key: 'PURPLE_SWITCH', description: 'purple floor switch' }),
+  Object.freeze({ id: 20, key: 'BOBOMB_BUDDY', description: 'bob-omb buddy' }),
+  Object.freeze({ id: 21, key: 'STAR', description: 'star (other acts)' }),
+  Object.freeze({ id: 22, key: 'KING_BOBOMB', description: 'King Bob-omb' }),
+  Object.freeze({ id: 23, key: 'KOOPA', description: 'koopa' }),
+  Object.freeze({ id: 24, key: 'BUBBLE_TREE', description: 'bubble tree (special object)' }),
+  Object.freeze({ id: 25, key: 'WATER_BOMB_SPAWNER', description: 'water bomb spawner' }),
+  Object.freeze({ id: 26, key: 'HIDDEN_1UP', description: 'hidden 1-up / trigger' }),
+  Object.freeze({ id: 27, key: 'WING_CAP_BOX', description: 'wing cap exclamation box' }),
+  Object.freeze({ id: 28, key: 'WOODEN_POST', description: 'wooden post' }),
+  Object.freeze({ id: 29, key: 'HIDDEN_STAR_TRIGGER', description: 'hidden star trigger' }),
+  Object.freeze({ id: 30, key: 'CHAIN_CHOMP', description: 'chain chomp' }),
+  Object.freeze({ id: 31, key: 'EXCLAMATION_BOX', description: 'non-wing-cap exclamation box' }),
+  Object.freeze({ id: 32, key: 'KOOPA_RACE_ENDPOINT', description: 'koopa race endpoint' }),
+]);
+export const OBJECT_TYPE_BY_ID = Object.freeze(Object.fromEntries(OBJECT_TYPES.map((t) => [t.id, t])));
+export const OBJECT_TYPE_BY_KEY = Object.freeze(Object.fromEntries(OBJECT_TYPES.map((t) => [t.key, t])));
+
+// Marker view adds fov 85 to the historical overview camera so that the spawn
+// point at SM64 (-6558, 0, 6464) and the red coins/star all project on-screen.
+export const MARKER_CAMERA = Object.freeze({
+  name: 'markers',
+  x: 0, y: 12, z: 24,
+  yaw: 128, pitch: 238, fov: 85,
+});
+
+// Fixed deterministic collision query probe cases (raw Q8.8 inputs).
+export const COLLISION_PROBE_CASES = Object.freeze([
+  Object.freeze({ name: 'spawn', kind: 'floor', datasetId: 0, inputs: Object.freeze({ x: -3279, y: 0, z: 3232 }) }),
+  Object.freeze({ name: 'mountain', kind: 'floor', datasetId: 0, inputs: Object.freeze({ x: 818, y: 2150, z: -2783 }) }),
+  Object.freeze({ name: 'fortress', kind: 'floor', datasetId: 0, inputs: Object.freeze({ x: -1200, y: 750, z: -2500 }) }),
+  Object.freeze({ name: 'seesaw', kind: 'floor', datasetId: 4, inputs: Object.freeze({ x: -1151, y: 500, z: 512 }) }),
+  Object.freeze({ name: 'bridge', kind: 'floor', datasetId: 4, inputs: Object.freeze({ x: -904, y: 500, z: 759 }) }),
+  Object.freeze({ name: 'ceiling', kind: 'ceil', datasetId: 0, inputs: Object.freeze({ x: -1377, y: 0, z: -2041 }) }),
+  Object.freeze({ name: 'wall_fortress', kind: 'wall', datasetId: 0, inputs: Object.freeze({ x: -1125, y: 550, z: -2425, offsetY: 15, radius: 40 }) }),
+  Object.freeze({ name: 'wall_seesaw', kind: 'wall', datasetId: 4, inputs: Object.freeze({ x: -1063, y: 365, z: 424, offsetY: 15, radius: 40 }) }),
+  Object.freeze({ name: 'wall_miss', kind: 'wall', datasetId: 0, inputs: Object.freeze({ x: -3279, y: 0, z: 3232, offsetY: 15, radius: 40 }) }),
+]);
 
 // Fixed static cameras used by the generated demo scripts (world units / raw).
 // Overview: the historical whole-map reference camera.
@@ -1119,6 +1220,1567 @@ function parseWorldMetadata(decompDir) {
   };
 }
 
+// ---------------------------------------------------------- Stage 5 world data
+
+function stripCommentsKeepSpace(text) {
+  return String(text)
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ');
+}
+
+function parseDefineMacros(source, target) {
+  const clean = stripCommentsKeepSpace(source);
+  const re = /^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\(([^)]*)\))?[ \t]+(.+)$/gm;
+  let m;
+  while ((m = re.exec(clean))) {
+    const name = m[1];
+    const paramsText = m[3];
+    const body = m[4].trim().replace(/\\\s*$/, '').trim();
+    if (!body) continue;
+    if (paramsText != null) {
+      const params = paramsText.split(',').map((p) => p.trim()).filter(Boolean);
+      target.funcs[name] = { params, body };
+    } else {
+      target.objects[name] = body;
+    }
+  }
+  return target;
+}
+
+function parseEnumConstants(source, enumName) {
+  const clean = stripCommentsKeepSpace(source);
+  const re = new RegExp(`enum\\s+${enumName}\\s*\\{([\\s\\S]*?)\\}`);
+  const m = re.exec(clean);
+  if (!m) throw new Error(`Could not find enum ${enumName}`);
+  const entries = [];
+  const seen = {};
+  let value = 0;
+  for (const raw of m[1].split(',')) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    const eq = entry.indexOf('=');
+    let name, expr;
+    if (eq >= 0) {
+      name = entry.slice(0, eq).trim();
+      expr = entry.slice(eq + 1).trim();
+    } else {
+      name = entry;
+      expr = null;
+    }
+    if (!/^[A-Za-z_]\w*$/.test(name)) throw new Error(`Malformed ${enumName} entry: ${entry}`);
+    if (expr !== null) {
+      const parsed = evalCInteger(expandIntegerExpression(expr, { objects: seen, funcs: {} }, {}, `${enumName}.${name}`));
+      value = parsed;
+    }
+    entries.push({ name, value });
+    seen[name] = String(value);
+    value++;
+  }
+  return entries;
+}
+
+function tokenizeCInteger(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      if (/^0[xX]/.test(expr.slice(i))) {
+        j = i + 2;
+        while (j < expr.length && /[0-9a-fA-F]/.test(expr[j])) j++;
+      } else {
+        while (j < expr.length && /[0-9]/.test(expr[j])) j++;
+      }
+      if (j < expr.length && /[uUlL]/.test(expr[j])) {
+        while (j < expr.length && /[uUlL]/.test(expr[j])) j++;
+      }
+      const raw = expr.slice(i, j).replace(/[uUlL]+$/g, '');
+      const value = /^0[xX]/.test(raw) ? parseInt(raw, 16) : parseInt(raw, 10);
+      if (!Number.isFinite(value)) throw new Error(`Bad integer literal: ${raw}`);
+      tokens.push({ kind: 'num', value });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < expr.length && /[A-Za-z0-9_]/.test(expr[j])) j++;
+      tokens.push({ kind: 'id', value: expr.slice(i, j) });
+      i = j;
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (['<<', '>>', '<=', '>=', '==', '!=', '&&', '||'].includes(two)) {
+      tokens.push({ kind: 'op', value: two });
+      i += 2;
+      continue;
+    }
+    if ('+-*/%()~!&|^<>?:'.includes(ch)) {
+      tokens.push({ kind: 'op', value: ch });
+      i++;
+      continue;
+    }
+    throw new Error(`Unexpected character in integer expression: ${ch} (${expr})`);
+  }
+  return tokens;
+}
+
+function evalCInteger(expr) {
+  const tokens = tokenizeCInteger(expr);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const take = () => tokens[pos++];
+  const binaryPrec = new Map([
+    ['||', 1], ['&&', 2], ['|', 3], ['^', 4], ['&', 5],
+    ['==', 6], ['!=', 6], ['<', 7], ['>', 7], ['<=', 7], ['>=', 7],
+    ['<<', 8], ['>>', 8], ['+', 9], ['-', 9], ['*', 10], ['/', 10], ['%', 10],
+  ]);
+  function parseUnary() {
+    const t = peek();
+    if (!t) throw new Error(`Unexpected end of integer expression: ${expr}`);
+    if (t.kind === 'op' && ['+', '-', '~', '!'].includes(t.value)) {
+      take();
+      const v = parseUnary();
+      if (t.value === '+') return v;
+      if (t.value === '-') return -v;
+      if (t.value === '~') return (~v) >>> 0;
+      return v ? 0 : 1;
+    }
+    if (t.kind === 'op' && t.value === '(') {
+      take();
+      const v = parseBinary(0);
+      const close = take();
+      if (!close || close.kind !== 'op' || close.value !== ')') throw new Error(`Missing ')' in integer expression: ${expr}`);
+      return v;
+    }
+    if (t.kind === 'num') { take(); return t.value; }
+    throw new Error(`Unexpected token ${t.value} in integer expression: ${expr}`);
+  }
+  function parseBinary(minPrec) {
+    let left = parseUnary();
+    while (true) {
+      const t = peek();
+      if (!t || t.kind !== 'op') break;
+      const prec = binaryPrec.get(t.value);
+      if (prec == null || prec < minPrec) break;
+      take();
+      const right = parseBinary(prec + 1);
+      switch (t.value) {
+        case '||': left = (left || right) ? 1 : 0; break;
+        case '&&': left = (left && right) ? 1 : 0; break;
+        case '|': left = (left | right) >>> 0; break;
+        case '^': left = (left ^ right) >>> 0; break;
+        case '&': left = (left & right) >>> 0; break;
+        case '==': left = left === right ? 1 : 0; break;
+        case '!=': left = left !== right ? 1 : 0; break;
+        case '<': left = left < right ? 1 : 0; break;
+        case '>': left = left > right ? 1 : 0; break;
+        case '<=': left = left <= right ? 1 : 0; break;
+        case '>=': left = left >= right ? 1 : 0; break;
+        case '<<': left = (left << right) >>> 0; break;
+        case '>>': left = (left >>> right); break;
+        case '+': left = left + right; break;
+        case '-': left = left - right; break;
+        case '*': left = left * right; break;
+        case '/': left = right === 0 ? 0 : Math.trunc(left / right); break;
+        case '%': left = right === 0 ? 0 : left % right; break;
+        default: throw new Error(`Unsupported operator ${t.value}`);
+      }
+    }
+    return left;
+  }
+  if (!tokens.length) throw new Error('Empty integer expression');
+  const value = parseBinary(0);
+  if (pos !== tokens.length) throw new Error(`Trailing tokens in integer expression: ${expr}`);
+  return value;
+}
+
+function expandIntegerExpression(expr, table, locals = {}, label = '') {
+  let out = stripCommentsKeepSpace(expr).trim();
+  if (!out) throw new Error(`Empty expression ${label}`);
+  for (let pass = 0; pass < 80; pass++) {
+    let changed = false;
+    out = out.replace(/\b([A-Za-z_]\w*)\s*\(([^()]*)\)/g, (whole, name, argsText) => {
+      const fn = table.funcs && table.funcs[name];
+      if (!fn) return whole;
+      const args = splitTopLevelArgs(argsText);
+      if (args.length !== fn.params.length) {
+        throw new Error(`Macro ${name} expects ${fn.params.length} args, got ${args.length} (${label})`);
+      }
+      let body = fn.body;
+      for (let i = 0; i < fn.params.length; i++) {
+        const p = fn.params[i];
+        body = body.replace(new RegExp(`\\b${p}\\b`, 'g'), `(${args[i]})`);
+      }
+      changed = true;
+      return `(${body})`;
+    });
+    out = out.replace(/\b([A-Za-z_]\w*)\b/g, (name) => {
+      if (Object.prototype.hasOwnProperty.call(locals, name)) {
+        changed = true;
+        return String(locals[name]);
+      }
+      if (table.objects && Object.prototype.hasOwnProperty.call(table.objects, name)) {
+        changed = true;
+        return `(${table.objects[name]})`;
+      }
+      return name;
+    });
+    if (!changed) break;
+    if (pass === 79) throw new Error(`Macro expansion did not converge for ${expr} (${label})`);
+  }
+  const leftover = out.match(/\b[A-Za-z_]\w*\b/);
+  if (leftover) throw new Error(`Unknown symbol ${leftover[0]} in expression ${expr} (${label})`);
+  return out;
+}
+
+function makeIntegerResolver(table) {
+  return function resolve(expr, locals = {}, label = '') {
+    const expanded = expandIntegerExpression(expr, table, locals, label);
+    return evalCInteger(expanded);
+  };
+}
+
+function parseMacroPresetTable(resolve, decompDir) {
+  const hPath = path.join(decompDir, 'include', 'macro_presets.h');
+  const incPath = path.join(decompDir, 'include', 'macro_presets.inc.c');
+  const hSource = readText(hPath);
+  const incSource = readText(incPath);
+  const enumEntries = parseEnumConstants(hSource, 'MacroPresets').filter((e) => e.name !== 'macro_count');
+  const clean = stripCommentsKeepSpace(incSource);
+  const bodyMatch = /sMacroObjectPresets\s*\[\s*\]\s*=\s*\{([\s\S]*?)\n\};/.exec(clean);
+  if (!bodyMatch) throw new Error('Could not find sMacroObjectPresets table in ' + incPath);
+  const entries = [];
+  let depth = 0, start = -1;
+  for (let i = 0; i < bodyMatch[1].length; i++) {
+    const ch = bodyMatch[1][i];
+    if (ch === '{') {
+      if (depth === 0) start = i + 1;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        entries.push(bodyMatch[1].slice(start, i).trim());
+        start = -1;
+      }
+    }
+  }
+  if (entries.length !== enumEntries.length) {
+    throw new Error(`Macro preset table has ${entries.length} rows but enum has ${enumEntries.length} entries`);
+  }
+  const byName = {};
+  for (let i = 0; i < enumEntries.length; i++) {
+    const args = splitTopLevelArgs(entries[i]);
+    if (args.length !== 3) throw new Error(`Malformed macro preset row ${i}: ${entries[i]}`);
+    const behavior = args[0].trim();
+    const modelSymbol = args[1].trim();
+    const paramExpr = args[2].trim();
+    const param = resolve(paramExpr, {}, `macro preset ${enumEntries[i].name} param`);
+    const modelId = resolve(modelSymbol, {}, `macro preset ${enumEntries[i].name} model`);
+    byName[enumEntries[i].name] = {
+      index: i,
+      behavior,
+      model: modelSymbol,
+      modelId,
+      param,
+      paramExpr,
+    };
+  }
+  return byName;
+}
+
+function parseCallLine(line) {
+  const clean = stripCommentsKeepSpace(line).trim().replace(/,$/, '').trim();
+  const m = /^([A-Za-z_]\w*)\s*\(/.exec(clean);
+  if (!m) return null;
+  let depth = 0, close = -1;
+  for (let i = m[0].length - 1; i < clean.length; i++) {
+    if (clean[i] === '(') depth++;
+    else if (clean[i] === ')') {
+      depth--;
+      if (depth === 0) { close = i; break; }
+    }
+  }
+  if (close < 0) throw new Error('Unbalanced call parenthesis: ' + line.trim());
+  return { name: m[1], args: splitTopLevelArgs(clean.slice(m[0].length, close)) };
+}
+
+function parseWorldPlacements(decompDir, parsedArea1Collision) {
+  const scriptRel = 'levels/bob/script.c';
+  const macroRel = 'levels/bob/areas/1/macro.inc.c';
+  const trajectoryRel = 'levels/bob/areas/1/trajectory.inc.c';
+  const collisionRel = 'levels/bob/areas/1/collision.inc.c';
+  const scriptSource = readText(path.join(decompDir, scriptRel));
+  const macroSource = readText(path.join(decompDir, macroRel));
+  const trajectorySource = readText(path.join(decompDir, trajectoryRel));
+  const levelDataRel = 'levels/bob/leveldata.c';
+  const levelDataSource = readText(path.join(decompDir, levelDataRel));
+
+  const integerTable = { objects: {}, funcs: {} };
+  parseDefineMacros(readText(path.join(decompDir, 'include', 'behavior_data.h')), integerTable);
+  parseDefineMacros(readText(path.join(decompDir, 'include', 'model_ids.h')), integerTable);
+  parseDefineMacros(readText(path.join(decompDir, 'include', 'object_constants.h')), integerTable);
+  parseDefineMacros(readText(path.join(decompDir, 'include', 'level_commands.h')), integerTable);
+  for (const e of parseEnumConstants(readText(path.join(decompDir, 'include', 'dialog_ids.h')), 'DialogID')) {
+    integerTable.objects[e.name] = String(e.value);
+  }
+  for (const e of parseEnumConstants(readText(path.join(decompDir, 'src', 'game', 'level_update.h')), 'WarpNodes')) {
+    integerTable.objects[e.name] = String(e.value);
+  }
+  const resolve = makeIntegerResolver(integerTable);
+  const macroPresets = parseMacroPresetTable(resolve, decompDir);
+  const yawToByte = (deg) => Math.round((deg * 256) / 360) & 255;
+  const yawToDegrees = (byte) => (byte * 360) / 256;
+  const quantize = (sm64) => quantizeQ88(sm64);
+  const rawToWorld = (raw) => raw / 256;
+  const actsList = (mask) => {
+    if (mask === 0x1f) return [1, 2, 3, 4, 5, 6];
+    const out = [];
+    for (let act = 1; act <= 6; act++) if (mask & (1 << (act - 1))) out.push(act);
+    return out;
+  };
+  const typeKeyForBehavior = (behavior, modelSymbol, presetParam, category) => {
+    if (category === 'special') {
+      if (behavior === 'bhvTree' && modelSymbol === 'MODEL_BOB_BUBBLY_TREE') return 'BUBBLE_TREE';
+      throw new Error(`Unclassified special placement behavior ${behavior} model ${modelSymbol}`);
+    }
+    switch (behavior) {
+      case 'bhvSpinAirborneWarp':
+      case 'bhvFadingWarp': return 'WARP_NODE';
+      case 'bhvRedCoin': return 'RED_COIN';
+      case 'bhvHiddenRedCoinStar': return 'HIDDEN_RED_COIN_STAR';
+      case 'bhvYellowCoin':
+      case 'bhvOneCoin':
+      case 'bhvCoinFormation': return 'YELLOW_COIN';
+      case 'bhvBobomb': return 'BOBOMB';
+      case 'bhvGoomba':
+      case 'bhvGoombaTripletSpawner': return 'GOOMBA';
+      case 'bhvMessagePanel': return 'SIGNPOST';
+      case 'bhvCannonClosed': return 'CANNON_CLOSED';
+      case 'bhvWaterBombCannon': return 'CANNON_OPEN';
+      case 'bhvBreakableBox':
+      case 'bhvBreakableBoxSmall': return 'BREAKABLE_BOX';
+      case 'bhv1Up':
+      case 'bhvRecoveryHeart': return 'ONE_UP_HEART';
+      case 'bhvBoBBowlingBallSpawner':
+      case 'bhvTTMBowlingBallSpawner':
+      case 'bhvPitBowlingBall': return 'METAL_BALL';
+      case 'bhvChainChompGate': return 'CHAIN_CHOMP_GATE';
+      case 'bhvSeesawPlatform': return 'SEESAW';
+      case 'bhvOpenableGrill': return 'GRATE';
+      case 'bhvCheckerboardElevatorGroup': return 'CHECKERBOARD_ELEVATOR';
+      case 'bhvFloorSwitchGrills': return 'PURPLE_SWITCH';
+      case 'bhvBobombBuddy':
+      case 'bhvBobombBuddyOpensCannon': return 'BOBOMB_BUDDY';
+      case 'bhvStar':
+      case 'bhvHiddenStar': return 'STAR';
+      case 'bhvKingBobomb': return 'KING_BOBOMB';
+      case 'bhvKoopa': return 'KOOPA';
+      case 'bhvWaterBombSpawner': return 'WATER_BOMB_SPAWNER';
+      case 'bhvHidden1Up':
+      case 'bhvHidden1UpInPoleSpawner':
+      case 'bhvHidden1UpTrigger': return 'HIDDEN_1UP';
+      case 'bhvExclamationBox': return presetParam === 0 ? 'WING_CAP_BOX' : 'EXCLAMATION_BOX';
+      case 'bhvWoodenPost': return 'WOODEN_POST';
+      case 'bhvHiddenStarTrigger': return 'HIDDEN_STAR_TRIGGER';
+      case 'bhvChainChomp': return 'CHAIN_CHOMP';
+      case 'bhvKoopaRaceEndpoint': return 'KOOPA_RACE_ENDPOINT';
+      default:
+        throw new Error(`Unclassified placement behavior ${behavior} (model ${modelSymbol})`);
+    }
+  };
+  const makeRecord = (fields) => ({
+    ...fields,
+    typeId: OBJECT_TYPE_BY_KEY[fields.typeKey].id,
+  });
+  const records = [];
+
+  // Derived spawn record from MARIO_POS (first record so index 0 is spawn).
+  let marioPos = null;
+  {
+    const lines = scriptSource.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/\bMARIO_POS\s*\(/.test(line)) continue;
+      const call = parseCallLine(line);
+      if (!call || call.name !== 'MARIO_POS' || call.args.length !== 5) continue;
+      const area = resolve(call.args[0], {}, 'MARIO_POS area');
+      const yawDeg = resolve(call.args[1], {}, 'MARIO_POS yaw');
+      const x = resolve(call.args[2], {}, 'MARIO_POS x');
+      const y = resolve(call.args[3], {}, 'MARIO_POS y');
+      const z = resolve(call.args[4], {}, 'MARIO_POS z');
+      marioPos = {
+        area, yawDeg, x, y, z,
+        lineNumber: i + 1, lineText: line.trim(),
+      };
+      break;
+    }
+  }
+  if (!marioPos) throw new Error('Could not parse MARIO_POS from ' + scriptRel);
+  const warp0AValue = resolve('WARP_NODE_0A', {}, 'WARP_NODE_0A');
+  const spawnRecord = makeRecord({
+    category: 'spawn',
+    typeKey: 'SPAWN',
+    yawByte: yawToByte(marioPos.yawDeg),
+    sourceYawDegrees: marioPos.yawDeg,
+    yawDegrees: yawToDegrees(yawToByte(marioPos.yawDeg)),
+    actMask: 0x3f,
+    acts: actsList(0x3f),
+    param: warp0AValue & 0xff,
+    positionSm64: [marioPos.x, marioPos.y, marioPos.z],
+    positionRawQ88: [quantize(marioPos.x), quantize(marioPos.y), quantize(marioPos.z)],
+    positionWorld: [quantize(marioPos.x) / 256, quantize(marioPos.y) / 256, quantize(marioPos.z) / 256],
+    source: { file: scriptRel, line: marioPos.lineNumber, text: marioPos.lineText, kind: 'MARIO_POS' },
+    derivedFrom: 'MARIO_POS',
+    warpNodeId: warp0AValue,
+    note: 'player spawn derived from MARIO_POS; param is WARP_NODE_0A',
+  });
+  records.push(spawnRecord);
+
+  // Macro object placements (source order).
+  const macroObjectsManifest = [];
+  {
+    const lines = macroSource.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/^\s*MACRO_OBJECT(?:_WITH_BHV_PARAM)?\s*\(/.test(line)) continue;
+      const call = parseCallLine(line);
+      if (!call) continue;
+      if (call.name !== 'MACRO_OBJECT' && call.name !== 'MACRO_OBJECT_WITH_BHV_PARAM') {
+        throw new Error(`${macroRel}: unexpected macro ${call.name}`);
+      }
+      const expectedArgs = call.name === 'MACRO_OBJECT' ? 5 : 6;
+      if (call.args.length !== expectedArgs) {
+        throw new Error(`${macroRel}:${i + 1}: ${call.name} expects ${expectedArgs} args, got ${call.args.length}`);
+      }
+      const presetName = call.args[0].trim();
+      const preset = macroPresets[presetName];
+      if (!preset) throw new Error(`${macroRel}:${i + 1}: unknown macro preset ${presetName}`);
+      const yawDeg = resolve(call.args[1], {}, `macro yaw line ${i + 1}`);
+      const x = resolve(call.args[2], {}, `macro x line ${i + 1}`);
+      const y = resolve(call.args[3], {}, `macro y line ${i + 1}`);
+      const z = resolve(call.args[4], {}, `macro z line ${i + 1}`);
+      const bhvParamText = call.args.length === 6 ? call.args[5].trim() : '0';
+      const sourceBhvParam = resolve(bhvParamText, {}, `macro bhvParam line ${i + 1}`);
+      const effective = preset.param !== 0
+        ? ((sourceBhvParam & 0xff00) + (preset.param & 0xff))
+        : (sourceBhvParam & 0xffff);
+      const param = effective & 0xff;
+      const typeKey = typeKeyForBehavior(preset.behavior, preset.model, preset.param, 'macro');
+      const yawByte = yawToByte(yawDeg);
+      const raw = [quantize(x), quantize(y), quantize(z)];
+      const rec = makeRecord({
+        category: 'macro',
+        typeKey,
+        yawByte,
+        sourceYawDegrees: yawDeg,
+        yawDegrees: yawToDegrees(yawByte),
+        actMask: 0x1f,
+        acts: actsList(0x1f),
+        param,
+        positionSm64: [x, y, z],
+        positionRawQ88: raw,
+        positionWorld: raw.map(rawToWorld),
+        source: { file: macroRel, line: i + 1, text: line.trim(), kind: call.name },
+        macro: {
+          preset: presetName,
+          presetParamValue: preset.param,
+          presetParamExpr: preset.paramExpr,
+          model: preset.model,
+          modelId: preset.modelId,
+          behavior: preset.behavior,
+          bhvParamExpr: bhvParamText,
+          bhvParamSourceValue: sourceBhvParam,
+          effectiveParamValue: effective,
+        },
+      });
+      rec.index = records.length;
+      records.push(rec);
+      macroObjectsManifest.push({
+        preset: presetName,
+        yawDeg: yawDeg,
+        position: [x, y, z],
+        recordIndex: rec.index,
+      });
+    }
+  }
+  if (macroObjectsManifest.length !== 88) {
+    throw new Error(`${macroRel}: expected 88 macro objects, found ${macroObjectsManifest.length}`);
+  }
+
+  // Scripted OBJECT / OBJECT_WITH_ACTS placements, WARP_NODE definitions, MARIO.
+  const scriptedManifest = [];
+  const warps = [];
+  let marioDef = null;
+  {
+    const lines = scriptSource.split(/\r?\n/);
+    let block = 'level_bob_entry';
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const blockMatch = /static\s+const\s+LevelScript\s+([A-Za-z_]\w*)\s*\[\s*\]/.exec(line);
+      if (blockMatch) { block = blockMatch[1]; continue; }
+      if (/\blevel_bob_entry\s*\[\s*\]/.test(line)) block = 'level_bob_entry';
+      if (/\bMARIO\s*\(/.test(line)) {
+        const call = parseCallLine(line);
+        if (call && call.name === 'MARIO') {
+          const modelSymbol = call.args[0].trim();
+          const bhvParamText = call.args[1].trim();
+          const behavior = call.args[2].trim();
+          marioDef = {
+            model: modelSymbol,
+            modelId: resolve(modelSymbol, {}, 'MARIO model'),
+            bhvParamExpr: bhvParamText,
+            bhvParamValue: resolve(bhvParamText, {}, 'MARIO bhvParam'),
+            behavior,
+            source: { file: scriptRel, line: i + 1, text: line.trim() },
+          };
+        }
+        continue;
+      }
+      if (!/^\s*(OBJECT(?:_WITH_ACTS)?|WARP_NODE)\s*\(/.test(line)) continue;
+      const call = parseCallLine(line);
+      if (!call) continue;
+      if (call.name === 'WARP_NODE') {
+        if (call.args.length !== 5) throw new Error(`${scriptRel}:${i + 1}: WARP_NODE expects 5 args`);
+        const idExpr = call.args[0].trim();
+        const destLevel = call.args[1].trim();
+        const destArea = resolve(call.args[2], {}, `warp destArea line ${i + 1}`);
+        const destNodeExpr = call.args[3].trim();
+        const flagsExpr = call.args[4].trim();
+        warps.push({
+          id: resolve(idExpr, {}, `warp id line ${i + 1}`),
+          idName: idExpr,
+          destLevel,
+          destArea,
+          destNode: resolve(destNodeExpr, {}, `warp destNode line ${i + 1}`),
+          destNodeName: destNodeExpr,
+          flags: resolve(flagsExpr, {}, `warp flags line ${i + 1}`),
+          flagsExpr,
+          source: { file: scriptRel, line: i + 1, text: line.trim() },
+        });
+        continue;
+      }
+      const withActs = call.name === 'OBJECT_WITH_ACTS';
+      if (call.args.length !== (withActs ? 10 : 9)) {
+        throw new Error(`${scriptRel}:${i + 1}: ${call.name} expects ${withActs ? 10 : 9} args, got ${call.args.length}`);
+      }
+      const modelSymbol = call.args[0].trim();
+      const modelId = resolve(modelSymbol, {}, `object model line ${i + 1}`);
+      const x = resolve(call.args[1], {}, `object x line ${i + 1}`);
+      const y = resolve(call.args[2], {}, `object y line ${i + 1}`);
+      const z = resolve(call.args[3], {}, `object z line ${i + 1}`);
+      const angleX = resolve(call.args[4], {}, `object angleX line ${i + 1}`);
+      const yawDeg = resolve(call.args[5], {}, `object yaw line ${i + 1}`);
+      const angleZ = resolve(call.args[6], {}, `object angleZ line ${i + 1}`);
+      const bhvParamText = call.args[7].trim();
+      const bhvParamValue = resolve(bhvParamText, {}, `object bhvParam line ${i + 1}`);
+      const behavior = call.args[8].trim();
+      const actsExpr = withActs ? call.args[9].trim() : '0x1F';
+      const actMask = resolve(actsExpr, {}, `object acts line ${i + 1}`);
+      const param = (bhvParamValue >>> 16) & 0xff;
+      const presetParamForType = ((bhvParamValue >>> 16) & 0xff);
+      const typeKey = typeKeyForBehavior(behavior, modelSymbol, presetParamForType, 'script');
+      const yawByte = yawToByte(yawDeg);
+      const raw = [quantize(x), quantize(y), quantize(z)];
+      const rec = makeRecord({
+        category: 'scripted',
+        typeKey,
+        yawByte,
+        sourceYawDegrees: yawDeg,
+        yawDegrees: yawToDegrees(yawByte),
+        actMask,
+        acts: actsList(actMask),
+        param,
+        positionSm64: [x, y, z],
+        positionRawQ88: raw,
+        positionWorld: raw.map(rawToWorld),
+        source: { file: scriptRel, line: i + 1, text: line.trim(), kind: call.name },
+        script: {
+          block,
+          model: modelSymbol,
+          modelId,
+          behavior,
+          anglesDegrees: [angleX, yawDeg, angleZ],
+          bhvParamExpr: bhvParamText,
+          bhvParamValue,
+          actsExpr,
+          actMask,
+        },
+      });
+      rec.index = records.length;
+      records.push(rec);
+      scriptedManifest.push({
+        recordIndex: rec.index,
+        block,
+        model: modelSymbol,
+        behavior,
+        position: [x, y, z],
+        yawDegrees: yawDeg,
+        actsExpr,
+        bhvParamExpr: bhvParamText,
+      });
+    }
+  }
+  if (scriptedManifest.length !== 30) {
+    throw new Error(`${scriptRel}: expected 30 scripted objects, found ${scriptedManifest.length}`);
+  }
+  if (warps.length !== 7) throw new Error(`${scriptRel}: expected 7 WARP_NODE entries, found ${warps.length}`);
+
+  // Special bubble-tree placement objects (source order).
+  const specials = parsedArea1Collision.specials;
+  if (specials.length !== 17) throw new Error(`${collisionRel}: expected 17 special objects, found ${specials.length}`);
+  {
+    const lines = readText(path.join(decompDir, collisionRel)).split(/\r?\n/);
+    const specialLines = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*SPECIAL_OBJECT\s*\(/.test(lines[i])) specialLines.push({ line: i + 1, text: lines[i].trim() });
+    }
+    if (specialLines.length !== specials.length) {
+      throw new Error(`${collisionRel}: special line count ${specialLines.length} != parsed ${specials.length}`);
+    }
+    for (let k = 0; k < specials.length; k++) {
+      const s = specials[k];
+      if (s.preset !== 'special_bubble_tree') {
+        throw new Error(`${collisionRel}: unsupported special object preset ${s.preset}`);
+      }
+      const [x, y, z] = s.position;
+      const raw = [quantize(x), quantize(y), quantize(z)];
+      const typeKey = typeKeyForBehavior('bhvTree', 'MODEL_BOB_BUBBLY_TREE', 0, 'special');
+      const rec = makeRecord({
+        category: 'special',
+        typeKey,
+        yawByte: 0,
+        sourceYawDegrees: 0,
+        yawDegrees: 0,
+        actMask: 0x3f,
+        acts: actsList(0x3f),
+        param: 0,
+        positionSm64: [x, y, z],
+        positionRawQ88: raw,
+        positionWorld: raw.map(rawToWorld),
+        source: { file: collisionRel, line: specialLines[k].line, text: specialLines[k].text, kind: 'SPECIAL_OBJECT' },
+        special: { preset: s.preset, behavior: 'bhvTree', model: 'MODEL_BOB_BUBBLY_TREE' },
+      });
+      records.push(rec);
+    }
+  }
+  for (let i = 0; i < records.length; i++) {
+    records[i].index = i;
+  }
+
+  // Trajectories (metal balls + Koopa).
+  const trajectories = [];
+  {
+    const clean = stripComments(trajectorySource);
+    const re = /const\s+Trajectory\s+([A-Za-z_]\w*)\s*\[\s*\]\s*=\s*\{([\s\S]*?)\};/g;
+    let m;
+    while ((m = re.exec(clean))) {
+      const name = m[1];
+      const body = m[2];
+      const points = [];
+      let ended = false;
+      const pointRe = /TRAJECTORY_POS\s*\(([^)]*)\)|TRAJECTORY_END\s*\(([^)]*)\)/g;
+      let pm;
+      while ((pm = pointRe.exec(body))) {
+        if (pm[0].startsWith('TRAJECTORY_END')) { ended = true; break; }
+        const args = splitTopLevelArgs(pm[1]);
+        if (args.length !== 4) throw new Error(`${trajectoryRel}:${name}: malformed TRAJECTORY_POS`);
+        const id = resolve(args[0], {}, `${name} trajectory id`);
+        if (id !== points.length) throw new Error(`${trajectoryRel}:${name}: trajectory point id ${id} != ${points.length}`);
+        const x = resolve(args[1], {}, `${name} point x`);
+        const y = resolve(args[2], {}, `${name} point y`);
+        const z = resolve(args[3], {}, `${name} point z`);
+        points.push({
+          id,
+          positionSm64: [x, y, z],
+          positionRawQ88: [quantize(x), quantize(y), quantize(z)],
+        });
+      }
+      if (!ended) throw new Error(`${trajectoryRel}:${name}: missing TRAJECTORY_END`);
+      trajectories.push({ name, pointCount: points.length, points });
+    }
+  }
+  if (trajectories.length !== 3) throw new Error(`${trajectoryRel}: expected 3 trajectories, found ${trajectories.length}`);
+  const trajectoryByName = Object.fromEntries(trajectories.map((t) => [t.name, t]));
+  if (trajectoryByName.bob_seg7_metal_ball_path0?.pointCount !== 18 ||
+      trajectoryByName.bob_seg7_metal_ball_path1?.pointCount !== 27 ||
+      trajectoryByName.bob_seg7_trajectory_koopa?.pointCount !== 36) {
+    throw new Error(`${trajectoryRel}: unexpected trajectory point counts`);
+  }
+
+  // Cross-checks against leveldata.c includes and source geometry/scene data.
+  const levelDataIncludes = [...levelDataSource.matchAll(/#include\s+"([^"]+)"/g)].map((m) => m[1]);
+  const requiredIncludes = [
+    'levels/bob/areas/1/collision.inc.c',
+    'levels/bob/areas/1/macro.inc.c',
+    'levels/bob/areas/1/trajectory.inc.c',
+  ];
+  for (const rel of requiredIncludes) {
+    if (!levelDataIncludes.includes(rel)) throw new Error(`${levelDataRel}: missing include ${rel}`);
+  }
+  const redCoins = records.filter((r) => r.typeKey === 'RED_COIN');
+  const hiddenStar = records.find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR');
+  if (redCoins.length !== 8) throw new Error(`Expected 8 red coins, found ${redCoins.length}`);
+  if (!hiddenStar) throw new Error('Missing hidden red-coin star placement');
+  const macroRedCoinPositions = macroObjectsManifest
+    .filter((m) => m.preset === 'macro_red_coin')
+    .map((m) => m.position);
+  if (JSON.stringify(redCoins.map((r) => r.positionSm64)) !== JSON.stringify(macroRedCoinPositions)) {
+    throw new Error('Red coin records do not match macro source positions');
+  }
+  const spawnWarpNodes = warps.filter((w) => w.id === warp0AValue);
+  if (spawnWarpNodes.length !== 1) throw new Error('Expected unique WARP_NODE_0A');
+  const spinWarpObjects = scriptedManifest.filter((s) => s.behavior === 'bhvSpinAirborneWarp');
+  if (spinWarpObjects.length !== 1) throw new Error('Expected one bhvSpinAirborneWarp scripted object');
+  const fadeWarpObjects = scriptedManifest.filter((s) => s.behavior === 'bhvFadingWarp');
+  if (fadeWarpObjects.length !== 4) throw new Error('Expected four bhvFadingWarp scripted objects');
+  for (const w of warps) {
+    if (w.destLevel !== 'LEVEL_BOB' && w.id < 0xf0) {
+      throw new Error(`Unexpected warp destination level for ${w.idName}: ${w.destLevel}`);
+    }
+  }
+  const propCounts = {
+    chain_chomp_gate: records.filter((r) => r.typeKey === 'CHAIN_CHOMP_GATE').length,
+    seesaw: records.filter((r) => r.typeKey === 'SEESAW').length,
+    grate: records.filter((r) => r.typeKey === 'GRATE').length,
+  };
+  if (propCounts.chain_chomp_gate !== 1 || propCounts.seesaw !== 1 || propCounts.grate !== 1) {
+    throw new Error('Prop placement cross-check failed: ' + JSON.stringify(propCounts));
+  }
+
+  const typeCounts = {};
+  for (const t of OBJECT_TYPES) typeCounts[t.key] = 0;
+  for (const r of records) {
+    if (!OBJECT_TYPE_BY_KEY[r.typeKey]) throw new Error('Unknown type key ' + r.typeKey);
+    typeCounts[r.typeKey]++;
+  }
+  const categoryCounts = { spawn: 0, macro: 0, scripted: 0, special: 0 };
+  for (const r of records) categoryCounts[r.category]++;
+
+  const crossChecks = {
+    levelDataIncludesRequired: true,
+    levelDataIncludes: requiredIncludes,
+    macroCount88: macroObjectsManifest.length === 88,
+    scriptedCount30: scriptedManifest.length === 30,
+    warpNodeCount7: warps.length === 7,
+    specialBubbleTreeCount17: specials.length === 17,
+    trajectoryCount3: trajectories.length === 3,
+    redCoinCount8: redCoins.length === 8,
+    hiddenRedCoinStarUnique: records.filter((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR').length === 1,
+    hiddenRedCoinStarPosition: hiddenStar.positionSm64,
+    spawnMatchesMarioPos: spawnRecord.positionSm64[0] === marioPos.x && spawnRecord.positionSm64[1] === marioPos.y && spawnRecord.positionSm64[2] === marioPos.z,
+    spawnMatchesSpinWarpXZ: spinWarpObjects[0].position[0] === marioPos.x && spinWarpObjects[0].position[2] === marioPos.z,
+    spawnWarpNode0A: spawnRecord.param === warp0AValue,
+    propCounts,
+    allPlacementsTyped: records.every((r) => Number.isInteger(r.typeId) && r.typeId >= 0 && r.typeId <= 32),
+    recordCount: records.length,
+    categoryCounts,
+    typeCounts,
+  };
+  if (Object.entries(crossChecks).some(([k, v]) => typeof v === 'boolean' && !v)) {
+    throw new Error('Stage 5 cross-check failed: ' + JSON.stringify(crossChecks));
+  }
+
+  return {
+    records,
+    spawnRecord,
+    marioPos,
+    marioDef,
+    macroObjectsManifest,
+    scriptedManifest,
+    warps,
+    trajectories,
+    specials,
+    levelDataIncludes,
+    crossChecks,
+  };
+}
+
+// ---------------------------------------------------------- collision parsing
+
+export function parseSurfaceTerrainDefines(source) {
+  const byName = {};
+  const byCode = new Map();
+  const re = /^\s*#define\s+(SURFACE_[A-Z0-9_]+)\s+(0x[0-9a-fA-F]+)\b/gm;
+  let m;
+  while ((m = re.exec(source))) {
+    const name = m[1];
+    const code = parseInt(m[2], 16);
+    if (!Number.isInteger(code) || code < 0 || code > 0xff) {
+      throw new Error(`Surface type ${name} value out of byte range: ${m[2]}`);
+    }
+    byName[name] = code;
+    if (!byCode.has(code)) byCode.set(code, name);
+  }
+  return { byName, byCode };
+}
+
+export function parseCollisionSource(source, relPath, expectedSymbol, surfaceDefines, expected = {}) {
+  const clean = stripComments(source);
+  const decls = extractDeclBodies(clean, /(?:static\s+)?const\s+Collision\s+(\w+)\[\]\s*=\s*\{/g);
+  const matches = decls.filter((d) => d.name === expectedSymbol);
+  if (matches.length !== 1) {
+    throw new Error(`${relPath}: expected one Collision symbol ${expectedSymbol}, found ${matches.length}`);
+  }
+  const body = matches[0].body;
+  const vertices = [];
+  const groups = [];
+  const specials = [];
+  let declaredVertices = null;
+  let declaredSpecials = null;
+  let currentGroup = null;
+  let sawEnd = false;
+
+  const allowed = new Set([
+    'COL_INIT', 'COL_VERTEX_INIT', 'COL_VERTEX', 'COL_TRI_INIT', 'COL_TRI',
+    'COL_TRI_STOP', 'COL_SPECIAL_INIT', 'SPECIAL_OBJECT', 'COL_END',
+  ]);
+  const finishGroup = () => {
+    if (!currentGroup) return;
+    if (currentGroup.triangles.length !== currentGroup.declaredCount) {
+      throw new Error(
+        `${relPath}: COL_TRI_INIT(${currentGroup.typeName}) declared ${currentGroup.declaredCount} ` +
+        `triangles, parsed ${currentGroup.triangles.length}`
+      );
+    }
+    groups.push(currentGroup);
+    currentGroup = null;
+  };
+
+  const stmtRe = /\b(COL_[A-Z0-9_]+|SPECIAL_OBJECT)\s*\(/g;
+  let m;
+  while ((m = stmtRe.exec(body))) {
+    const macro = m[1];
+    if (!allowed.has(macro)) {
+      throw new Error(`${relPath}: unsupported collision macro ${macro}`);
+    }
+    let depth = 1;
+    let i = stmtRe.lastIndex;
+    for (; i < body.length && depth > 0; i++) {
+      if (body[i] === '(') depth++;
+      else if (body[i] === ')') depth--;
+    }
+    if (depth !== 0) throw new Error(`${relPath}: unbalanced parentheses in ${macro}`);
+    const args = splitTopLevelArgs(body.slice(stmtRe.lastIndex, i - 1));
+    stmtRe.lastIndex = i;
+
+    switch (macro) {
+      case 'COL_INIT':
+        if (args.length !== 0) throw new Error(`${relPath}: COL_INIT expects no arguments`);
+        break;
+      case 'COL_VERTEX_INIT':
+        if (declaredVertices !== null) throw new Error(`${relPath}: duplicate COL_VERTEX_INIT`);
+        if (args.length !== 1) throw new Error(`${relPath}: COL_VERTEX_INIT expects one argument`);
+        declaredVertices = num(args[0]);
+        break;
+      case 'COL_VERTEX': {
+        if (declaredVertices === null) throw new Error(`${relPath}: COL_VERTEX before COL_VERTEX_INIT`);
+        if (currentGroup) throw new Error(`${relPath}: COL_VERTEX after COL_TRI_INIT`);
+        if (args.length !== 3) throw new Error(`${relPath}: COL_VERTEX expects three arguments`);
+        vertices.push({ x: num(args[0]), y: num(args[1]), z: num(args[2]) });
+        if (vertices.length > declaredVertices) {
+          throw new Error(`${relPath}: parsed more vertices than declared ${declaredVertices}`);
+        }
+        break;
+      }
+      case 'COL_TRI_INIT': {
+        finishGroup();
+        if (declaredVertices === null) throw new Error(`${relPath}: COL_TRI_INIT before COL_VERTEX_INIT`);
+        if (vertices.length !== declaredVertices) {
+          throw new Error(`${relPath}: COL_TRI_INIT before all ${declaredVertices} vertices were parsed`);
+        }
+        if (args.length !== 2) throw new Error(`${relPath}: COL_TRI_INIT expects two arguments`);
+        const typeName = String(args[0]).trim();
+        const type = surfaceDefines.byName[typeName];
+        if (type === undefined) {
+          throw new Error(`${relPath}: unknown surface type ${typeName}`);
+        }
+        currentGroup = {
+          typeName,
+          type,
+          declaredCount: num(args[1]),
+          triangles: [],
+        };
+        break;
+      }
+      case 'COL_TRI': {
+        if (!currentGroup) throw new Error(`${relPath}: COL_TRI outside COL_TRI_INIT`);
+        if (args.length !== 3) throw new Error(`${relPath}: COL_TRI expects three arguments`);
+        const idx = args.map((a) => num(a));
+        for (const v of idx) {
+          if (!Number.isInteger(v) || v < 0 || v >= vertices.length) {
+            throw new Error(`${relPath}: COL_TRI index ${v} out of range (${vertices.length} vertices)`);
+          }
+        }
+        currentGroup.triangles.push({
+          v0: idx[0], v1: idx[1], v2: idx[2],
+          type: currentGroup.type,
+          typeName: currentGroup.typeName,
+        });
+        break;
+      }
+      case 'COL_TRI_STOP':
+        finishGroup();
+        break;
+      case 'COL_SPECIAL_INIT':
+        finishGroup();
+        if (declaredSpecials !== null) throw new Error(`${relPath}: duplicate COL_SPECIAL_INIT`);
+        if (args.length !== 1) throw new Error(`${relPath}: COL_SPECIAL_INIT expects one argument`);
+        declaredSpecials = num(args[0]);
+        break;
+      case 'SPECIAL_OBJECT': {
+        if (declaredSpecials === null) throw new Error(`${relPath}: SPECIAL_OBJECT before COL_SPECIAL_INIT`);
+        if (args.length !== 4) throw new Error(`${relPath}: SPECIAL_OBJECT expects four arguments`);
+        const preset = String(args[0]).trim();
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(preset)) {
+          throw new Error(`${relPath}: malformed special object preset ${preset}`);
+        }
+        specials.push({
+          preset,
+          position: [num(args[1]), num(args[2]), num(args[3])],
+        });
+        if (specials.length > declaredSpecials) {
+          throw new Error(`${relPath}: parsed more special objects than declared ${declaredSpecials}`);
+        }
+        break;
+      }
+      case 'COL_END':
+        finishGroup();
+        sawEnd = true;
+        break;
+    }
+  }
+  finishGroup();
+
+  if (!sawEnd) throw new Error(`${relPath}: missing COL_END`);
+  if (declaredVertices === null) throw new Error(`${relPath}: missing COL_VERTEX_INIT`);
+  if (vertices.length !== declaredVertices) {
+    throw new Error(`${relPath}: declared ${declaredVertices} vertices, parsed ${vertices.length}`);
+  }
+  if (declaredSpecials !== null && specials.length !== declaredSpecials) {
+    throw new Error(`${relPath}: declared ${declaredSpecials} special objects, parsed ${specials.length}`);
+  }
+  const triangles = groups.flatMap((g) => g.triangles);
+  if (expected.vertexCount != null && vertices.length !== expected.vertexCount) {
+    throw new Error(`${relPath}: parsed ${vertices.length} vertices, expected ${expected.vertexCount}`);
+  }
+  if (expected.triangleCount != null && triangles.length !== expected.triangleCount) {
+    throw new Error(`${relPath}: parsed ${triangles.length} triangles, expected ${expected.triangleCount}`);
+  }
+  if (expected.groupCount != null && groups.length !== expected.groupCount) {
+    throw new Error(`${relPath}: parsed ${groups.length} COL_TRI_INIT groups, expected ${expected.groupCount}`);
+  }
+  if (expected.specialCount != null && specials.length !== expected.specialCount) {
+    throw new Error(`${relPath}: parsed ${specials.length} special objects, expected ${expected.specialCount}`);
+  }
+  return {
+    symbol: expectedSymbol,
+    vertices,
+    groups,
+    triangles,
+    specials,
+    declared: { vertices: declaredVertices, specialObjects: declaredSpecials },
+  };
+}
+
+export function parseMapPropPlacements(scriptSource, scriptRelPath = 'levels/bob/script.c') {
+  const lineRe = /^\s*OBJECT\s*\(\s*\/\*model\*\/\s*(\w+)\s*,\s*\/\*pos\*\/\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*\/\*angle\*\/\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*\/\*bhvParam\*\/\s*(.*?)\s*,\s*\/\*bhv\*\/\s*(\w+)\s*\)/;
+  const parsed = [];
+  const lines = String(scriptSource).split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lineRe.exec(lines[i]);
+    if (!m) continue;
+    parsed.push({
+      model: m[1],
+      x: Number(m[2]), y: Number(m[3]), z: Number(m[4]),
+      angleX: Number(m[5]), yawDegrees: Number(m[6]), angleZ: Number(m[7]),
+      bhvParam: m[8].trim(),
+      behavior: m[9],
+      lineNumber: i + 1,
+      lineText: lines[i].trim(),
+    });
+  }
+  const findUnique = (pred, label) => {
+    const hits = parsed.filter(pred);
+    if (hits.length !== 1) {
+      throw new Error(`${scriptRelPath}: expected exactly one ${label} placement, found ${hits.length}`);
+    }
+    return hits[0];
+  };
+  const chainChompGate = findUnique(
+    (p) => p.model === 'MODEL_BOB_CHAIN_CHOMP_GATE' && p.behavior === 'bhvChainChompGate',
+    'bhvChainChompGate'
+  );
+  const seesawPlatform = findUnique(
+    (p) => p.model === 'MODEL_BOB_SEESAW_PLATFORM' && p.behavior === 'bhvSeesawPlatform',
+    'bhvSeesawPlatform'
+  );
+  const grateDoor = findUnique(
+    (p) => p.model === 'MODEL_NONE' && p.behavior === 'bhvOpenableGrill',
+    'bhvOpenableGrill'
+  );
+  if (!/BPARAM2\s*\(\s*0x0*3\s*\)/i.test(seesawPlatform.bhvParam)) {
+    throw new Error(`${scriptRelPath}: bhvSeesawPlatform placement is not BPARAM2(0x03): ${seesawPlatform.bhvParam}`);
+  }
+  return { chainChompGate, seesawPlatform, grateDoor };
+}
+
+function placementManifest(p) {
+  return {
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    yawDegrees: p.yawDegrees,
+    model: p.model,
+    behavior: p.behavior,
+    bhvParam: p.bhvParam,
+    scriptSourceLine: {
+      line: p.lineNumber,
+      text: p.lineText,
+    },
+  };
+}
+
+export function transformPlacementVertex(v, placement) {
+  const yawRad = (placement.yawDegrees * Math.PI) / 180;
+  const c = Math.cos(yawRad);
+  const s = Math.sin(yawRad);
+  return {
+    x: Math.trunc(v.x * c + v.z * s + placement.x),
+    y: Math.trunc(v.y + placement.y),
+    z: Math.trunc(-v.x * s + v.z * c + placement.z),
+  };
+}
+
+export function buildCollisionPackage(datasets) {
+  const count = datasets.length;
+  if (count <= 0 || count > 0xffff) throw new Error('Invalid collision dataset count ' + count);
+  const dataStart = COLLISION_HEADER_BYTES + count * COLLISION_DIR_ENTRY_BYTES;
+  const entries = [];
+  let cursor = dataStart;
+  for (let i = 0; i < count; i++) {
+    const ds = datasets[i];
+    if (ds.id !== i) throw new Error(`Collision dataset ${i} has id ${ds.id}`);
+    const vertexOffset = cursor;
+    cursor = align2(cursor + ds.vertices.length * COLLISION_VERTEX_BYTES);
+    const triangleOffset = cursor;
+    cursor = align2(cursor + ds.triangles.length * COLLISION_TRIANGLE_BYTES);
+    if (vertexOffset > 0xffff || triangleOffset > 0xffff ||
+        ds.vertices.length > 0xffff || ds.triangles.length > 0xffff) {
+      throw new Error(`Collision package offsets/counts exceed u16 for dataset ${ds.name}`);
+    }
+    entries.push({
+      id: ds.id,
+      name: ds.name,
+      vertexOffset,
+      vertexCount: ds.vertices.length,
+      triangleOffset,
+      triangleCount: ds.triangles.length,
+      flags: ds.flags & 0xffff,
+    });
+  }
+  const totalBytes = cursor + COLLISION_TRAILER.length;
+  if (totalBytes > 0xffff) throw new Error(`Collision package ${totalBytes} exceeds u16 offsets`);
+  const buf = Buffer.alloc(totalBytes);
+  buf.write(COLLISION_MAGIC, 0, 'ascii');
+  buf.writeUInt8(COLLISION_VERSION, 4);
+  buf.writeUInt8(count, 5);
+  buf.writeUInt16LE(0, 6);
+  for (let i = 0; i < count; i++) {
+    const e = entries[i];
+    const off = COLLISION_HEADER_BYTES + i * COLLISION_DIR_ENTRY_BYTES;
+    buf.writeUInt16LE(e.id, off + 0);
+    buf.writeUInt16LE(e.vertexOffset, off + 2);
+    buf.writeUInt16LE(e.vertexCount, off + 4);
+    buf.writeUInt16LE(e.triangleOffset, off + 6);
+    buf.writeUInt16LE(e.triangleCount, off + 8);
+    buf.writeUInt16LE(e.flags, off + 10);
+    buf.writeUInt32LE(0, off + 12);
+  }
+  for (let i = 0; i < count; i++) {
+    const ds = datasets[i];
+    const e = entries[i];
+    let p = e.vertexOffset;
+    for (const v of ds.vertices) {
+      for (const [axis, value] of [['x', v.x], ['y', v.y], ['z', v.z]]) {
+        if (!Number.isInteger(value) || value < -32768 || value > 32767) {
+          throw new Error(`Collision vertex ${axis}=${value} out of i16 range in dataset ${ds.name}`);
+        }
+      }
+      buf.writeInt16LE(v.x, p); p += 2;
+      buf.writeInt16LE(v.y, p); p += 2;
+      buf.writeInt16LE(v.z, p); p += 2;
+    }
+    p = e.triangleOffset;
+    for (const t of ds.triangles) {
+      for (const idx of [t.v0, t.v1, t.v2]) {
+        if (!Number.isInteger(idx) || idx < 0 || idx >= ds.vertices.length || idx > 0xffff) {
+          throw new Error(`Collision triangle index ${idx} out of range in dataset ${ds.name}`);
+        }
+      }
+      if (!Number.isInteger(t.type) || t.type < 0 || t.type > 0xff ||
+          !Number.isInteger(t.flags) || t.flags < 0 || t.flags > 0xff) {
+        throw new Error(`Collision triangle type/flags out of byte range in dataset ${ds.name}`);
+      }
+      buf.writeUInt16LE(t.v0, p); p += 2;
+      buf.writeUInt16LE(t.v1, p); p += 2;
+      buf.writeUInt16LE(t.v2, p); p += 2;
+      buf.writeUInt8(t.type & 0xff, p); p += 1;
+      buf.writeUInt8(t.flags & 0xff, p); p += 1;
+    }
+  }
+  buf.write(COLLISION_TRAILER, totalBytes - COLLISION_TRAILER.length, 'ascii');
+  return { bytes: buf, directory: entries, dataStart, totalBytes };
+}
+
+export function decodeCollisionPackage(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (buf.length < COLLISION_HEADER_BYTES + COLLISION_TRAILER.length) {
+    throw new Error('Collision package too short: ' + buf.length);
+  }
+  const magic = buf.toString('ascii', 0, 4);
+  if (magic !== COLLISION_MAGIC) throw new Error('Invalid collision package magic: ' + magic);
+  const version = buf.readUInt8(4);
+  if (version !== COLLISION_VERSION) throw new Error('Unsupported collision package version: ' + version);
+  const datasetCount = buf.readUInt8(5);
+  const reserved = buf.readUInt16LE(6);
+  if (reserved !== 0) throw new Error('Collision package header reserved field not zero');
+  const trailer = buf.toString('ascii', buf.length - 4, buf.length);
+  if (trailer !== COLLISION_TRAILER) throw new Error('Invalid collision package trailer: ' + trailer);
+  const dataStart = COLLISION_HEADER_BYTES + datasetCount * COLLISION_DIR_ENTRY_BYTES;
+  if (dataStart > buf.length - 4) throw new Error('Collision package directory overruns file');
+  const dataEnd = buf.length - COLLISION_TRAILER.length;
+  const datasets = [];
+  const ranges = [];
+  for (let i = 0; i < datasetCount; i++) {
+    const off = COLLISION_HEADER_BYTES + i * COLLISION_DIR_ENTRY_BYTES;
+    const id = buf.readUInt16LE(off + 0);
+    const vertexOffset = buf.readUInt16LE(off + 2);
+    const vertexCount = buf.readUInt16LE(off + 4);
+    const triangleOffset = buf.readUInt16LE(off + 6);
+    const triangleCount = buf.readUInt16LE(off + 8);
+    const flags = buf.readUInt16LE(off + 10);
+    const dirReserved = buf.readUInt32LE(off + 12);
+    if (dirReserved !== 0) throw new Error(`Collision dataset ${i} directory reserved field not zero`);
+    const vertexEnd = vertexOffset + vertexCount * COLLISION_VERTEX_BYTES;
+    const triangleEnd = triangleOffset + triangleCount * COLLISION_TRIANGLE_BYTES;
+    if (vertexOffset < dataStart || vertexEnd > dataEnd) {
+      throw new Error(`Collision dataset ${i} vertex table out of bounds`);
+    }
+    if (triangleOffset < dataStart || triangleEnd > dataEnd) {
+      throw new Error(`Collision dataset ${i} triangle table out of bounds`);
+    }
+    ranges.push([vertexOffset, vertexEnd, `dataset ${i} vertices`]);
+    ranges.push([triangleOffset, triangleEnd, `dataset ${i} triangles`]);
+    const vertices = [];
+    for (let v = 0, p = vertexOffset; v < vertexCount; v++, p += COLLISION_VERTEX_BYTES) {
+      vertices.push([
+        buf.readInt16LE(p),
+        buf.readInt16LE(p + 2),
+        buf.readInt16LE(p + 4),
+      ]);
+    }
+    const triangles = [];
+    for (let t = 0, p = triangleOffset; t < triangleCount; t++, p += COLLISION_TRIANGLE_BYTES) {
+      const tri = {
+        v0: buf.readUInt16LE(p),
+        v1: buf.readUInt16LE(p + 2),
+        v2: buf.readUInt16LE(p + 4),
+        type: buf.readUInt8(p + 6),
+        flags: buf.readUInt8(p + 7),
+      };
+      for (const idx of [tri.v0, tri.v1, tri.v2]) {
+        if (idx >= vertexCount) throw new Error(`Collision dataset ${i} triangle index ${idx} out of range`);
+      }
+      triangles.push(tri);
+    }
+    datasets.push({
+      id, flags, vertexOffset, vertexCount, triangleOffset, triangleCount,
+      vertices, triangles,
+    });
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < ranges.length; i++) {
+    if (ranges[i][0] < ranges[i - 1][1]) {
+      throw new Error(`Collision package blocks overlap: ${ranges[i - 1][2]} and ${ranges[i][2]}`);
+    }
+  }
+  return { magic, version, datasetCount, reserved, trailer, dataStart, totalBytes: buf.length, datasets };
+}
+
+function buildProbeCaseManifest(caseDef, builtDatasets) {
+  const ds = builtDatasets[caseDef.datasetId];
+  const inp = caseDef.inputs;
+  const base = {
+    name: caseDef.name,
+    kind: caseDef.kind,
+    datasetId: caseDef.datasetId,
+    datasetName: null,
+    slot: caseDef.datasetId,
+    inputs: { ...inp },
+  };
+  if (caseDef.kind === 'floor' || caseDef.kind === 'ceil') {
+    const res = caseDef.kind === 'floor'
+      ? Collision.findFloor(ds, inp.x, inp.y, inp.z)
+      : Collision.findCeil(ds, inp.x, inp.y, inp.z);
+    return {
+      ...base,
+      expected: [
+        res.heightRaw & 0xffff,
+        res.typeFlags & 0xffff,
+        res.nxRaw & 0xffff,
+        res.nyRaw & 0xffff,
+        res.nzRaw & 0xffff,
+      ],
+      fields: {
+        heightRaw: res.heightRaw,
+        typeFlags: res.typeFlags,
+        surfaceType: res.type,
+        flags: res.flags,
+        nxRaw: res.nxRaw,
+        nyRaw: res.nyRaw,
+        nzRaw: res.nzRaw,
+        heightWorld: res.heightRaw / 256,
+      },
+    };
+  }
+  const res = Collision.findWall(ds, inp.x, inp.y, inp.z, inp.offsetY, inp.radius);
+  return {
+    ...base,
+    expected: [
+      res.xRaw & 0xffff,
+      res.zRaw & 0xffff,
+      res.hitCount & 0xffff,
+      res.typeFlags & 0xffff,
+    ],
+    fields: {
+      xRaw: res.xRaw,
+      zRaw: res.zRaw,
+      hitCount: res.hitCount,
+      typeFlags: res.typeFlags,
+      type: res.type,
+      flags: res.flags,
+    },
+  };
+}
+
+function buildCollisionProbeScript(options) {
+  const {
+    payloadBase, payloadBytes, collisionBase, collisionBytes, datasets, cases,
+  } = options;
+  const lines = [];
+  lines.push('; Bob-omb Battlefield collision query probe (generated; do not edit by hand)');
+  lines.push('; Loads geometry bank 1 and collision package bank 2; runs 9 fixed queries and logs 42 u16 values');
+  lines.push('ramh16(' + RAM_ROWS + ')');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('romb(1)');
+  lines.push(`ipt16(0u16, ${formatAddr(payloadBase)}, ${formatAddr(payloadBytes)})`);
+  lines.push('romb(2)');
+  lines.push(`ipt16(0u16, ${formatAddr(collisionBase)}, ${formatAddr(collisionBytes)})`);
+  for (let i = 0; i <= 4; i++) lines.push(`var r${i}:u16 = 0u16`);
+  for (const ds of datasets) {
+    lines.push(`coldef(${ds.id}, ${formatAddr(collisionBase + ds.vertexOffset)}, ${formatAddr(ds.vertexCount)}, ${formatAddr(collisionBase + ds.triangleOffset)}, ${formatAddr(ds.triangleCount)})`);
+  }
+  for (const c of cases) {
+    const inp = c.inputs;
+    if (c.kind === 'floor' || c.kind === 'ceil') {
+      const cmd = c.kind === 'floor' ? 'colfloor' : 'colceil';
+      lines.push(`${cmd}(${c.datasetId}, ${formatAddr(inp.x)}, ${formatAddr(inp.y)}, ${formatAddr(inp.z)}, r0, r1, r2, r3, r4)`);
+      for (let i = 0; i <= 4; i++) lines.push(`out16(r${i})`);
+    } else {
+      lines.push(`colwall(${c.datasetId}, ${formatAddr(inp.x)}, ${formatAddr(inp.y)}, ${formatAddr(inp.z)}, ${formatAddr(inp.offsetY)}, ${formatAddr(inp.radius)}, r0, r1, r2, r3)`);
+      for (let i = 0; i <= 3; i++) lines.push(`out16(r${i})`);
+    }
+  }
+  lines.push('loc:idle');
+  lines.push('syn()');
+  lines.push('jmp(to:idle)');
+  lines.push('ext()');
+  return lines.join('\n') + '\n';
+}
+
+// ---------------------------------------------------------- Stage 5 spawn table
+
+export function buildSpawnPackage(records) {
+  if (!Array.isArray(records) || records.length === 0) throw new Error('Spawn package needs at least one record');
+  if (records.length > 0xffff) throw new Error('Spawn record count exceeds u16');
+  const headerBytes = SPAWN_HEADER_BYTES;
+  const totalBytes = headerBytes + records.length * SPAWN_RECORD_BYTES + SPAWN_TRAILER.length;
+  if (totalBytes > 0xffff) throw new Error('Spawn package exceeds u16 length');
+  const buf = Buffer.alloc(totalBytes);
+  buf.write(SPAWN_MAGIC, 0, 'ascii');
+  buf.writeUInt8(SPAWN_VERSION, 4);
+  buf.writeUInt8(0, 5);
+  buf.writeUInt16LE(records.length, 6);
+  let p = headerBytes;
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    for (const [field, value, min, max] of [
+      ['type', r.typeId, 0, 0xff],
+      ['yaw', r.yawByte, 0, 0xff],
+      ['act', r.actMask, 0, 0xff],
+      ['param', r.param, 0, 0xff],
+    ]) {
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new Error(`Spawn record ${i} ${field}=${value} out of byte range`);
+      }
+      buf.writeUInt8(value, p++);
+    }
+    for (let a = 0; a < 3; a++) {
+      const value = r.positionRawQ88[a];
+      if (!Number.isInteger(value) || value < -32768 || value > 32767) {
+        throw new Error(`Spawn record ${i} axis ${a}=${value} out of i16 range`);
+      }
+      buf.writeInt16LE(value, p);
+      p += 2;
+    }
+  }
+  buf.write(SPAWN_TRAILER, totalBytes - SPAWN_TRAILER.length, 'ascii');
+  return {
+    bytes: buf,
+    headerBytes,
+    recordBytes: SPAWN_RECORD_BYTES,
+    recordCount: records.length,
+    totalBytes,
+  };
+}
+
+export function decodeSpawnPackage(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (buf.length < SPAWN_HEADER_BYTES + SPAWN_TRAILER.length) {
+    throw new Error('Spawn package too short: ' + buf.length);
+  }
+  const magic = buf.toString('ascii', 0, 4);
+  if (magic !== SPAWN_MAGIC) throw new Error('Invalid spawn package magic: ' + magic);
+  const version = buf.readUInt8(4);
+  if (version !== SPAWN_VERSION) throw new Error('Unsupported spawn package version: ' + version);
+  const reserved = buf.readUInt8(5);
+  if (reserved !== 0) throw new Error('Spawn package header reserved field not zero');
+  const recordCount = buf.readUInt16LE(6);
+  const trailer = buf.toString('ascii', buf.length - 4, buf.length);
+  if (trailer !== SPAWN_TRAILER) throw new Error('Invalid spawn package trailer: ' + trailer);
+  const expectedBytes = SPAWN_HEADER_BYTES + recordCount * SPAWN_RECORD_BYTES + SPAWN_TRAILER.length;
+  if (buf.length !== expectedBytes) {
+    throw new Error(`Spawn package length ${buf.length} != expected ${expectedBytes}`);
+  }
+  const records = [];
+  let p = SPAWN_HEADER_BYTES;
+  for (let i = 0; i < recordCount; i++) {
+    const type = buf.readUInt8(p);
+    const yaw = buf.readUInt8(p + 1);
+    const act = buf.readUInt8(p + 2);
+    const param = buf.readUInt8(p + 3);
+    const x = buf.readInt16LE(p + 4);
+    const y = buf.readInt16LE(p + 6);
+    const z = buf.readInt16LE(p + 8);
+    records.push({ type, yaw, act, param, x, y, z });
+    p += SPAWN_RECORD_BYTES;
+  }
+  if (p !== buf.length - SPAWN_TRAILER.length) throw new Error('Spawn record table does not reach trailer');
+  return { magic, version, reserved, recordCount, totalBytes: buf.length, trailer, records };
+}
+
+function cameraViewForProjection(camera) {
+  return {
+    positionRawQ88: [Math.round(camera.x * 256), Math.round(camera.y * 256), Math.round(camera.z * 256)],
+    yaw: camera.yaw,
+    pitch: camera.pitch,
+    fov: camera.fov,
+  };
+}
+
+export function projectSm64Point(camera, sm64Position) {
+  const raw = camera.positionRawQ88 || [
+    Math.round(camera.position[0] * 256),
+    Math.round(camera.position[1] * 256),
+    Math.round(camera.position[2] * 256),
+  ];
+  const cx = raw[0] / 256, cy = raw[1] / 256, cz = raw[2] / 256;
+  const yaw = (camera.yaw & 255) / 256 * Math.PI * 2;
+  let pitchUnits = camera.pitch;
+  if (pitchUnits >= 128) pitchUnits -= 256;
+  const pitch = pitchUnits / 256 * Math.PI * 2;
+  const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const v00 = cyaw, v01 = 0, v02 = -syaw;
+  const v10 = -sp * syaw, v11 = cp, v12 = -sp * cyaw;
+  const v20 = cp * syaw, v21 = sp, v22 = cp * cyaw;
+  const focal = 128 / Math.tan((camera.fov * Math.PI / 180) / 2);
+  const wx = sm64Position[0] / 512, wy = sm64Position[1] / 512, wz = sm64Position[2] / 512;
+  const dx = wx - cx, dy = wy - cy, dz = wz - cz;
+  const vx = v00 * dx + v01 * dy + v02 * dz;
+  const vy = v10 * dx + v11 * dy + v12 * dz;
+  const vz = v20 * dx + v21 * dy + v22 * dz;
+  const floatingX = 128 + focal * vx / vz;
+  const floatingY = 128 - focal * vy / vz;
+  return {
+    viewX: vx, viewY: vy, viewZ: vz,
+    floatingX, floatingY,
+    screenX: Math.round(floatingX),
+    screenY: Math.round(floatingY),
+    visible: vz >= 0.0625 && floatingX >= 1 && floatingX <= 254 && floatingY >= 1 && floatingY <= 254,
+  };
+}
+
+function buildSpawnProbeSelection(records) {
+  const selected = [];
+  const spawn = records.find((r) => r.typeKey === 'SPAWN');
+  if (!spawn) throw new Error('No SPAWN record for spawn probe');
+  selected.push({ name: 'spawn', record: spawn });
+  let redIndex = 0;
+  for (const r of records) {
+    if (r.typeKey !== 'RED_COIN') continue;
+    redIndex++;
+    selected.push({ name: `red_coin_${redIndex}`, record: r });
+  }
+  const hiddenStar = records.find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR');
+  if (!hiddenStar) throw new Error('No HIDDEN_RED_COIN_STAR record for spawn probe');
+  selected.push({ name: 'hidden_red_coin_star', record: hiddenStar });
+  return selected;
+}
+
+function buildSpawnProbeManifest(records, spawnPackage) {
+  const selected = buildSpawnProbeSelection(records);
+  const headerExpected = [...spawnPackage.subarray(0, SPAWN_HEADER_BYTES)];
+  const cases = [];
+  const expected = [...headerExpected];
+  const headerCase = {
+    name: 'header', offset: 0, length: SPAWN_HEADER_BYTES,
+    expected: headerExpected,
+  };
+  for (const { name, record } of selected) {
+    const offset = SPAWN_HEADER_BYTES + record.index * SPAWN_RECORD_BYTES;
+    const bytes = [...spawnPackage.subarray(offset, offset + SPAWN_RECORD_BYTES)];
+    cases.push({
+      name, recordIndex: record.index, typeKey: record.typeKey,
+      offset, length: SPAWN_RECORD_BYTES, expected: bytes,
+    });
+    expected.push(...bytes);
+  }
+  return {
+    headerCase,
+    cases,
+    expected,
+    outputCount: expected.length,
+    outputBytes: expected.length,
+    selectedRecordIndices: selected.map((s) => s.record.index),
+  };
+}
+
+function buildSpawnProbeScript(options) {
+  const {
+    spawnBase, spawnBytes, selectedRecordIndices,
+  } = options;
+  const lines = [];
+  lines.push('; Bob-omb Battlefield spawn table probe (generated; do not edit by hand)');
+  lines.push('; Loads spawn package bank 3 and logs the header + selected 10-byte records as bytes');
+  lines.push('ramh16(' + RAM_ROWS + ')');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('romb(3)');
+  lines.push(`ipt16(0u16, ${formatAddr(spawnBase)}, ${formatAddr(spawnBytes)})`);
+  lines.push('var addr:u16 = 0u16');
+  lines.push('var one:u16 = 1u16');
+  lines.push('var b = 0');
+  const emitRun = (startAddress, count) => {
+    lines.push(`addr = ${formatAddr(startAddress)}`);
+    for (let i = 0; i < count; i++) {
+      lines.push('ret16(addr, b)');
+      lines.push('out(b)');
+      if (i + 1 < count) lines.push('add16(addr, one, addr)');
+    }
+  };
+  emitRun(spawnBase, SPAWN_HEADER_BYTES);
+  for (const index of selectedRecordIndices) {
+    const offset = SPAWN_HEADER_BYTES + index * SPAWN_RECORD_BYTES;
+    emitRun(spawnBase + offset, SPAWN_RECORD_BYTES);
+  }
+  lines.push('loc:idle');
+  lines.push('syn()');
+  lines.push('jmp(to:idle)');
+  lines.push('ext()');
+  return lines.join('\n') + '\n';
+}
+
+function buildSpawnMarkers(records, markerCamera) {
+  const camera = cameraViewForProjection(markerCamera);
+  const selections = [];
+  const spawn = records.find((r) => r.typeKey === 'SPAWN');
+  if (!spawn) throw new Error('No spawn record for marker');
+  selections.push({ name: 'spawn', record: spawn, color: [0, 255, 0] });
+  for (const r of records.filter((x) => x.typeKey === 'RED_COIN')) {
+    selections.push({ name: `red_coin_${r.index}`, record: r, color: [255, 0, 0] });
+  }
+  const hidden = records.find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR');
+  if (!hidden) throw new Error('No hidden red coin star record for marker');
+  selections.push({ name: 'hidden_red_coin_star', record: hidden, color: [255, 255, 0] });
+  const markers = selections.map(({ name, record, color }) => {
+    const p = projectSm64Point(camera, record.positionSm64);
+    if (!p.visible) {
+      throw new Error(`MVP marker ${name} record ${record.index} is off-screen in marker camera (${p.screenX},${p.screenY},z=${p.viewZ})`);
+    }
+    const cx = p.screenX, cy = p.screenY;
+    return {
+      name,
+      recordIndex: record.index,
+      typeKey: record.typeKey,
+      color,
+      screenX: cx,
+      screenY: cy,
+      pixels: [[cx, cy], [cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]],
+      viewZ: p.viewZ,
+    };
+  });
+  return markers;
+}
+
+function buildMarkerScript(options) {
+  const { markers, camera } = options;
+  const lines = [];
+  lines.push('; Bob-omb Battlefield MVP placement marker overlay (generated; do not edit by hand)');
+  lines.push(`; Run after ${'bobomb_spawn_view.bs'} (markers camera fov ${camera.fov}) without clearing the 2D canvas.`);
+  lines.push('; Draws 5-pixel crosses: spawn green, red coins red, hidden red-coin star yellow.');
+  lines.push('ramh16(' + RAM_ROWS + ')');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('var mcx = 0');
+  lines.push('var mcy = 0');
+  lines.push('var mlx = 0');
+  lines.push('var mrx = 0');
+  lines.push('var mty = 0');
+  lines.push('var mby = 0');
+  lines.push('loc:frame');
+  let currentColor = null;
+  for (const m of markers) {
+    const key = m.color.join(',');
+    if (key !== currentColor) {
+      lines.push(`rgb(${m.color[0]}, ${m.color[1]}, ${m.color[2]})`);
+      currentColor = key;
+    }
+    lines.push(`mcx = ${m.screenX}`);
+    lines.push(`mcy = ${m.screenY}`);
+    lines.push('mlx = mcx');
+    lines.push('dec(mlx)');
+    lines.push('mrx = mcx');
+    lines.push('inc(mrx)');
+    lines.push('mty = mcy');
+    lines.push('dec(mty)');
+    lines.push('mby = mcy');
+    lines.push('inc(mby)');
+    lines.push('pnt(mcx, mcy)');
+    lines.push('pnt(mlx, mcy)');
+    lines.push('pnt(mrx, mcy)');
+    lines.push('pnt(mcx, mty)');
+    lines.push('pnt(mcx, mby)');
+  }
+  lines.push('syn()');
+  lines.push('jmp(to:frame)');
+  lines.push('ext()');
+  return lines.join('\n') + '\n';
+}
+
 // ------------------------------------------------------------------ generation
 
 function buildTextureModels(slotGroups, inputs) {
@@ -1650,48 +3312,339 @@ export async function generateBobombMap(options = {}) {
   const cameraViews = {
     overview: cameraView(DEFAULT_CAMERA),
     spawn: cameraView(SPAWN_CAMERA),
+    markers: cameraView(MARKER_CAMERA),
   };
 
-  // Compile both fixed-camera scripts and converge payload base so neither
-  // program overlaps the payload.
+  // Stage 4: parse collision sources, prop placements and build the bank 2
+  // collision package + deterministic query probe expectations.
+  const surfaceTerrainsRel = 'include/surface_terrains.h';
+  const surfaceDefines = parseSurfaceTerrainDefines(readText(path.join(decompDir, surfaceTerrainsRel)));
+  const collisionSourceSpecs = [
+    {
+      key: 'area1', relPath: 'levels/bob/areas/1/collision.inc.c', symbol: 'bob_seg7_collision_level',
+      expected: { vertexCount: 570, triangleCount: 1060, groupCount: 11, specialCount: 17 },
+    },
+    {
+      key: 'seesawPlatform', relPath: 'levels/bob/seesaw_platform/collision.inc.c', symbol: 'bob_seg7_collision_bridge',
+      expected: { vertexCount: 8, triangleCount: 12, groupCount: 1, specialCount: 0 },
+    },
+    {
+      key: 'grateDoor', relPath: 'levels/bob/grate_door/collision.inc.c', symbol: 'bob_seg7_collision_gate',
+      expected: { vertexCount: 15, triangleCount: 14, groupCount: 1, specialCount: 0 },
+    },
+    {
+      key: 'chainChompGate', relPath: 'levels/bob/chain_chomp_gate/collision.inc.c', symbol: 'bob_seg7_collision_chain_chomp_gate',
+      expected: { vertexCount: 4, triangleCount: 2, groupCount: 1, specialCount: 0 },
+    },
+  ];
+  const parsedCollision = {};
+  const usedSurfaceTypesByCode = new Map();
+  for (const spec of collisionSourceSpecs) {
+    const parsed = parseCollisionSource(
+      readText(path.join(decompDir, spec.relPath)),
+      spec.relPath,
+      spec.symbol,
+      surfaceDefines,
+      spec.expected
+    );
+    parsedCollision[spec.key] = parsed;
+    for (const group of parsed.groups) {
+      usedSurfaceTypesByCode.set(group.type, group.typeName);
+    }
+  }
+  const propPlacements = parseMapPropPlacements(readText(path.join(decompDir, 'levels/bob/script.c')));
+  const collisionDatasetDefs = [
+    {
+      id: 0, name: 'area1', kind: 'map', flags: 0, symbol: 'bob_seg7_collision_level',
+      source: 'levels/bob/areas/1/collision.inc.c', parsed: parsedCollision.area1,
+    },
+    {
+      id: 1, name: 'seesaw_local', kind: 'local', flags: 2, symbol: 'bob_seg7_collision_bridge',
+      source: 'levels/bob/seesaw_platform/collision.inc.c', parsed: parsedCollision.seesawPlatform,
+    },
+    {
+      id: 2, name: 'grate_local', kind: 'local', flags: 2, symbol: 'bob_seg7_collision_gate',
+      source: 'levels/bob/grate_door/collision.inc.c', parsed: parsedCollision.grateDoor,
+    },
+    {
+      id: 3, name: 'chain_chomp_gate_local', kind: 'local', flags: 2, symbol: 'bob_seg7_collision_chain_chomp_gate',
+      source: 'levels/bob/chain_chomp_gate/collision.inc.c', parsed: parsedCollision.chainChompGate,
+    },
+    {
+      id: 4, name: 'seesaw_placed', kind: 'placed', flags: 1, symbol: 'bob_seg7_collision_bridge',
+      source: 'levels/bob/seesaw_platform/collision.inc.c', parsed: parsedCollision.seesawPlatform,
+      placement: propPlacements.seesawPlatform,
+    },
+    {
+      id: 5, name: 'grate_placed', kind: 'placed', flags: 1, symbol: 'bob_seg7_collision_gate',
+      source: 'levels/bob/grate_door/collision.inc.c', parsed: parsedCollision.grateDoor,
+      placement: propPlacements.grateDoor,
+    },
+    {
+      id: 6, name: 'chain_chomp_gate_placed', kind: 'placed', flags: 1, symbol: 'bob_seg7_collision_chain_chomp_gate',
+      source: 'levels/bob/chain_chomp_gate/collision.inc.c', parsed: parsedCollision.chainChompGate,
+      placement: propPlacements.chainChompGate,
+    },
+  ];
+  const rawCollisionDatasets = collisionDatasetDefs.map((def) => {
+    const sourceVerts = def.parsed.vertices;
+    const worldVerts = def.placement
+      ? sourceVerts.map((v) => transformPlacementVertex(v, def.placement))
+      : sourceVerts;
+    const vertices = worldVerts.map((v) => ({
+      x: quantizeQ88(v.x),
+      y: quantizeQ88(v.y),
+      z: quantizeQ88(v.z),
+    }));
+    const triangles = def.parsed.triangles.map((t) => ({
+      v0: t.v0,
+      v1: t.v1,
+      v2: t.v2,
+      type: t.type & 0xff,
+      flags: Collision.gameplayFlagsForType(t.type) & 0xff,
+    }));
+    return {
+      id: def.id,
+      name: def.name,
+      kind: def.kind,
+      flags: def.flags,
+      symbol: def.symbol,
+      source: def.source,
+      ...(def.placement ? { placement: placementManifest(def.placement) } : {}),
+      vertices,
+      triangles,
+    };
+  });
+  const collisionPackageResult = buildCollisionPackage(rawCollisionDatasets);
+  const collisionPackage = collisionPackageResult.bytes;
+  const decodedCollision = decodeCollisionPackage(collisionPackage);
+  if (decodedCollision.datasetCount !== rawCollisionDatasets.length) {
+    throw new Error(`Collision package dataset count ${decodedCollision.datasetCount} != ${rawCollisionDatasets.length}`);
+  }
+  if (decodedCollision.dataStart !== collisionPackageResult.dataStart ||
+      decodedCollision.totalBytes !== collisionPackage.length) {
+    throw new Error('Collision package header/layout mismatch after decode');
+  }
+  for (let i = 0; i < rawCollisionDatasets.length; i++) {
+    const exp = rawCollisionDatasets[i];
+    const got = decodedCollision.datasets[i];
+    const dir = collisionPackageResult.directory[i];
+    if (got.id !== exp.id || got.id !== i || got.flags !== exp.flags ||
+        got.vertexCount !== exp.vertices.length || got.triangleCount !== exp.triangles.length ||
+        got.vertexOffset !== dir.vertexOffset || got.triangleOffset !== dir.triangleOffset) {
+      throw new Error(`Collision package directory mismatch for dataset ${exp.name}`);
+    }
+    for (let v = 0; v < exp.vertices.length; v++) {
+      const a = exp.vertices[v];
+      const b = got.vertices[v];
+      if (a.x !== b[0] || a.y !== b[1] || a.z !== b[2]) {
+        throw new Error(`Collision package vertex ${v} mismatch for dataset ${exp.name}`);
+      }
+    }
+    for (let t = 0; t < exp.triangles.length; t++) {
+      const a = exp.triangles[t];
+      const b = got.triangles[t];
+      if (a.v0 !== b.v0 || a.v1 !== b.v1 || a.v2 !== b.v2 ||
+          a.type !== b.type || a.flags !== b.flags) {
+        throw new Error(`Collision package triangle ${t} mismatch for dataset ${exp.name}`);
+      }
+    }
+  }
+  const builtCollisionDatasets = decodedCollision.datasets.map((ds) => Collision.buildDataset(ds.vertices, ds.triangles));
+  const probeCases = COLLISION_PROBE_CASES.map((c) => buildProbeCaseManifest(c, builtCollisionDatasets));
+  for (const c of probeCases) c.datasetName = collisionDatasetDefs[c.datasetId].name;
+  const probeExpected = probeCases.flatMap((c) => c.expected);
+  if (probeExpected.length !== 42) {
+    throw new Error(`Collision probe expected value count ${probeExpected.length} != 42`);
+  }
+  const collisionDatasetsManifest = rawCollisionDatasets.map((ds, i) => {
+    const dec = decodedCollision.datasets[i];
+    const dir = collisionPackageResult.directory[i];
+    const built = builtCollisionDatasets[i];
+    const vertexBytes = dec.vertexCount * COLLISION_VERTEX_BYTES;
+    const triangleBytes = dec.triangleCount * COLLISION_TRIANGLE_BYTES;
+    const vertexTable = collisionPackage.subarray(dir.vertexOffset, dir.vertexOffset + vertexBytes);
+    const triangleTable = collisionPackage.subarray(dir.triangleOffset, dir.triangleOffset + triangleBytes);
+    return {
+      id: ds.id,
+      name: ds.name,
+      kind: ds.kind,
+      symbol: ds.symbol,
+      source: ds.source,
+      ...(ds.placement ? { placement: ds.placement } : {}),
+      vertexCount: dec.vertexCount,
+      triangleCount: dec.triangleCount,
+      vertexOffset: dec.vertexOffset,
+      triangleOffset: dec.triangleOffset,
+      flags: dec.flags,
+      bytes: { vertices: vertexBytes, triangles: triangleBytes },
+      vertexTableSha256: sha256(vertexTable),
+      triangleTableSha256: sha256(triangleTable),
+      stats: {
+        surfaces: built.surfaces.length,
+        floors: built.stats.floors,
+        ceils: built.stats.ceils,
+        walls: built.stats.walls,
+        skippedTriangles: built.skippedTriangles,
+        refs: built.refCount,
+      },
+    };
+  });
+  const surfaceTypesManifest = Object.fromEntries(
+    [...usedSurfaceTypesByCode.entries()]
+      .sort((a, b) => (a[0] - b[0]) || a[1].localeCompare(b[1]))
+      .map(([code, name]) => [name, code])
+  );
+  const specialObjectsByPreset = {};
+  for (const obj of parsedCollision.area1.specials) {
+    specialObjectsByPreset[obj.preset] = (specialObjectsByPreset[obj.preset] || 0) + 1;
+  }
+  const specialObjectsManifest = {
+    count: parsedCollision.area1.specials.length,
+    byPreset: Object.fromEntries(Object.entries(specialObjectsByPreset).sort((a, b) => a[0].localeCompare(b[0]))),
+    objects: parsedCollision.area1.specials.map((o) => ({ preset: o.preset, position: o.position.slice() })),
+  };
+  const collisionTotals = {
+    sourceVertices: collisionSourceSpecs.reduce((s, spec) => s + parsedCollision[spec.key].vertices.length, 0),
+    sourceTriangles: collisionSourceSpecs.reduce((s, spec) => s + parsedCollision[spec.key].triangles.length, 0),
+    quantizedVertexBytes: decodedCollision.datasets.reduce((s, ds) => s + ds.vertexCount * COLLISION_VERTEX_BYTES, 0),
+    quantizedTriangleBytes: decodedCollision.datasets.reduce((s, ds) => s + ds.triangleCount * COLLISION_TRIANGLE_BYTES, 0),
+    packageBytes: collisionPackage.length,
+    datasets: decodedCollision.datasets.length,
+  };
+  const collisionSourceFiles = [...collisionSourceSpecs.map((s) => s.relPath), surfaceTerrainsRel];
+  const collisionSourceHashes = assetSourceHashes(decompDir, collisionSourceFiles);
+
+  // Stage 5: parse every placement (spawn, 88 macro objects, 30 scripted
+  // objects, 7 warp nodes, 17 bubble trees, 3 trajectories) and build the
+  // BSROM bank 3 spawn table + probe/marker programs.
+  const worldPlacements = parseWorldPlacements(decompDir, parsedCollision.area1);
+  const placementRecords = worldPlacements.records;
+  const spawnPackageResult = buildSpawnPackage(placementRecords);
+  const spawnPackage = spawnPackageResult.bytes;
+  const decodedSpawn = decodeSpawnPackage(spawnPackage);
+  if (decodedSpawn.recordCount !== placementRecords.length) {
+    throw new Error(`Spawn package record count ${decodedSpawn.recordCount} != ${placementRecords.length}`);
+  }
+  for (let i = 0; i < placementRecords.length; i++) {
+    const a = placementRecords[i];
+    const b = decodedSpawn.records[i];
+    if (a.typeId !== b.type || a.yawByte !== b.yaw || a.actMask !== b.act || a.param !== b.param ||
+        a.positionRawQ88[0] !== b.x || a.positionRawQ88[1] !== b.y || a.positionRawQ88[2] !== b.z) {
+      throw new Error(`Spawn package record ${i} mismatch after decode`);
+    }
+  }
+  const spawnProbeManifest = buildSpawnProbeManifest(placementRecords, spawnPackage);
+  const spawnMarkers = buildSpawnMarkers(placementRecords, MARKER_CAMERA);
+  const spawnSourceFiles = [
+    'levels/bob/script.c', 'levels/bob/areas/1/macro.inc.c',
+    'levels/bob/areas/1/trajectory.inc.c', 'levels/bob/areas/1/collision.inc.c',
+    'levels/bob/leveldata.c', 'include/macro_presets.h', 'include/macro_presets.inc.c',
+    'include/object_constants.h', 'include/dialog_ids.h', 'include/model_ids.h',
+    'include/behavior_data.h', 'src/game/level_update.h',
+  ];
+  const spawnSourceHashes = assetSourceHashes(decompDir, spawnSourceFiles);
+
+  // Compile overview + spawn + collision probe + spawn probe + marker scripts
+  // and converge payload base so no program overlaps any data bank in RAM.
   const buildDraft = (payloadBytesForDraft) => ({
     skyColor,
     fog: fogManifest,
     slots: slotsManifest,
     payload: { bytes: payloadBytesForDraft },
-    bsrom: { bank0Bytes: textureResult.bank0.length },
+    bsrom: {
+      bank0Bytes: textureResult.bank0.length,
+      bank1Bytes: payloadBytesForDraft,
+      bank3Bytes: spawnPackage.length,
+    },
     models: modelManifest,
   });
   let payloadBase = 2048;
+  let collisionBase = align256(payloadBase + payload.length);
+  let spawnBase = align256(collisionBase + collisionPackage.length);
   let overviewScript = '';
   let spawnScript = '';
+  let probeScript = '';
+  let spawnProbeScript = '';
+  let spawnViewScript = '';
+  let markerScript = '';
   let overviewCompiled = null;
   let spawnCompiled = null;
+  let probeCompiled = null;
+  let spawnProbeCompiled = null;
+  let spawnViewCompiled = null;
+  let markerCompiled = null;
   for (let attempt = 0; attempt < 10; attempt++) {
+    collisionBase = align256(payloadBase + payload.length);
+    spawnBase = align256(collisionBase + collisionPackage.length);
     const draft = buildDraft(payload.length);
     overviewScript = buildRenderScript(draft, payloadBase, cameraViews.overview);
     spawnScript = buildRenderScript(draft, payloadBase, cameraViews.spawn);
-    overviewCompiled = await assembleBscript(overviewScript);
-    spawnCompiled = await assembleBscript(spawnScript);
-    const maxBytes = Math.max(overviewCompiled.bytes.length, spawnCompiled.bytes.length);
+    probeScript = buildCollisionProbeScript({
+      payloadBase,
+      payloadBytes: payload.length,
+      collisionBase,
+      collisionBytes: collisionPackage.length,
+      datasets: collisionDatasetsManifest,
+      cases: probeCases,
+    });
+    spawnProbeScript = buildSpawnProbeScript({
+      spawnBase,
+      spawnBytes: spawnPackage.length,
+      selectedRecordIndices: spawnProbeManifest.selectedRecordIndices,
+    });
+    spawnViewScript = buildRenderScript(draft, payloadBase, cameraViews.markers);
+    markerScript = buildMarkerScript({
+      markers: spawnMarkers,
+      camera: cameraViews.markers,
+    });
+    const compileNamed = async (name, source) => {
+      try { return await assembleBscript(source); }
+      catch (err) { throw new Error(`${name} script compile failed: ${err.message}`); }
+    };
+    overviewCompiled = await compileNamed('overview', overviewScript);
+    spawnCompiled = await compileNamed('spawn', spawnScript);
+    probeCompiled = await compileNamed('collision probe', probeScript);
+    spawnProbeCompiled = await compileNamed('spawn probe', spawnProbeScript);
+    spawnViewCompiled = await compileNamed('spawn view', spawnViewScript);
+    markerCompiled = await compileNamed('spawn markers', markerScript);
+    const maxBytes = Math.max(
+      overviewCompiled.bytes.length,
+      spawnCompiled.bytes.length,
+      probeCompiled.bytes.length,
+      spawnProbeCompiled.bytes.length,
+      spawnViewCompiled.bytes.length,
+      markerCompiled.bytes.length
+    );
     if (maxBytes <= payloadBase - 256) break;
     payloadBase = align256(maxBytes + 256);
   }
-  const maxCompiledBytes = Math.max(overviewCompiled ? overviewCompiled.bytes.length : 0, spawnCompiled ? spawnCompiled.bytes.length : 0);
-  if (!overviewCompiled || !spawnCompiled || maxCompiledBytes > payloadBase - 256) {
-    throw new Error('Could not place generated programs below payload base');
+  collisionBase = align256(payloadBase + payload.length);
+  spawnBase = align256(collisionBase + collisionPackage.length);
+  const compiledList = [overviewCompiled, spawnCompiled, probeCompiled, spawnProbeCompiled, spawnViewCompiled, markerCompiled];
+  const maxCompiledBytes = Math.max(...compiledList.map((c) => (c ? c.bytes.length : 0)));
+  if (compiledList.some((c) => !c) || maxCompiledBytes > payloadBase - 256) {
+    throw new Error('Could not place generated overview/spawn/probe/spawn-probe/spawn-view/marker programs below payload base');
   }
 
-  // Add absolute RAM addresses after payloadBase is fixed.
+  // Add absolute RAM addresses after payloadBase/collisionBase are fixed.
   for (const s of slotsManifest) {
     s.addresses.ramVertex = payloadBase + s.addresses.vertexOffset;
     s.addresses.ramTriangle = payloadBase + s.addresses.triangleOffset;
     s.addresses.ramUv = s.addresses.uvOffset == null ? null : payloadBase + s.addresses.uvOffset;
   }
+  for (const ds of collisionDatasetsManifest) {
+    ds.ramVertex = collisionBase + ds.vertexOffset;
+    ds.ramTriangle = collisionBase + ds.triangleOffset;
+  }
 
   const payloadBytes = payload.length;
+  const collisionBytes = collisionPackage.length;
+  const spawnBytes = spawnPackage.length;
   if (payloadBytes > 65535) throw new Error('Geometry payload ' + payloadBytes + ' exceeds 16-bit IPT16 length');
-  const requiredRamBytes = payloadBase + payloadBytes + RUNTIME_RESERVE_BYTES;
+  if (collisionBytes > 65535) throw new Error('Collision package ' + collisionBytes + ' exceeds 16-bit IPT16 length');
+  if (spawnBytes > 65535) throw new Error('Spawn package ' + spawnBytes + ' exceeds 16-bit IPT16 length');
+  const requiredRamBytes = spawnBase + spawnBytes + RUNTIME_RESERVE_BYTES;
   if (requiredRamBytes > RAM_BYTES) {
     throw new Error(`RAM budget exceeded: ${requiredRamBytes} > ${RAM_BYTES} bytes`);
   }
@@ -1700,19 +3653,62 @@ export async function generateBobombMap(options = {}) {
   const banks = new Map();
   banks.set(0, textureResult.bank0);
   banks.set(1, payload);
+  banks.set(2, collisionPackage);
+  banks.set(3, spawnPackage);
   const bsromText = writeBsrom(banks);
   const bsromBytes = Buffer.from(bsromText, 'utf8');
 
-  // Rebuild both scripts with final absolute addresses included in manifest draft.
+  // Rebuild all five scripts with final absolute addresses included in manifest draft.
   const finalDraft = buildDraft(payloadBytes);
   overviewScript = buildRenderScript(finalDraft, payloadBase, cameraViews.overview);
   spawnScript = buildRenderScript(finalDraft, payloadBase, cameraViews.spawn);
-  overviewCompiled = await assembleBscript(overviewScript);
-  spawnCompiled = await assembleBscript(spawnScript);
+  probeScript = buildCollisionProbeScript({
+    payloadBase,
+    payloadBytes,
+    collisionBase,
+    collisionBytes,
+    datasets: collisionDatasetsManifest,
+    cases: probeCases,
+  });
+  spawnProbeScript = buildSpawnProbeScript({
+    spawnBase,
+    spawnBytes,
+    selectedRecordIndices: spawnProbeManifest.selectedRecordIndices,
+  });
+  spawnViewScript = buildRenderScript(finalDraft, payloadBase, cameraViews.markers);
+  markerScript = buildMarkerScript({
+    markers: spawnMarkers,
+    camera: cameraViews.markers,
+  });
+  const compileFinal = async (name, source) => {
+    try { return await assembleBscript(source); }
+    catch (err) { throw new Error(`${name} final script compile failed: ${err.message}`); }
+  };
+  overviewCompiled = await compileFinal('overview', overviewScript);
+  spawnCompiled = await compileFinal('spawn', spawnScript);
+  probeCompiled = await compileFinal('collision probe', probeScript);
+  spawnProbeCompiled = await compileFinal('spawn probe', spawnProbeScript);
+  spawnViewCompiled = await compileFinal('spawn view', spawnViewScript);
+  markerCompiled = await compileFinal('spawn markers', markerScript);
+  const finalMaxBytes = Math.max(
+    overviewCompiled.bytes.length,
+    spawnCompiled.bytes.length,
+    probeCompiled.bytes.length,
+    spawnProbeCompiled.bytes.length,
+    spawnViewCompiled.bytes.length,
+    markerCompiled.bytes.length
+  );
+  if (finalMaxBytes > payloadBase - 256) {
+    throw new Error('Final generated programs do not fit below payload base');
+  }
 
   const outputFiles = {
     bs: 'bobomb_map.bs',
     spawnBs: 'bobomb_map_spawn.bs',
+    probeBs: 'bobomb_collision_probe.bs',
+    spawnProbeBs: 'bobomb_spawn_probe.bs',
+    spawnViewBs: 'bobomb_spawn_view.bs',
+    spawnMarkersBs: 'bobomb_spawn_markers.bs',
     bsrom: 'bobomb_map.bsrom',
     manifest: 'bobomb_map.manifest.json',
   };
@@ -1730,6 +3726,40 @@ export async function generateBobombMap(options = {}) {
   const programs = {
     overview: makeProgram(outputFiles.bs, 'overview', overviewScript, overviewCompiled),
     spawn: makeProgram(outputFiles.spawnBs, 'spawn', spawnScript, spawnCompiled),
+    probe: {
+      file: outputFiles.probeBs,
+      ramRows: RAM_ROWS,
+      ramBytes: RAM_BYTES,
+      payloadBase,
+      collisionBase,
+      compiledBytes: probeCompiled.bytes.length,
+      scriptBytes: Buffer.byteLength(probeScript, 'utf8'),
+      sha256: sha256(probeScript),
+      compiledSha256: sha256(probeCompiled.bytes),
+    },
+    spawnProbe: {
+      file: outputFiles.spawnProbeBs,
+      ramRows: RAM_ROWS,
+      ramBytes: RAM_BYTES,
+      payloadBase,
+      spawnBase,
+      compiledBytes: spawnProbeCompiled.bytes.length,
+      scriptBytes: Buffer.byteLength(spawnProbeScript, 'utf8'),
+      sha256: sha256(spawnProbeScript),
+      compiledSha256: sha256(spawnProbeCompiled.bytes),
+    },
+    spawnView: makeProgram(outputFiles.spawnViewBs, 'markers', spawnViewScript, spawnViewCompiled),
+    spawnMarkers: {
+      file: outputFiles.spawnMarkersBs,
+      camera: 'markers',
+      overlayOf: outputFiles.spawnViewBs,
+      ramRows: RAM_ROWS,
+      ramBytes: RAM_BYTES,
+      compiledBytes: markerCompiled.bytes.length,
+      scriptBytes: Buffer.byteLength(markerScript, 'utf8'),
+      sha256: sha256(markerScript),
+      compiledSha256: sha256(markerCompiled.bytes),
+    },
   };
 
   const bound0 = assetSourceHashes(decompDir, [
@@ -1738,11 +3768,13 @@ export async function generateBobombMap(options = {}) {
     'levels/bob/areas/1/geo.inc.c', 'levels/bob/script.c', 'levels/bob/areas/1/macro.inc.c',
     ...[1, 2, 3, 4, 5, 6].map((n) => `levels/bob/areas/1/${n}/model.inc.c`),
     ...(includeProps ? PROP_MODELS.flatMap((p) => [`levels/bob/${p}/geo.inc.c`, `levels/bob/${p}/model.inc.c`]) : []),
+    ...collisionSourceFiles,
+    ...spawnSourceFiles,
   ]);
 
   const manifest = {
     schema: 'bssembler-bobomb-map-manifest',
-    version: 2,
+    version: 4,
     generator: 'tools/import-bobomb-map.mjs',
     source: {
       decomp: 'sm64-master (paths relative to decomp root)',
@@ -1793,25 +3825,93 @@ export async function generateBobombMap(options = {}) {
       sha256: sha256(payload),
       layout: 'per slot: vertices (6 B each), even-aligned triangles (9 B each), even-aligned UVs (12 B/tri, textured only)',
     },
+    collision: {
+      schema: 'bssembler-bobomb-collision',
+      version: 1,
+      package: {
+        bytes: collisionPackage.length,
+        bank: 2,
+        romOffset: 0,
+        magic: COLLISION_MAGIC,
+        version: COLLISION_VERSION,
+        datasetCount: decodedCollision.datasetCount,
+        trailer: COLLISION_TRAILER,
+        sha256: sha256(collisionPackage),
+      },
+      recordFormats: {
+        vertexBytes: COLLISION_VERTEX_BYTES,
+        triangleBytes: COLLISION_TRIANGLE_BYTES,
+        descriptions: {
+          header: 'bytes 0..3 "BCOL"; byte 4 version 1; byte 5 dataset count; bytes 6..7 reserved u16 0',
+          directory: 'starts at byte 8; 16 bytes per dataset: u16 id, u16 vertexOffset, u16 vertexCount, u16 triangleOffset, u16 triangleCount, u16 flags, u32 reserved 0 (offsets relative to package start)',
+          vertex: 'i16 LE x, i16 LE y, i16 LE z (Q8.8 raw)',
+          triangle: 'u16 LE v0, u16 LE v1, u16 LE v2, u8 surface type, u8 gameplay flags',
+          trailer: '4-byte ASCII "BEND" so BSROM trailing-zero trimming never shortens bank 2',
+        },
+      },
+      quantization: COLLISION_QUANTIZATION,
+      flags: COLLISION_FLAGS,
+      grid: COLLISION_GRID,
+      surfaceTypes: surfaceTypesManifest,
+      sources: {
+        filesSha256: collisionSourceHashes,
+      },
+      datasets: collisionDatasetsManifest,
+      totals: collisionTotals,
+      specialObjects: specialObjectsManifest,
+      probe: {
+        file: outputFiles.probeBs,
+        program: 'programs.probe',
+        datasetsDefined: decodedCollision.datasetCount,
+        queryCounts: {
+          floor: probeCases.filter((c) => c.kind === 'floor').length,
+          ceil: probeCases.filter((c) => c.kind === 'ceil').length,
+          wall: probeCases.filter((c) => c.kind === 'wall').length,
+        },
+        outputCount: probeExpected.length,
+        outputBytes: probeExpected.length,
+        expected: probeExpected,
+        cases: probeCases,
+      },
+    },
     bsrom: {
       bank0Bytes: textureResult.bank0.length,
       bank0Sha256: sha256(textureResult.bank0),
       bank1Bytes: payload.length,
       bank1Sha256: sha256(payload),
+      bank2Bytes: collisionPackage.length,
+      bank2Sha256: sha256(collisionPackage),
+      bank3Bytes: spawnPackage.length,
+      bank3Sha256: sha256(spawnPackage),
       bytes: bsromBytes.length,
       sha256: sha256(bsromBytes),
       format: 'BSROM 1',
-      banks: 2,
+      banks: 4,
     },
     programs,
     program: programs.overview,
     budget: {
       limitBytes: RAM_BYTES,
-      programBytes: Math.max(programs.overview.compiledBytes, programs.spawn.compiledBytes),
+      programBytes: Math.max(
+        programs.overview.compiledBytes,
+        programs.spawn.compiledBytes,
+        programs.probe.compiledBytes,
+        programs.spawnProbe.compiledBytes,
+        programs.spawnView.compiledBytes,
+        programs.spawnMarkers.compiledBytes
+      ),
       overviewProgramBytes: programs.overview.compiledBytes,
       spawnProgramBytes: programs.spawn.compiledBytes,
+      probeProgramBytes: programs.probe.compiledBytes,
+      spawnProbeProgramBytes: programs.spawnProbe.compiledBytes,
+      spawnViewProgramBytes: programs.spawnView.compiledBytes,
+      spawnMarkersProgramBytes: programs.spawnMarkers.compiledBytes,
       payloadBase,
       payloadBytes,
+      collisionBase,
+      collisionBytes,
+      spawnBase,
+      spawnBytes,
       runtimeReserveBytes: RUNTIME_RESERVE_BYTES,
       requiredBytes: requiredRamBytes,
       headroomBytes: RAM_BYTES - requiredRamBytes,
@@ -1824,9 +3924,95 @@ export async function generateBobombMap(options = {}) {
       slotHeadroom: MAX_SLOTS - slotsManifest.length,
       textureBankLimitBytes: ROM_BANK_SIZE,
       payloadBankLimitBytes: ROM_BANK_SIZE,
+      spawnBankLimitBytes: ROM_BANK_SIZE,
       slotCountOk: slotsManifest.length <= MAX_SLOTS,
       textureBankOk: textureResult.bank0.length <= ROM_BANK_SIZE,
       payloadBankOk: payload.length <= ROM_BANK_SIZE,
+      spawnBankOk: spawnPackage.length <= ROM_BANK_SIZE,
+    },
+    world: {
+      spawn: {
+        position: worldPlacements.spawnRecord.positionSm64,
+        yawDegrees: worldPlacements.spawnRecord.sourceYawDegrees,
+        yawByte: worldPlacements.spawnRecord.yawByte,
+        recordIndex: worldPlacements.spawnRecord.index,
+      },
+      hiddenRedCoinStar: {
+        position: worldPlacements.records.find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR').positionSm64,
+        behavior: 'bhvHiddenRedCoinStar',
+        recordIndex: worldPlacements.records.find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR').index,
+      },
+      redCoinIndices: worldPlacements.records.filter((r) => r.typeKey === 'RED_COIN').map((r) => r.index),
+      categoryCounts: worldPlacements.crossChecks.categoryCounts,
+      typeCounts: worldPlacements.crossChecks.typeCounts,
+      crossChecks: worldPlacements.crossChecks,
+    },
+    placements: placementRecords,
+    spawnTable: {
+      schema: 'bssembler-bobomb-spawn',
+      version: 1,
+      package: {
+        bytes: spawnPackage.length,
+        bank: 3,
+        romOffset: 0,
+        magic: SPAWN_MAGIC,
+        version: SPAWN_VERSION,
+        recordCount: decodedSpawn.recordCount,
+        headerBytes: SPAWN_HEADER_BYTES,
+        recordBytes: SPAWN_RECORD_BYTES,
+        trailer: SPAWN_TRAILER,
+        sha256: sha256(spawnPackage),
+      },
+      recordFormats: {
+        headerBytes: SPAWN_HEADER_BYTES,
+        recordBytes: SPAWN_RECORD_BYTES,
+        fieldOffsets: { type: 0, yaw: 1, act: 2, param: 3, x: 4, y: 6, z: 8 },
+        descriptions: {
+          header: 'bytes 0..3 "BSPN"; byte 4 version 1; byte 5 reserved 0; bytes 6..7 u16 LE record count',
+          record: 'byte 0 type id; byte 1 yaw byte; byte 2 act mask; byte 3 param (SM64 oBhvParams2ndByte); bytes 4..9 three i16 LE Q8.8 x/y/z',
+          trailer: '4-byte ASCII "BEND" so BSROM trailing-zero trimming never shortens bank 3',
+        },
+        correction: 'Stage 0 note pencilled in 8-byte records, but four metadata bytes + three i16 coordinates require 10 bytes; Stage 5 freezes 10-byte records.',
+      },
+      objectTypes: OBJECT_TYPES,
+      counts: {
+        total: placementRecords.length,
+        category: worldPlacements.crossChecks.categoryCounts,
+        type: worldPlacements.crossChecks.typeCounts,
+      },
+      objectType: {
+        note: 'IDs 0..32 are stable; 28..32 are appended for Bob-omb source placements omitted from the Stage 0 draft table.',
+        count: OBJECT_TYPES.length,
+      },
+      warps: worldPlacements.warps,
+      trajectories: worldPlacements.trajectories,
+      mario: worldPlacements.marioDef,
+      crossChecks: worldPlacements.crossChecks,
+      sources: { filesSha256: spawnSourceHashes },
+      probe: {
+        file: outputFiles.spawnProbeBs,
+        program: 'programs.spawnProbe',
+        outputCount: spawnProbeManifest.outputCount,
+        outputBytes: spawnProbeManifest.outputBytes,
+        header: spawnProbeManifest.headerCase,
+        selectedRecordIndices: spawnProbeManifest.selectedRecordIndices,
+        cases: spawnProbeManifest.cases,
+        expected: spawnProbeManifest.expected,
+      },
+      markers: {
+        file: outputFiles.spawnMarkersBs,
+        program: 'programs.spawnMarkers',
+        baseFile: outputFiles.spawnViewBs,
+        baseProgram: 'programs.spawnView',
+        overlayNote: 'run the spawnView map script first, then execute spawnMarkers without clearing the 2D canvas',
+        camera: cameraViews.markers,
+        markerCount: spawnMarkers.length,
+        markers: spawnMarkers,
+      },
+      bases: {
+        ramBase: spawnBase,
+        bytes: spawnBytes,
+      },
     },
     counts: {
       mapSlots: modelManifest.find((m) => m.name === MAP_MODEL).slots.length,
@@ -1845,11 +4031,19 @@ export async function generateBobombMap(options = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const bsPath = path.join(outDir, outputFiles.bs);
   const spawnBsPath = path.join(outDir, outputFiles.spawnBs);
+  const probeBsPath = path.join(outDir, outputFiles.probeBs);
+  const spawnProbeBsPath = path.join(outDir, outputFiles.spawnProbeBs);
+  const spawnViewBsPath = path.join(outDir, outputFiles.spawnViewBs);
+  const spawnMarkersBsPath = path.join(outDir, outputFiles.spawnMarkersBs);
   const bsromPath = path.join(outDir, outputFiles.bsrom);
   const manifestPath = path.join(outDir, outputFiles.manifest);
   fs.writeFileSync(bsromPath, bsromText, 'utf8');
   fs.writeFileSync(bsPath, overviewScript, 'utf8');
   fs.writeFileSync(spawnBsPath, spawnScript, 'utf8');
+  fs.writeFileSync(probeBsPath, probeScript, 'utf8');
+  fs.writeFileSync(spawnProbeBsPath, spawnProbeScript, 'utf8');
+  fs.writeFileSync(spawnViewBsPath, spawnViewScript, 'utf8');
+  fs.writeFileSync(spawnMarkersBsPath, markerScript, 'utf8');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   log('Bob-omb Battlefield map importer');
@@ -1859,18 +4053,35 @@ export async function generateBobombMap(options = {}) {
   log(`  textures: ${textureResult.textureManifest.length} blocks, bank 0 ${textureResult.bank0.length} bytes`);
   log(`  sky: flat rgb(${skyColor.join(', ')}) sampled from ${skyboxAsset} rows 0-3; fog: ${fogManifest.instruction}`);
   log(`  payload: ${payloadBytes} bytes (bank 1), sha256 ${manifest.payload.sha256.slice(0, 16)}...`);
-  log(`  programs: overview ${programs.overview.compiledBytes} bytes, spawn ${programs.spawn.compiledBytes} bytes, payload base ${payloadBase}, required RAM ${requiredRamBytes}/${RAM_BYTES} (headroom ${RAM_BYTES - requiredRamBytes})`);
+  log(`  collision: ${collisionBytes} bytes (bank 2), ${decodedCollision.datasetCount} datasets (${collisionTotals.sourceVertices} source vertices / ${collisionTotals.sourceTriangles} source triangles), sha256 ${manifest.collision.package.sha256.slice(0, 16)}...`);
+  log(`  spawn: ${spawnBytes} bytes (bank 3), ${placementRecords.length} placements (${worldPlacements.crossChecks.categoryCounts.macro} macro, ${worldPlacements.crossChecks.categoryCounts.scripted} scripted, ${worldPlacements.crossChecks.categoryCounts.special} special, ${worldPlacements.crossChecks.categoryCounts.spawn} derived spawn), sha256 ${manifest.spawnTable.package.sha256.slice(0, 16)}...`);
+  log(`  programs: overview ${programs.overview.compiledBytes}, spawn ${programs.spawn.compiledBytes}, collision probe ${programs.probe.compiledBytes}, spawn probe ${programs.spawnProbe.compiledBytes}, spawn view ${programs.spawnView.compiledBytes}, markers ${programs.spawnMarkers.compiledBytes} bytes; payload base ${payloadBase}, collision base ${collisionBase}, spawn base ${spawnBase}; required RAM ${requiredRamBytes}/${RAM_BYTES} (headroom ${RAM_BYTES - requiredRamBytes})`);
   log(`  output: ${outDir}`);
 
   return {
     manifest,
     script: overviewScript,
     spawnScript,
+    probeScript,
+    spawnProbeScript,
+    spawnViewScript,
+    spawnMarkerScript: markerScript,
     bsromText,
     payload,
+    collisionPackage,
+    spawnPackage,
     textureBank: textureResult.bank0,
     outDir,
-    paths: { bs: bsPath, spawnBs: spawnBsPath, bsrom: bsromPath, manifest: manifestPath },
+    paths: {
+      bs: bsPath,
+      spawnBs: spawnBsPath,
+      probeBs: probeBsPath,
+      spawnProbeBs: spawnProbeBsPath,
+      spawnViewBs: spawnViewBsPath,
+      spawnMarkersBs: spawnMarkersBsPath,
+      bsrom: bsromPath,
+      manifest: manifestPath,
+    },
   };
 }
 

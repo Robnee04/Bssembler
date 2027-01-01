@@ -22,6 +22,7 @@ export const COMPILER_ARGS = {
   FONT: 1, ROMB: 1, MESHDEF: 5, SCENE: 6, MESH: 8, MSHOW: 0, RECT: 4, TXCOL: 7,
   HALT: 0, TEXPOLY: 4, TEXMESHDEF: 8, BILLB: 5, FOG: 5,
   PATCH: 2, PTAB: 1,
+  COLDEF: 5, COLFLOOR: 9, COLCEIL: 9, COLWALL: 10,
 };
 
 function ensureParserArgs() {
@@ -43,6 +44,10 @@ const COMPILER_FORCED_U16 = {
   BILLB: [1, 2, 3, 4],
   FOG: [3, 4],
   PTAB: [0],
+  COLDEF: [1, 2, 3, 4],
+  COLFLOOR: [1, 2, 3],
+  COLCEIL: [1, 2, 3],
+  COLWALL: [1, 2, 3, 4, 5],
 };
 
 const INSTRUCTION_DATA = [
@@ -2913,6 +2918,214 @@ const INSTRUCTION_DATA = [
     "bssembly": "PTAB baseAddress",
     "description": "Sets the RAM byte address of the shared sound preset table used by PATCH. The table starts with a count byte (0-255), followed by count 7-byte preset records for preset IDs 1..count. Preset 0 is built into the emulator and needs no table. The table is read when PATCH runs, so it can be built or overwritten at runtime; Reset/Execute clears the table address.",
     "note": "In Bscript, baseAddress literals convert to u16 automatically and u16 variables work. Use put16 to build a table in RAM or ipt16 to copy one from ROM. Invalid or empty tables make non-zero PATCH IDs do nothing; PATCH(channel, 0) still works without a table."
+  },
+  {
+    "name": "COLDEF",
+    "id": "coldef",
+    "category": "Display and graphics",
+    "opcode": 108,
+    "operands": "Opcode 108 · 5 operands",
+    "legacy": false,
+    "argCount": 5,
+    "variadic": false,
+    "params": [
+      {
+        "name": "slot",
+        "type": "u8"
+      },
+      {
+        "name": "vertexAddress",
+        "type": "u16"
+      },
+      {
+        "name": "vertexCount",
+        "type": "u16"
+      },
+      {
+        "name": "triangleAddress",
+        "type": "u16"
+      },
+      {
+        "name": "triangleCount",
+        "type": "u16"
+      }
+    ],
+    "signature": "coldef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)",
+    "bscriptForms": [
+      "coldef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)"
+    ],
+    "bssembly": "COLDEF slot vertexAddress vertexCount triangleAddress triangleCount",
+    "description": "Defines a static collision set in one of 8 slots (0-7) from tables in RAM for COLFLOOR, COLCEIL and COLWALL. A vertex record is 6 bytes: three signed 16-bit little-endian Q8.8 values X, Y, Z (256 = 1 world unit). A triangle record is 8 bytes: three little-endian u16 vertex indices v0, v1, v2 followed by a surface type byte and a gameplay flags byte. The tables are decoded from RAM when COLDEF runs (same copy semantics as MESHDEF), so later RAM edits do not change the slot until COLDEF is called again; a definition that would exceed the current RAM byte size clears the slot and is ignored.",
+    "note": "slot is a byte operand (0-7; invalid slots are ignored). Addresses and counts are 16-bit operands in the RAM byte address space used by IPT16/PUT16; in Bscript, plain numeric literals in arguments 2-5 are auto-converted to u16, and u16 variables or suffixed literals also work. Flags byte bits: 0x01 SLIPPERY, 0x02 VERY_SLIPPERY, 0x04 NOT_SLIPPERY, 0x08 HANGABLE, 0x10 NO_CAM_COLLISION, 0x20 BOSS_FIGHT_CAMERA, 0x40 CAMERA_ROTATE_LEFT, 0x80 CLOSE_CAMERA. Reset/Execute clears all 8 collision slots. Queries use the shared collision.js module modeling SM64 surface semantics (16x16 cells, sorted floor/ceiling lists, 50-unit cell buffer)."
+  },
+  {
+    "name": "COLFLOOR",
+    "id": "colfloor",
+    "category": "Display and graphics",
+    "opcode": 109,
+    "operands": "Opcode 109 · 9 operands",
+    "legacy": false,
+    "argCount": 9,
+    "variadic": false,
+    "params": [
+      {
+        "name": "slot",
+        "type": "u8"
+      },
+      {
+        "name": "x",
+        "type": "u16"
+      },
+      {
+        "name": "y",
+        "type": "u16"
+      },
+      {
+        "name": "z",
+        "type": "u16"
+      },
+      {
+        "name": "outHeight",
+        "type": "u16"
+      },
+      {
+        "name": "outTypeFlags",
+        "type": "u16"
+      },
+      {
+        "name": "outNx",
+        "type": "u16"
+      },
+      {
+        "name": "outNy",
+        "type": "u16"
+      },
+      {
+        "name": "outNz",
+        "type": "u16"
+      }
+    ],
+    "signature": "colfloor(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)",
+    "bscriptForms": [
+      "colfloor(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)"
+    ],
+    "bssembly": "COLFLOOR slot x y z outHeight outTypeFlags outNx outNy outNz",
+    "description": "Finds the floor at point (x, y, z) in collision slot 0-7 and writes the floor height, combined surface type/flags, and surface normal components. Heights and normal components are signed Q8.8 raw values (256 = 1.0; a flat floor has ny = 256). typeFlags packs the low byte as the SM64 surface type and the high byte as gameplay flags (type | (flags << 8)). The query accepts a 78 SM64-unit vertical buffer, ignores SURFACE_CAMERA_BOUNDARY, and skips SURFACE_INTANGIBLE floors by rescanning from 200 SM64 units below the first hit.",
+    "note": "slot is a byte operand (0-7); x, y, z are 16-bit Q8.8 coordinates. In Bscript, plain numeric literals in arguments 2-4 are auto-converted to u16, and u16 variables or suffixed literals also work. All five outputs must be u16 variables. No-hit sentinels: outHeight = 60036 unsigned (-5500 signed), outTypeFlags = 0xFFFF (65535), normals 0. An empty or invalid slot returns these sentinels; points outside the level boundary (+/-4096 Q8.8 raw) also miss."
+  },
+  {
+    "name": "COLCEIL",
+    "id": "colceil",
+    "category": "Display and graphics",
+    "opcode": 110,
+    "operands": "Opcode 110 · 9 operands",
+    "legacy": false,
+    "argCount": 9,
+    "variadic": false,
+    "params": [
+      {
+        "name": "slot",
+        "type": "u8"
+      },
+      {
+        "name": "x",
+        "type": "u16"
+      },
+      {
+        "name": "y",
+        "type": "u16"
+      },
+      {
+        "name": "z",
+        "type": "u16"
+      },
+      {
+        "name": "outHeight",
+        "type": "u16"
+      },
+      {
+        "name": "outTypeFlags",
+        "type": "u16"
+      },
+      {
+        "name": "outNx",
+        "type": "u16"
+      },
+      {
+        "name": "outNy",
+        "type": "u16"
+      },
+      {
+        "name": "outNz",
+        "type": "u16"
+      }
+    ],
+    "signature": "colceil(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)",
+    "bscriptForms": [
+      "colceil(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)"
+    ],
+    "bssembly": "COLCEIL slot x y z outHeight outTypeFlags outNx outNy outNz",
+    "description": "Finds the ceiling at point (x, y, z) in collision slot 0-7 and writes the ceiling height, combined surface type/flags, and surface normal components. Heights and normal components are signed Q8.8 raw values (256 = 1.0), and typeFlags is type | (flags << 8). The query accepts a 78 SM64-unit vertical buffer and ignores SURFACE_CAMERA_BOUNDARY surfaces for player queries.",
+    "note": "slot is a byte operand (0-7); x, y, z are 16-bit Q8.8 coordinates. In Bscript, plain numeric literals in arguments 2-4 are auto-converted to u16, and u16 variables or suffixed literals also work. All five outputs must be u16 variables. No-hit sentinels: outHeight = 10000, outTypeFlags = 0xFFFF (65535), normals 0. An empty or invalid slot returns these sentinels; points outside the level boundary (+/-4096 Q8.8 raw) also miss."
+  },
+  {
+    "name": "COLWALL",
+    "id": "colwall",
+    "category": "Display and graphics",
+    "opcode": 111,
+    "operands": "Opcode 111 · 10 operands",
+    "legacy": false,
+    "argCount": 10,
+    "variadic": false,
+    "params": [
+      {
+        "name": "slot",
+        "type": "u8"
+      },
+      {
+        "name": "x",
+        "type": "u16"
+      },
+      {
+        "name": "y",
+        "type": "u16"
+      },
+      {
+        "name": "z",
+        "type": "u16"
+      },
+      {
+        "name": "offsetY",
+        "type": "u16"
+      },
+      {
+        "name": "radius",
+        "type": "u16"
+      },
+      {
+        "name": "outX",
+        "type": "u16"
+      },
+      {
+        "name": "outZ",
+        "type": "u16"
+      },
+      {
+        "name": "outHit",
+        "type": "u16"
+      },
+      {
+        "name": "outTypeFlags",
+        "type": "u16"
+      }
+    ],
+    "signature": "colwall(slot, x, y, z, offsetY, radius, outX, outZ, outHit, outTypeFlags)",
+    "bscriptForms": [
+      "colwall(slot, x, y, z, offsetY, radius, outX, outZ, outHit, outTypeFlags)"
+    ],
+    "bssembly": "COLWALL slot x y z offsetY radius outX outZ outHit outTypeFlags",
+    "description": "Tests wall collisions around point (x, y, z) in collision slot 0-7 and pushes the point out of overlapping walls. y + offsetY is the vertical test height and radius is the collision radius, clamped to 200 SM64 units (100 Q8.8 raw). Writes the pushed position as signed Q8.8 raw outX/outZ, the number of contributing wall surfaces in outHit, and the first hit wall's type/flags in outTypeFlags (type | (flags << 8)). With no hit, outX/outZ are the unchanged input coordinates, outHit is 0, and outTypeFlags is 0xFFFF.",
+    "note": "slot is a byte operand (0-7); x, y, z, offsetY and radius are 16-bit operands. In Bscript, plain numeric literals in arguments 2-6 are auto-converted to u16, and u16 variables or suffixed literals also work. All four outputs must be u16 variables. An empty or invalid slot returns the no-hit result, as does a point outside the level boundary."
   },
   {
     "name": "SND",

@@ -506,7 +506,7 @@ texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code
           <li><strong>Reset/Execute:</strong> clears all 32 mesh slots (flat and textured) and resets the software framebuffer, depth buffer, camera state and fog.</li>
         </ul>
         <p>
-          In Bscript, the 16-bit operand positions of these instructions (<code>MESHDEF</code> arguments 2-5, <code>TEXMESHDEF</code> arguments 2-6 and 8, <code>SCENE</code> arguments 1-3, <code>MESH</code> arguments 2-4 and 8, <code>BILLB</code> arguments 2-5, and <code>FOG</code> arguments 4-5) accept plain numeric literals and auto-convert them to <code>u16</code>; <code>u16</code> variables or <code>u16</code>-suffixed literals also work. Yaw, pitch and roll are byte values; <code>slot</code>, <code>texBank</code> and <code>FOG</code> RGB are byte values.
+          In Bscript, the 16-bit operand positions of these instructions (<code>MESHDEF</code> arguments 2-5, <code>TEXMESHDEF</code> arguments 2-6 and 8, <code>SCENE</code> arguments 1-3, <code>MESH</code> arguments 2-4 and 8, <code>BILLB</code> arguments 2-5, <code>FOG</code> arguments 4-5, <code>COLDEF</code> arguments 2-5, <code>COLFLOOR</code>/<code>COLCEIL</code> arguments 2-4, and <code>COLWALL</code> arguments 2-6) accept plain numeric literals and auto-convert them to <code>u16</code>; <code>u16</code> variables or <code>u16</code>-suffixed literals also work. Yaw, pitch and roll are byte values; <code>slot</code>, <code>texBank</code> and <code>FOG</code> RGB are byte values.
         </p>
         <pre><code data-lang="bscript">; vertex table at RAM 512, triangle table at RAM 530 (see MESHDEF)
 meshdef(0, 512u16, 3u16, 530u16, 1u16) ; slot 0 = one triangle
@@ -691,7 +691,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
           The main Bscript editor includes a live code-health panel beside the Diagnostics card. Compiler errors and analyzer warnings are listed with source line and column; click any diagnostic to jump to and select that exact location. The raw compiler message in Diagnostics is preserved, while structured diagnostics remap line/column positions to the original source (including leading blank lines and comments).
         </p>
         <ul>
-          <li><strong>Inline documentation, signature help and autocomplete:</strong> metadata covers the full Bscript instruction set (107 active and legacy entries). Type a function name or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> to open suggested completions with signatures and descriptions, navigate with <kbd>Up</kbd>/<kbd>Down</kbd>, insert with <kbd>Tab</kbd>/<kbd>Enter</kbd>, and dismiss with <kbd>Escape</kbd>. Inside a call, signature help highlights the active parameter. The Help box and status bar describe the function or variable under the caret.</li>
+          <li><strong>Inline documentation, signature help and autocomplete:</strong> metadata covers the full Bscript instruction set (113 active and legacy entries). Type a function name or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> to open suggested completions with signatures and descriptions, navigate with <kbd>Up</kbd>/<kbd>Down</kbd>, insert with <kbd>Tab</kbd>/<kbd>Enter</kbd>, and dismiss with <kbd>Escape</kbd>. Inside a call, signature help highlights the active parameter. The Help box and status bar describe the function or variable under the caret.</li>
           <li><strong>Type warnings:</strong> the live analyzer checks u8/u16 width mismatches where inferable, integer literal overflow (above 255 for u8 or 65535 for u16), unknown functions, duplicate declarations, wrong argument counts, undeclared variables and assignment type issues. Intentional mixed-width patterns used by the bundled examples produce warnings rather than blocking errors, so existing programs still compile. These diagnostics are advisory and do not change compiler output.</li>
           <li><strong>Register-pressure and code-size meters:</strong> Code health shows estimated register slots used/free (including u16 register pairs) and estimated assembled code bytes as a percentage of the default 4 KB RAM, updating as you type before compiling. After Compile, the meter uses the actual assembled binary size and line/source breakdown. Warnings appear when register or code pressure gets high.</li>
           <li><strong>Formatter and cleanup:</strong> Format (<kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> or the Format button) normalizes indentation and spacing around assignments, commas, parentheses and operators while preserving comments, strings and semantics; Cleanup trims trailing whitespace and excessive blank lines. Both support native undo.</li>
@@ -829,8 +829,8 @@ BANK 2 128
         <ul><li><a href="#op-loc">LOC</a></li><li><a href="#op-jmp">JMP</a></li><li><a href="#op-ext">EXT</a></li><li><a href="#op-halt">HALT</a></li><li><a href="#op-eql">EQL</a></li><li><a href="#op-neq">NEQ</a></li><li><a href="#op-lth">LTH</a></li><li><a href="#op-gth">GTH</a></li><li><a href="#op-eql16">EQL16</a></li><li><a href="#op-neq16">NEQ16</a></li><li><a href="#op-lth16">LTH16</a></li><li><a href="#op-gth16">GTH16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Display & graphics <span>24 entries</span></h3>
-        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-texmeshdef">TEXMESHDEF</a></li><li><a href="#op-billb">BILLB</a></li><li><a href="#op-fog">FOG</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li><li><a href="#op-texpoly">TEXPOLY</a></li></ul>
+        <h3>Display & graphics <span>28 entries</span></h3>
+        <ul><li><a href="#op-clb">CLB</a></li><li><a href="#op-rgb">RGB</a></li><li><a href="#op-col">COL</a></li><li><a href="#op-pnt">PNT</a></li><li><a href="#op-lft">LFT</a></li><li><a href="#op-pxl">PXL</a></li><li><a href="#op-bmp">BMP</a></li><li><a href="#op-tex16">TEX16</a></li><li><a href="#op-poly">POLY</a></li><li><a href="#op-polyat">POLYAT</a></li><li><a href="#op-txt">TXT</a></li><li><a href="#op-txt16">TXT16</a></li><li><a href="#op-font">FONT</a></li><li><a href="#op-syn">SYN</a></li><li><a href="#op-meshdef">MESHDEF</a></li><li><a href="#op-texmeshdef">TEXMESHDEF</a></li><li><a href="#op-billb">BILLB</a></li><li><a href="#op-fog">FOG</a></li><li><a href="#op-coldef">COLDEF</a></li><li><a href="#op-colfloor">COLFLOOR</a></li><li><a href="#op-colceil">COLCEIL</a></li><li><a href="#op-colwall">COLWALL</a></li><li><a href="#op-scene">SCENE</a></li><li><a href="#op-mesh">MESH</a></li><li><a href="#op-mshow">MSHOW</a></li><li><a href="#op-rect">RECT</a></li><li><a href="#op-txcol">TXCOL</a></li><li><a href="#op-texpoly">TEXPOLY</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Input <span>7 entries</span></h3>
@@ -867,7 +867,7 @@ BANK 2 128
         <div class="shortcut-list" aria-label="Reference conventions">
           <div class="shortcut-row"><span>Byte value / target operand</span><span><code>0-255</code> in one register</span></div>
           <div class="shortcut-row"><span>16-bit value / address operand</span><span><code>0-65535</code> in a register pair</span></div>
-          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code>, <code>texpoly</code>, <code>texmeshdef</code></span></div>
+          <div class="shortcut-row"><span>RAM byte addresses</span><span><code>put16</code>, <code>ret16</code>, <code>ipt16</code>, <code>xpt16</code>, <code>poly</code>, <code>polyat</code>, <code>tex16</code>, <code>txt16</code>, <code>texpoly</code>, <code>texmeshdef</code>, <code>coldef</code></span></div>
           <div class="shortcut-row"><span>Numbers written in Bscript examples</span><span><code>5u16</code> is a 16-bit literal; plain numbers are bytes</span></div>
         </div>
       </section>
@@ -1706,7 +1706,7 @@ out(flag) ; -&gt; 1</code></pre>
     <section class="op-group" id="ref-display">
       <div class="op-group-heading">
         <h3>Display and graphics</h3>
-        <span class="op-group-count">24 entries</span>
+        <span class="op-group-count">28 entries</span>
       </div>
       <article class="op-card" id="op-clb">
         <div class="op-card-head">
@@ -2147,6 +2147,82 @@ fog(90, 140, 190, 1024, 3072) ; optional fog from 4 to 12 world units</code></pr
 fog(36, 72, 120, 1024, 3072)   ; fade toward sky from 4 to 12 world units
 scene(0, 384, 65152, 0, 0, 60)
 mesh(0, 0, 0, 512, 0, 0, 0, 256)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-coldef">
+        <div class="op-card-head">
+          <h4><code class="op-name">COLDEF</code></h4>
+          <span class="op-meta">Opcode 108 &middot; 5 operands</span>
+        </div>
+        <p>Defines a static collision set in one of 8 slots (0-7) from tables in RAM for use by <code>COLFLOOR</code>, <code>COLCEIL</code> and <code>COLWALL</code>. A vertex record is 6 bytes: three signed 16-bit little-endian Q8.8 values X, Y, Z (low byte first; 256 = 1 world unit). A triangle record is 8 bytes: three little-endian <code>u16</code> vertex indices <code>v0, v1, v2</code>, followed by a surface type byte and a gameplay flags byte. <code>COLDEF</code> decodes and copies the tables from RAM when called (the same semantics as <code>MESHDEF</code>), so later RAM edits do not change the slot until <code>COLDEF</code> is called again. Calling it replaces the slot. A definition whose tables would exceed the current RAM byte size clears the slot and is ignored; out-of-range triangle indices and degenerate triangles are skipped.</p>
+        <p>Queries use the shared <code>collision.js</code> module, which models SM64 <code>surface_collision.c</code>/<code>surface_load.c</code> surface semantics (16x16 spatial cells, sorted floor/ceiling lists, 50-unit cell buffer). Table addresses are RAM byte addresses in the same address space used by <code>IPT16</code>, <code>put16</code> and <code>ret16</code>.</p>
+        <p>The triangle flags byte stores gameplay flags: <code>0x01</code> SLIPPERY, <code>0x02</code> VERY_SLIPPERY, <code>0x04</code> NOT_SLIPPERY, <code>0x08</code> HANGABLE, <code>0x10</code> NO_CAM_COLLISION, <code>0x20</code> BOSS_FIGHT_CAMERA, <code>0x40</code> CAMERA_ROTATE_LEFT, <code>0x80</code> CLOSE_CAMERA.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>coldef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COLDEF slot vertexAddress vertexCount triangleAddress triangleCount</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> is a byte operand (0-7; invalid slots are ignored and existing slots are unchanged). <code>vertexAddress</code>, <code>vertexCount</code>, <code>triangleAddress</code> and <code>triangleCount</code> are 16-bit operands; in Bscript, plain numeric literals in arguments 2-5 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. Reset/Execute clears all 8 collision slots.</p>
+        <pre><code data-lang="bscript">; 3 vertices at RAM 512 (18 bytes), 1 triangle at RAM 530 (8 bytes)
+coldef(0, 512, 3, 530, 1)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-colfloor">
+        <div class="op-card-head">
+          <h4><code class="op-name">COLFLOOR</code></h4>
+          <span class="op-meta">Opcode 109 &middot; 9 operands</span>
+        </div>
+        <p>Finds the floor below (or within a 78 SM64-unit buffer of) point <code>(x, y, z)</code> in collision slot <code>slot</code> (0-7). Writes the floor height, a combined surface type/flags word, and the surface normal components. Heights and normal components are signed Q8.8 raw values (256 = 1.0; a flat floor has <code>ny = 256</code>). <code>typeFlags</code> packs the low byte as the SM64 surface type and the high byte as the gameplay flags (<code>type | (flags &lt;&lt; 8)</code>).</p>
+        <p>The query ignores <code>SURFACE_CAMERA_BOUNDARY</code> surfaces, matching player collision queries, and skips <code>SURFACE_INTANGIBLE</code> floors by rescanning from 200 SM64 units below the first hit. Points outside the level boundary (&plusmn;8192 SM64 units, i.e. &plusmn;4096 Q8.8 raw) return no hit, as does an empty or invalid slot.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>colfloor(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COLFLOOR slot x y z outHeight outTypeFlags outNx outNy outNz</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> is a byte operand (0-7). <code>x</code>, <code>y</code> and <code>z</code> are 16-bit Q8.8 coordinates; in Bscript, plain numeric literals in arguments 2-4 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. All five outputs must be <code>u16</code> variables. No-hit sentinel values: <code>outHeight = 60036</code> unsigned (<code>-5500</code> signed), <code>outTypeFlags = 0xFFFF</code> (65535), and all three normal components are <code>0</code>.</p>
+        <pre><code data-lang="bscript">var h:u16 = 0
+var tf:u16 = 0
+var nx:u16 = 0
+var ny:u16 = 0
+var nz:u16 = 0
+colfloor(0, 0, 512, 0, h, tf, nx, ny, nz) ; floor under (0, 2, 0)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-colceil">
+        <div class="op-card-head">
+          <h4><code class="op-name">COLCEIL</code></h4>
+          <span class="op-meta">Opcode 110 &middot; 9 operands</span>
+        </div>
+        <p>Finds the ceiling above (or within a 78 SM64-unit buffer of) point <code>(x, y, z)</code> in collision slot <code>slot</code> (0-7). Writes the ceiling height, combined surface type/flags word, and the surface normal components in the same output format as <code>COLFLOOR</code>: heights and normal components are signed Q8.8 raw values (256 = 1.0), and <code>typeFlags</code> is <code>type | (flags &lt;&lt; 8)</code>.</p>
+        <p>Like <code>COLFLOOR</code>, the query ignores <code>SURFACE_CAMERA_BOUNDARY</code> surfaces and returns no hit outside the level boundary. Points past an empty or invalid slot also return the no-hit sentinel values.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>colceil(slot, x, y, z, outHeight, outTypeFlags, outNx, outNy, outNz)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COLCEIL slot x y z outHeight outTypeFlags outNx outNy outNz</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> is a byte operand (0-7). <code>x</code>, <code>y</code> and <code>z</code> are 16-bit Q8.8 coordinates; in Bscript, plain numeric literals in arguments 2-4 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. All five outputs must be <code>u16</code> variables. No-hit sentinel values: <code>outHeight = 10000</code>, <code>outTypeFlags = 0xFFFF</code> (65535), and normal components <code>0</code>.</p>
+        <pre><code data-lang="bscript">var ch:u16 = 0
+var ctf:u16 = 0
+var cnx:u16 = 0
+var cny:u16 = 0
+var cnz:u16 = 0
+colceil(0, 0, 512, 0, ch, ctf, cnx, cny, cnz) ; ceiling above (0, 2, 0)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-colwall">
+        <div class="op-card-head">
+          <h4><code class="op-name">COLWALL</code></h4>
+          <span class="op-meta">Opcode 111 &middot; 10 operands</span>
+        </div>
+        <p>Tests wall collisions around point <code>(x, y, z)</code> in collision slot <code>slot</code> (0-7) and pushes the point out of walls. <code>y + offsetY</code> is the vertical test height and <code>radius</code> is the collision radius; the radius is clamped to 200 SM64 units (100 Q8.8 raw). Each overlapping wall surface pushes the point along its horizontal normal by the penetration distance, and the resulting position is written to <code>outX</code> and <code>outZ</code> as signed Q8.8 raw coordinates. <code>outHit</code> receives the number of wall surfaces that contributed to the push, and <code>outTypeFlags</code> receives the first hit wall's surface type and gameplay flags in the same <code>type | (flags &lt;&lt; 8)</code> format as <code>COLFLOOR</code>.</p>
+        <p>With no wall overlap (including an empty or invalid slot or a point outside the level boundary), <code>outX</code> and <code>outZ</code> are the unchanged input coordinates, <code>outHit</code> is <code>0</code>, and <code>outTypeFlags</code> is <code>0xFFFF</code> (65535).</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>colwall(slot, x, y, z, offsetY, radius, outX, outZ, outHit, outTypeFlags)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>COLWALL slot x y z offsetY radius outX outZ outHit outTypeFlags</code></dd></div>
+        </dl>
+        <p class="op-note"><code>slot</code> is a byte operand (0-7). <code>x</code>, <code>y</code>, <code>z</code>, <code>offsetY</code> and <code>radius</code> are 16-bit operands; in Bscript, plain numeric literals in arguments 2-6 are auto-converted to <code>u16</code>, and <code>u16</code> variables or suffixed literals also work. All four outputs must be <code>u16</code> variables.</p>
+        <pre><code data-lang="bscript">var wx:u16 = 0
+var wz:u16 = 0
+var hits:u16 = 0
+var wtf:u16 = 0
+colwall(0, 0, 512, 0, 0, 20, wx, wz, hits, wtf) ; radius 20 Q8.8 raw</code></pre>
       </article>
     </section>
 

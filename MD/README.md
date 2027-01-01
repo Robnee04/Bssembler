@@ -30,8 +30,8 @@ references to the old path.
 
 | Document | Description |
 | --- | --- |
-| [`BOBOMB_BATTLEFIELD_PLAN.md`](game/BOBOMB_BATTLEFIELD_PLAN.md) | Bob-omb Battlefield implementation plan (Stages 0–9) with progress checklist. Status: Stages 0–3 complete; Stage 4 (collision pipeline and runtime) next. |
-| [`BOBOMB_DATA_FORMAT.md`](game/BOBOMB_DATA_FORMAT.md) | Bob-omb Battlefield data format and ID specification (coordinate/angle conventions, texture/material slots, ROM layout). |
+| [`BOBOMB_BATTLEFIELD_PLAN.md`](game/BOBOMB_BATTLEFIELD_PLAN.md) | Bob-omb Battlefield implementation plan (Stages 0-9) with progress checklist. Status: Stages 0-5 complete; Stage 6 (first playable vertical slice) next. |
+| [`BOBOMB_DATA_FORMAT.md`](game/BOBOMB_DATA_FORMAT.md) | Bob-omb Battlefield data format and ID specification (coordinate/angle conventions, texture/material slots, ROM layout, Stage 4 collision package and runtime query formats, Stage 5 `BSPN` spawn table, object IDs, probe/marker specs). |
 
 ### Tooling
 

@@ -32,6 +32,7 @@ import {
   DEFAULT_DECOMP,
   DEFAULT_ROM,
   RAM_BYTES,
+  RUNTIME_RESERVE_BYTES,
   MAX_SLOTS,
 } from './tools/import-bobomb-map.mjs';
 
@@ -64,11 +65,14 @@ const EXPECTED = Object.freeze({
   romSha1: '9bef1128717f958171a4afac3ed78ee2bb4e86ce',
   payloadSha256: 'd04f0388ccbad945f41c2aa2c59076eb5cb200b5396362163adfbc8201886fde',
   bank0Sha256: '6809387bd7cc2627cb539644bdfccb287c464da133d72ec248438ac942f5e2fa',
-  bsromSha256: '9bda2913e98a0302b5864cf030661cfb4bd5f1f90f45c4fb848799a64dc8ea1c',
+  bsromSha256: '748b8ed8a0032d7cee671bbb2c7a1ed2eebbbcdb0a0aab26db7a2a888be6b00e',
   scriptSha256: '092549295e9321840eeef86dda0d5153c8f56ac6aeaf0eea0a4514164d8b428e',
   compiledSha256: 'e1725ed721240d87382c6a1b07c18b4d5cac573a33a16b3dc49d79380cacc6e9',
   spawnScriptSha256: '172988ed4b5c8506431a0e53c5e12502de80840297bc27af7c271b15f19ac5b8',
   spawnCompiledSha256: 'de76d4680b325a36913ffc4666cd37199d861f18554ac29b644c24730ea2078c',
+  probeScriptSha256: '7a72037bc7d6b87684456427639f8553e67b88473c2285f7b01e4f09e546c45a',
+  probeCompiledSha256: '2fdb7ab342cc5dcf4c3c5bc536fe184ba9aaf340d9ea1de092da406b7b5a0244',
+  collisionPackageSha256: '9753a8349b66559cd9cd5e77d96c152ace86198a1a0b0551ac1330e79d60ff35',
   skyboxRawSha256: '685f4dff29f16f2819bfc5fe884f04618a73b571cdb5009e61c5dc152c4b61c9',
   skyboxRgbaSha256: '83ec79abe42b26d5b11f13d54b073b247514977d64b87dee4cc632fbb21cb6e5',
   bob0BlockSha256: '5dea5b782215c3c1810fd1d8ba1a44628af9eb9aad7fdd4dac27f391df4da6e4',
@@ -168,11 +172,13 @@ async function main() {
     const m = resA.manifest;
     const bsA = fs.readFileSync(resA.paths.bs);
     const spawnBsA = fs.readFileSync(resA.paths.spawnBs);
+    const probeBsA = fs.readFileSync(resA.paths.probeBs);
     const bsromA = fs.readFileSync(resA.paths.bsrom);
     const manifestA = fs.readFileSync(resA.paths.manifest);
     eq(m.source.rom.sha1, EXPECTED.romSha1, 'manifest ROM sha1');
     eq(sha256(bsA), m.program.sha256, 'script file hash matches manifest');
     eq(sha256(spawnBsA), m.programs.spawn.sha256, 'spawn script file hash matches manifest');
+    eq(sha256(probeBsA), m.programs.probe.sha256, 'probe script file hash matches manifest');
     eq(sha256(bsromA), m.bsrom.sha256, 'bsrom file hash matches manifest');
     eq(manifestA.toString('utf8'), JSON.stringify(m, null, 2) + '\n', 'manifest file is serialized deterministically');
 
@@ -190,14 +196,33 @@ async function main() {
     eq(m.programs.spawn.compiledSha256, EXPECTED.spawnCompiledSha256, 'spawn compiled program SHA-256');
     eq(m.programs.spawn.compiledBytes, 887, 'spawn compiled program bytes');
     eq(m.programs.spawn.payloadBase, 2048, 'spawn payload base address');
+    eq(m.programs.probe.file, 'bobomb_collision_probe.bs', 'probe program file');
+    eq(m.programs.probe.payloadBase, 2048, 'probe payload base address');
+    eq(m.programs.probe.collisionBase, 31232, 'probe collision base address');
+    eq(m.programs.probe.compiledBytes, 456, 'probe compiled program bytes');
+    eq(m.programs.probe.sha256, EXPECTED.probeScriptSha256, 'probe Bscript SHA-256');
+    eq(m.programs.probe.compiledSha256, EXPECTED.probeCompiledSha256, 'probe compiled program SHA-256');
+    eq(m.programs.probe.scriptBytes, probeBsA.length, 'probe script byte count matches file');
     eqJson(m.program, m.programs.overview, 'top-level program aliases overview program');
     eq(sha256(resA.payload), EXPECTED.payloadSha256, 'returned payload SHA-256');
     eq(sha256(resA.textureBank), EXPECTED.bank0Sha256, 'returned texture bank SHA-256');
     eq(resA.spawnScript, spawnBsA.toString('utf8'), 'returned spawn script matches file');
+    eq(resA.probeScript, probeBsA.toString('utf8'), 'returned probe script matches file');
+    eq(sha256(resA.collisionPackage), EXPECTED.collisionPackageSha256, 'returned collision package SHA-256');
+    eqJson(m.files, {
+      bs: 'bobomb_map.bs',
+      spawnBs: 'bobomb_map_spawn.bs',
+      probeBs: 'bobomb_collision_probe.bs',
+      spawnProbeBs: 'bobomb_spawn_probe.bs',
+      spawnViewBs: 'bobomb_spawn_view.bs',
+      spawnMarkersBs: 'bobomb_spawn_markers.bs',
+      bsrom: 'bobomb_map.bsrom',
+      manifest: 'bobomb_map.manifest.json',
+    }, 'manifest output files');
 
     // -------------------------------------------------- manifest / audit counts
     eq(m.schema, 'bssembler-bobomb-map-manifest', 'manifest schema');
-    eq(m.version, 2, 'manifest version');
+    eq(m.version, 4, 'manifest version');
     eq(m.slots.length, 20, 'total slot count');
     eq(m.limits.maxSlots, MAX_SLOTS, 'max slot limit');
     eq(m.limits.slotCount, 20, 'manifest slot count');
@@ -357,17 +382,79 @@ async function main() {
       note: 'fixed low spawn view matching the prototype fixed_spawn.png camera; spawn is (-6558, 0, 6464), yaw 135',
     }, 'fixed spawn camera preset');
 
-    // Budget gate.
+    // Budget gate (geometry + collision + spawn + largest program + runtime reserve).
     eq(m.budget.limitBytes, RAM_BYTES, 'RAM budget limit');
     eq(m.budget.payloadBytes, 29040, 'budget payload bytes');
-    eq(m.budget.programBytes, 887, 'budget uses largest fixed-camera program');
+    eq(m.budget.collisionBase, 31232, 'budget collision base');
+    eq(m.budget.collisionBytes, 12796, 'budget collision package bytes');
+    eq(m.budget.spawnBase, 44032, 'budget spawn base');
+    eq(m.budget.spawnBytes, 1372, 'budget spawn package bytes');
+    eq(m.budget.programBytes, 1015, 'budget uses largest generated program');
     eq(m.budget.overviewProgramBytes, 886, 'overview program bytes in budget');
     eq(m.budget.spawnProgramBytes, 887, 'spawn program bytes in budget');
-    eq(m.budget.requiredBytes, 35184, 'required RAM bytes');
-    eq(m.budget.headroomBytes, 30352, 'RAM headroom');
+    eq(m.budget.probeProgramBytes, 456, 'probe program bytes in budget');
+    eq(m.budget.spawnProbeProgramBytes, 1015, 'spawn probe program bytes in budget');
+    eq(m.budget.spawnViewProgramBytes, 886, 'spawn view program bytes in budget');
+    eq(m.budget.spawnMarkersProgramBytes, 447, 'spawn markers program bytes in budget');
+    eq(m.budget.programBytes, Math.max(
+      m.budget.overviewProgramBytes, m.budget.spawnProgramBytes, m.budget.probeProgramBytes,
+      m.budget.spawnProbeProgramBytes, m.budget.spawnViewProgramBytes, m.budget.spawnMarkersProgramBytes
+    ), 'budget programBytes is max of all six programs');
+    eq(m.budget.collisionBase, Math.ceil((m.budget.payloadBase + m.budget.payloadBytes) / 256) * 256, 'collision base aligned after geometry payload');
+    eq(m.budget.collisionBase % 256, 0, 'collision base 256-aligned');
+    eq(m.budget.spawnBase, Math.ceil((m.budget.collisionBase + m.budget.collisionBytes) / 256) * 256, 'spawn base aligned after collision package');
+    eq(m.budget.spawnBase % 256, 0, 'spawn base 256-aligned');
+    eq(m.budget.requiredBytes, 49500, 'required RAM bytes');
+    eq(m.budget.requiredBytes, m.budget.spawnBase + m.budget.spawnBytes + RUNTIME_RESERVE_BYTES, 'required RAM includes collision + spawn + reserve');
+    eq(m.budget.headroomBytes, 16036, 'RAM headroom');
+    eq(m.budget.headroomBytes, RAM_BYTES - m.budget.requiredBytes, 'headroom matches limit - required');
+    eq(m.budget.runtimeReserveBytes, RUNTIME_RESERVE_BYTES, 'runtime reserve bytes');
     eq(m.budget.ok, true, 'budget gate ok');
-    ok(m.budget.programBytes <= m.program.payloadBase, 'program fits below payload base');
+    ok(m.budget.programBytes <= m.program.payloadBase - 256, 'largest program fits below payload base with 256-byte gap');
     ok(m.budget.requiredBytes <= m.budget.limitBytes, 'required RAM <= 64 KB');
+    ok(m.budget.collisionBase + m.budget.collisionBytes <= m.budget.limitBytes, 'collision package fits in 64 KB RAM');
+    ok(m.budget.spawnBase + m.budget.spawnBytes <= m.budget.limitBytes, 'spawn package fits in 64 KB RAM');
+
+    // Stage 4 collision package + probe metadata.
+    eq(m.collision.schema, 'bssembler-bobomb-collision', 'collision schema');
+    eq(m.collision.version, 1, 'collision schema version');
+    eq(m.collision.package.magic, 'BCOL', 'collision package magic');
+    eq(m.collision.package.version, 1, 'collision package version');
+    eq(m.collision.package.datasetCount, 7, 'collision package dataset count');
+    eq(m.collision.package.trailer, 'BEND', 'collision package trailer');
+    eq(m.collision.package.bank, 2, 'collision package bank');
+    eq(m.collision.package.romOffset, 0, 'collision package ROM offset');
+    eq(m.collision.package.bytes, 12796, 'collision package bytes');
+    eq(m.collision.package.sha256, EXPECTED.collisionPackageSha256, 'collision package SHA-256');
+    eq(m.collision.datasets.length, 7, 'collision dataset rows');
+    eqJson(m.collision.datasets.map((d) => d.name), [
+      'area1', 'seesaw_local', 'grate_local', 'chain_chomp_gate_local',
+      'seesaw_placed', 'grate_placed', 'chain_chomp_gate_placed',
+    ], 'collision dataset names');
+    eq(m.collision.totals.sourceVertices, 597, 'collision source vertices');
+    eq(m.collision.totals.sourceTriangles, 1088, 'collision source triangles');
+    eq(m.collision.totals.packageBytes, m.collision.package.bytes, 'collision totals package bytes');
+    eq(m.collision.totals.datasets, 7, 'collision totals datasets');
+    eq(m.collision.specialObjects.count, 17, 'collision special object count');
+    eq(m.collision.specialObjects.byPreset.special_bubble_tree, 17, 'bubble tree special object count');
+    eq(m.collision.probe.file, 'bobomb_collision_probe.bs', 'collision probe file');
+    eq(m.collision.probe.program, 'programs.probe', 'collision probe program reference');
+    eq(m.collision.probe.datasetsDefined, 7, 'collision probe defines all 7 datasets');
+    eqJson(m.collision.probe.queryCounts, { floor: 5, ceil: 1, wall: 3 }, 'collision probe query counts');
+    eq(m.collision.probe.outputCount, 42, 'collision probe output count');
+    eq(m.collision.probe.outputBytes, 42, 'collision probe output bytes field');
+    eq(m.collision.probe.expected.length, 42, 'collision probe expected value count');
+    eq(m.collision.probe.cases.length, 9, 'collision probe case count');
+    for (const key of [
+      'levels/bob/areas/1/collision.inc.c',
+      'levels/bob/seesaw_platform/collision.inc.c',
+      'levels/bob/grate_door/collision.inc.c',
+      'levels/bob/chain_chomp_gate/collision.inc.c',
+      'include/surface_terrains.h',
+    ]) {
+      ok(typeof m.source.filesSha256[key] === 'string' && m.source.filesSha256[key].length === 64, `bound0 includes collision source ${key}`);
+      ok(m.collision.sources.filesSha256[key] === m.source.filesSha256[key], `collision sources hash ${key} matches bound0`);
+    }
 
     // ------------------------------------------------------- texture audit
     eq(m.textures.length, 17, 'texture block count');
@@ -408,16 +495,36 @@ async function main() {
 
     // ------------------------------------------------- BSROM + payload decode
     const parsedBanks = parseBsromText(bsromA.toString('utf8'));
-    eq(parsedBanks.size, 2, 'BSROM has two non-empty banks');
+    eq(parsedBanks.size, 4, 'BSROM has four non-empty banks');
     const bank0 = parsedBanks.get(0);
     const bank1Stored = parsedBanks.get(1);
     const bank1 = Buffer.alloc(m.payload.bytes);
     bank1Stored.copy(bank1, 0, 0, Math.min(bank1Stored.length, m.payload.bytes));
     ok(bank1Stored.length <= m.payload.bytes, 'stored bank 1 is not longer than payload');
+    const bank2 = parsedBanks.get(2);
+    const bank3 = parsedBanks.get(3);
     eq(bank0.length, 31624, 'parsed bank 0 length');
     eq(bank1.length, 29040, 'parsed bank 1 logical length');
+    eq(bank2.length, m.collision.package.bytes, 'parsed bank 2 length equals full collision package including trailer');
+    eq(bank3.length, m.spawnTable.package.bytes, 'parsed bank 3 length equals full spawn package including trailer');
     eq(sha256(bank0), EXPECTED.bank0Sha256, 'parsed bank 0 SHA-256');
     eq(sha256(bank1), EXPECTED.payloadSha256, 'parsed bank 1 SHA-256');
+    eq(sha256(bank2), EXPECTED.collisionPackageSha256, 'parsed bank 2 SHA-256');
+    eq(sha256(bank3), m.spawnTable.package.sha256, 'parsed bank 3 SHA-256');
+    eq(bank2.toString('ascii', 0, 4), 'BCOL', 'parsed bank 2 starts with BCOL');
+    eq(bank2.toString('ascii', bank2.length - 4), 'BEND', 'parsed bank 2 ends with BEND');
+    eq(bank3.toString('ascii', 0, 4), 'BSPN', 'parsed bank 3 starts with BSPN');
+    eq(bank3.toString('ascii', bank3.length - 4), 'BEND', 'parsed bank 3 ends with BEND');
+    eq(m.bsrom.bank2Bytes, m.collision.package.bytes, 'manifest bsrom.bank2Bytes');
+    eq(m.bsrom.bank2Sha256, m.collision.package.sha256, 'manifest bsrom.bank2Sha256');
+    eq(m.bsrom.bank2Bytes, 12796, 'manifest bsrom bank2 bytes');
+    eq(m.bsrom.bank2Sha256, EXPECTED.collisionPackageSha256, 'manifest bsrom bank2 SHA-256');
+    eq(m.bsrom.bank3Bytes, m.spawnTable.package.bytes, 'manifest bsrom.bank3Bytes');
+    eq(m.bsrom.bank3Sha256, m.spawnTable.package.sha256, 'manifest bsrom.bank3Sha256');
+    eq(m.bsrom.bank3Bytes, 1372, 'manifest bsrom bank3 bytes');
+    eq(m.bsrom.bank3Sha256, '9be4576241e4362b6e617587907bd1fc623082c34e7171f6a906e4c1f5989779', 'manifest bsrom bank3 SHA-256');
+    eq(m.bsrom.sha256, EXPECTED.bsromSha256, 'manifest BSROM SHA-256');
+    eq(m.bsrom.banks, 4, 'manifest BSROM bank count');
 
     // Every texture block parses independently with AssetCore, with key/pixels.
     for (const t of m.textures) {
@@ -574,6 +681,7 @@ async function main() {
     const resB = await runOne(outB);
     eq(fs.readFileSync(path.join(outB, 'bobomb_map.bs'), 'utf8'), script, 'second run overview script byte-identical');
     eq(fs.readFileSync(path.join(outB, 'bobomb_map_spawn.bs'), 'utf8'), spawnScript, 'second run spawn script byte-identical');
+    eq(fs.readFileSync(path.join(outB, 'bobomb_collision_probe.bs'), 'utf8'), probeBsA.toString('utf8'), 'second run probe script byte-identical');
     eq(fs.readFileSync(path.join(outB, 'bobomb_map.bsrom'), 'utf8'), bsromA.toString('utf8'), 'second run BSROM byte-identical');
     eq(fs.readFileSync(path.join(outB, 'bobomb_map.manifest.json'), 'utf8'), manifestA.toString('utf8'), 'second run manifest byte-identical');
     eq(resB.manifest.bsrom.sha256, m.bsrom.sha256, 'second run BSROM hash stable');

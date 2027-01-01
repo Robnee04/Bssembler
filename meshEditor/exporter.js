@@ -34,6 +34,7 @@ export const ARGS = {
   'TIME16': 1, 'FRAME16': 1, 'OCLK': 1, 'FPS16': 1, 'RAMH16': 1, 'FONT': 1, 'ROMB': 1,
   'MESHDEF': 5, 'SCENE': 6, 'MESH': 8, 'MSHOW': 0, 'RECT': 4, 'TXCOL': 7,
   'HALT': 0, 'TEXPOLY': 4, 'TEXMESHDEF': 8, 'BILLB': 5, 'FOG': 5,
+  'PATCH': 2, 'PTAB': 1, 'COLDEF': 5, 'COLFLOOR': 9, 'COLCEIL': 9, 'COLWALL': 10,
 };
 const CMDS = Object.keys(ARGS);
 

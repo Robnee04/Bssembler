@@ -1318,6 +1318,7 @@ function emulate(str) {
   lastDlyDeadline = 0;
   resetSoundVoices();
   r3dReset();
+  colReset();
   logElt.innerText = "";
   prevLog = "";
   setRunState("ready");
@@ -1392,6 +1393,10 @@ const OP_TEXPOLY = CMDs.indexOf("TEXPOLY");
 const OP_TEXMESHDEF = CMDs.indexOf("TEXMESHDEF");
 const OP_BILLB = CMDs.indexOf("BILLB");
 const OP_FOG = CMDs.indexOf("FOG");
+const OP_COLDEF = CMDs.indexOf("COLDEF");
+const OP_COLCEIL = CMDs.indexOf("COLCEIL");
+const OP_COLFLOOR = CMDs.indexOf("COLFLOOR");
+const OP_COLWALL = CMDs.indexOf("COLWALL");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -2192,6 +2197,69 @@ function execute() {
         readPointer16Num(cursor+5)
       );
       cursor+=6;
+    break;
+    case OP_COLDEF://COLDEF
+      collisionDefine(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2),
+        readPointer16Num(cursor+3),
+        readPointer16Num(cursor+4),
+        readPointer16Num(cursor+5)
+      );
+      cursor+=6;
+    break;
+    case OP_COLFLOOR://COLFLOOR
+      {
+        const slot = readPointerNum(cursor+1);
+        const x = readPointer16Num(cursor+2);
+        const y = readPointer16Num(cursor+3);
+        const z = readPointer16Num(cursor+4);
+        const r = collisionQuery("findFloor", slot, x, y, z);
+        writePointer16Num(cursor+5, r.heightRaw & 0xffff);
+        writePointer16Num(cursor+6, r.typeFlags & 0xffff);
+        writePointer16Num(cursor+7, r.nxRaw & 0xffff);
+        writePointer16Num(cursor+8, r.nyRaw & 0xffff);
+        writePointer16Num(cursor+9, r.nzRaw & 0xffff);
+      }
+      cursor+=10;
+    break;
+    case OP_COLCEIL://COLCEIL
+      {
+        const slot = readPointerNum(cursor+1);
+        const x = readPointer16Num(cursor+2);
+        const y = readPointer16Num(cursor+3);
+        const z = readPointer16Num(cursor+4);
+        const r = collisionQuery("findCeil", slot, x, y, z);
+        writePointer16Num(cursor+5, r.heightRaw & 0xffff);
+        writePointer16Num(cursor+6, r.typeFlags & 0xffff);
+        writePointer16Num(cursor+7, r.nxRaw & 0xffff);
+        writePointer16Num(cursor+8, r.nyRaw & 0xffff);
+        writePointer16Num(cursor+9, r.nzRaw & 0xffff);
+      }
+      cursor+=10;
+    break;
+    case OP_COLWALL://COLWALL
+      {
+        const slot = readPointerNum(cursor+1);
+        const x = readPointer16Num(cursor+2);
+        const y = readPointer16Num(cursor+3);
+        const z = readPointer16Num(cursor+4);
+        const offsetY = readPointer16Num(cursor+5);
+        const radius = readPointer16Num(cursor+6);
+        const ds = collisionDataset(slot);
+        const api = collisionApi();
+        let r;
+        if(api && typeof api.findWall === "function") {
+          r = api.findWall(ds, x, y, z, offsetY, radius);
+        } else {
+          r = { xRaw: signed16(x), zRaw: signed16(z), hitCount: 0, typeFlags: 0xffff };
+        }
+        writePointer16Num(cursor+7, r.xRaw & 0xffff);
+        writePointer16Num(cursor+8, r.zRaw & 0xffff);
+        writePointer16Num(cursor+9, r.hitCount & 0xffff);
+        writePointer16Num(cursor+10, r.typeFlags & 0xffff);
+      }
+      cursor+=11;
     break;
     case OP_HALT: {
       // Debug breakpoint: leave the cursor on the next instruction so Step or
@@ -3222,6 +3290,72 @@ function r3dSetCamera(cx, cy, cz, yawByte, pitchUnits, fov) {
   sc.lx = sc.v00 * lwx + sc.v01 * lwy + sc.v02 * lwz;
   sc.ly = sc.v10 * lwx + sc.v11 * lwy + sc.v12 * lwz;
   sc.lz = sc.v20 * lwx + sc.v21 * lwy + sc.v22 * lwz;
+}
+
+// --- Collision query slots (COLDEF / COLFLOOR / COLCEIL / COLWALL) ---
+const COL_SLOTS = 8;
+const COL_VERT_BYTES = 6;      // 3 signed i16 LE Q8.8 values (x, y, z)
+const COL_TRI_BYTES = 8;       // 3 u16 LE indices + u8 surface type + u8 flags
+const collisionSlots = new Array(COL_SLOTS).fill(null);
+
+function colReset() {
+  for(let i = 0; i < COL_SLOTS; i++) collisionSlots[i] = null;
+}
+
+function collisionApi() {
+  return (typeof BssCollision !== "undefined" && BssCollision) ? BssCollision : null;
+}
+
+function collisionDataset(slot) {
+  if(!(slot >= 0 && slot < COL_SLOTS)) return null;
+  return collisionSlots[slot] || null;
+}
+
+function collisionDefine(slot, vaddr, vcount, taddr, tcount) {
+  if(!(slot >= 0 && slot < COL_SLOTS)) return;
+  const ramBytes = (mData.length / 8) | 0;
+  if(vaddr < 0 || taddr < 0 || vcount < 0 || tcount < 0 ||
+     vcount > 65535 || tcount > 65535 ||
+     vaddr + vcount * COL_VERT_BYTES > ramBytes ||
+     taddr + tcount * COL_TRI_BYTES > ramBytes) {
+    collisionSlots[slot] = null;
+    return;
+  }
+  const api = collisionApi();
+  if(!api || typeof api.buildDataset !== "function") {
+    collisionSlots[slot] = null;
+    return;
+  }
+  const vertices = new Array(vcount);
+  for(let i = 0, a = vaddr; i < vcount; i++, a += COL_VERT_BYTES) {
+    vertices[i] = {
+      x: signed16(readByteNum(a) | (readByteNum(a + 1) << 8)),
+      y: signed16(readByteNum(a + 2) | (readByteNum(a + 3) << 8)),
+      z: signed16(readByteNum(a + 4) | (readByteNum(a + 5) << 8))
+    };
+  }
+  const triangles = new Array(tcount);
+  for(let i = 0, a = taddr; i < tcount; i++, a += COL_TRI_BYTES) {
+    triangles[i] = {
+      v0: readByteNum(a) | (readByteNum(a + 1) << 8),
+      v1: readByteNum(a + 2) | (readByteNum(a + 3) << 8),
+      v2: readByteNum(a + 4) | (readByteNum(a + 5) << 8),
+      type: readByteNum(a + 6),
+      flags: readByteNum(a + 7)
+    };
+  }
+  collisionSlots[slot] = api.buildDataset(vertices, triangles);
+}
+
+function collisionQuery(name, slot, x, y, z) {
+  const api = collisionApi();
+  if(api && typeof api[name] === "function") {
+    return api[name](collisionDataset(slot), x, y, z);
+  }
+  if(name === "findCeil") {
+    return { heightRaw: 10000, typeFlags: 0xffff, nxRaw: 0, nyRaw: 0, nzRaw: 0 };
+  }
+  return { heightRaw: -5500, typeFlags: 0xffff, nxRaw: 0, nyRaw: 0, nzRaw: 0 };
 }
 
 function r3dReset() {

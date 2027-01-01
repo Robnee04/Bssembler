@@ -1,6 +1,6 @@
 # Bob-omb Battlefield — Implementation Plan
 
-Status: Stages 0-3 complete. Next: Stage 4 (collision pipeline and runtime).
+Status: Stages 0-5 complete. Next: Stage 6 (first playable vertical slice).
 
 ## Progress checklist
 
@@ -8,9 +8,9 @@ Status: Stages 0-3 complete. Next: Stage 4 (collision pipeline and runtime).
 - [x] Stage 1 — Rendering prerequisites in Bssembler (COMPLETE — 32 slots, color key, 8bpp; tests + live probe pass)
 - [x] Stage 2 — Production map importer (COMPLETE — `tools/import-bobomb-map.mjs`, deterministic test, live overview verified)
 - [x] Stage 3 — Complete static map renderer (COMPLETE — sampled water-sky flat color, derived fog, overview + spawn scripts, 46-check live pixel verification + reference screenshots)
-- [ ] Stage 4 — Collision pipeline and runtime (NEXT)
-- [ ] Stage 5 — World data export (placements)
-- [ ] Stage 6 — First playable vertical slice
+- [x] Stage 4 — Collision pipeline and runtime (COMPLETE — collision package bank 2, 7 datasets, `collision.js` query core, `COLDEF`/`COLFLOOR`/`COLCEIL`/`COLWALL` opcodes, probe + live verification)
+- [x] Stage 5 - World data export (placements) (COMPLETE - `BSPN` v1 bank 3 spawn table, 136 placements, 7 warps, 3 trajectories, spawn probe, marker overlay + live verification)
+- [ ] Stage 6 - First playable vertical slice (NEXT)
 - [ ] Stage 7 — Props and entities in tiers
 - [ ] Stage 8 — Game loop (red coin star), HUD, audio
 - [ ] Stage 9 — Hardening, docs, packaging
@@ -124,7 +124,8 @@ gameplay data and actor assets now come from the decomp tree plus the supplied U
    keyed texels discard color and depth; emulator, preview, asset tools, docs).
 3. **Mode 3 = 8bpp / 256-color textures** — DONE in Stage 1 (emulator, preview, Mesh
    Builder, Bitmap Drawer, docs).
-4. **Still missing:** collision, entity runtime, player, camera, HUD, and game loop.
+4. **Still missing:** entity runtime, player, camera, HUD, and game loop. Collision queries
+   are available as `COLDEF`/`COLFLOOR`/`COLCEIL`/`COLWALL` (Stage 4).
 
 ---
 
@@ -206,8 +207,8 @@ transparent texels correctly in both Mesh Builder and emulator. (met)
   texture blocks, 64 KB RAM budget, world metadata, and byte-identical second import.
 
 Verified: `node tools/import-bobomb-map.mjs` regenerates all outputs from
-`sm64-master` + supplied ROM; `node tools/run-all-tests.js` passes (10 groups, 6,273
-suite assertions). Live emulator probe rendered the imported map at 30 fps and matched
+`sm64-master` + supplied ROM; `node tools/run-all-tests.js` passes (12 groups,
+13,928 suite assertions with the committed Bob-omb suites only). Live emulator probe rendered the imported map at 30 fps and matched
 the historical overview composition (winding/UVs/camera/colors verified).
 Note: `bobomb_map.bs` was the Stage 2 render harness; Stage 3 completed the
 sky/fog polish, fixed overview + spawn scripts and live pixel verification below.
@@ -228,7 +229,7 @@ Implemented:
   slots: `bobomb_map.bs` (overview) and `bobomb_map_spawn.bs` (low spawn view matching
   the historical `fixed_spawn.png` camera: raw `(-3072, 896, 3328)`, yaw 96, pitch 0,
   fov 65). Both draw slots 0-16 in layer order (opaque 0-14 then two-sided alpha 15-16);
-  prop slots 17-19 remain defined but unplaced until Stage 5.
+  prop slots 17-19 remain defined; their placements are exported in the Stage 5 spawn table.
 - **Sky (flat fallback):** extracted `textures/skyboxes/water.png` (MIO0 image
   131,392 B = 64 unique 32x32 RGBA16 tiles + 80-entry pointer table) directly from the
   supplied US ROM. Sampled mean RGB of the upper sky half (tile rows 0-3, 32,768 texels,
@@ -264,7 +265,7 @@ Implemented:
   written on a passing run. Pixel-region checks use logical 256x256 canvas coordinates
   against fixed in-canvas reference regions (sky corners, terrain center, alpha
   slot 15/16 diff bboxes, fog diff).
-- Deterministic regression test updated (`bobomb-map-test.mjs`, 3,429 checks): skybox
+- Deterministic regression test updated (`bobomb-map-test.mjs`, 3,497 checks after Stage 4, 3,515 after Stage 5; original Stage 3 suite 3,429): skybox
   decode/hashes/sample, fog conversion, camera presets, new script/program hashes,
   20 slot definitions vs 17 map draws, render order (`rgb` -> `scene` -> `fog` -> mesh
   slots -> alpha slots -> `mshow`), alpha-slot projection into the live reference
@@ -274,34 +275,116 @@ Exit: full map renders correctly in live emulator with headroom for props/entiti
 (met — 20/32 slots used (12 free), RAM 35,184/65,536 B required with 4 KB reserve,
 headroom 30,352 B; live 46-check verify passes and reference screenshots captured.)
 
-### Stage 4 — Collision pipeline and runtime — NEXT
-- `tools/import-bobomb-data.mjs` (or collision-split) parses `collision.inc.c` plus
-  seesaw/gate/chain-chomp collision files into compact quantized data (~3.4 KB vertices +
-  ~8.5 KB triangles with surface-type byte; consider coarse XZ grid index).
-- Port simplified query layer from `surface_collision.c`: floor height/normal, ceiling,
-  wall push-out; surface flags (slippery, hangable, camera types, boss camera).
-- Verify against decomp semantics via probe comparing sampled floor heights.
-- **RAM budget:** Stage 2 mesh payload (29,040 B) + collision (~12 KB) +
-  spawn/runtime/scratch requires **64 KB RAM (`ramh16(2048)`)**; keep ROM-resident data
-  in banks. Record measured usage in the manifest/checks.
+### Stage 4 — Collision pipeline and runtime — COMPLETE
+- `tools/import-bobomb-map.mjs` parses `levels/bob/areas/1/collision.inc.c` (570 verts /
+  1,060 tris in 11 surface groups + 17 bubble trees) plus `seesaw_platform`
+  (`bob_seg7_collision_bridge`, 8/12), `grate_door` (15/14) and `chain_chomp_gate`
+  (4/2) collision files. Surface names are resolved from `include/surface_terrains.h`.
+  It also parses the three prop placements from `levels/bob/script.c` and emits both
+  raw local and world-placed copies.
+- Quantized collision package: BSROM **bank 2**, **12,796 B** including the `BEND`
+  trailer. Header `BCOL` v1 + directory (7 × 16 B) + 7 vertex/triangle tables:
+  vertex record 6 B (`i16` x,y,z Q8.8, `raw = round(sm64/2)`), triangle record 8 B
+  (`u16` v0,v1,v2 + surface type u8 + gameplay flags u8). Datasets: `area1` (id 0),
+  `seesaw_local`/`grate_local`/`chain_chomp_gate_local` (ids 1–3),
+  `seesaw_placed`/`grate_placed`/`chain_chomp_gate_placed` (ids 4–6). Format details in
+  [BOBOMB_DATA_FORMAT.md](BOBOMB_DATA_FORMAT.md) section 5.
+- Runtime query layer: shared UMD `collision.js` (`window.BssCollision` / Node), ported
+  from `surface_collision.c` / `surface_load.c` static semantics — 16×16 cell partition
+  (SM64 cell 1024, boundary ±8192, 50-unit cell buffer, floor/ceiling sorted lists with
+  stable source order, walls in source order), 78-unit floor/ceiling buffer, camera
+  boundary ignore, intangible-floor rescan, 200-unit wall radius clamp. Native VM
+  instructions (opcodes 108–111): `COLDEF` (5 args, 8 slots, decode 6 B/8 B RAM tables
+  at call time, cleared on reset), `COLFLOOR` (9 args, height + type/surface-flags +
+  normal Q8.8, miss `-5500`/`0xFFFF`), `COLCEIL` (miss `10000`/`0xFFFF`), `COLWALL`
+  (10 args, pushed x/z + hit count + first wall type/flags). All compiler/assembler
+  `ARGS` copies, forced-u16 operand positions, editor intelligence metadata, main-page
+  cheat sheet and `documentation.html` cards updated; `collision.js` is precached
+  (service worker `v17`).
+- Probe: generated `bobomb_collision_probe.bs` loads geometry (bank 1 → 2048) and
+  collision (bank 2 → 31,232), defines all 7 sets, logs **42** `OUT16` values (5 floor,
+  1 ceiling, 3 wall cases) and idles in a 30 fps `SYN`/`JMP` loop. Exact output values
+  are in the manifest `collision.probe.expected` and verified live by
+  `tools/verify-bobomb-collision.mjs` (plus a no-`COLDEF` control that must return the
+  documented miss sentinels; report saved to git-ignored
+  `bobomb-assets/reference/collision-verification.json` on pass; 39 checks live).
+- Budget: probe program compiles to **456 B** (below the 2,048 B payload base);
+  overview/spawn remain 886/887 B, so worst-case program stays **887 B**.
+- Exit floor heights (Q8.8 raw; SM64-equivalent = raw × 2):
+  - spawn `(-3279, 0, 3232)` → `0` raw, type `0x29` (SM64 0)
+  - mountain summit `(818, 2150, -2783)` → `2147` raw, `BOSS_FIGHT_CAMERA` `0x65`/flags `0x20` (SM64 4294; original decomp f32 4293.0)
+  - fortress plateau `(-1200, 750, -2500)` → `510` raw, normal `(-50,250,25)` (SM64 1020; decomp 1019.955)
+  - seesaw center `(-1151, 500, 512)` on `seesaw_placed` → `384` raw (SM64 768)
+  - bridge end `(-904, 500, 759)` on `seesaw_placed` → `384` raw (SM64 768)
+  - ceiling `(-1377, 0, -2041)` → `320` raw, normal `(0,-256,0)`; wall pushes:
+    fortress `-1125,550,-2425` → `(-1139,-2452)` hit 1; seesaw side `-1063,365,424`
+    → `(-1059,420)` hit 1; wall miss leaves x/z unchanged, hit 0, flags `0xFFFF`.
+- `node tools/run-all-tests.js` passes with the deterministic
+  `bobomb-collision-test.mjs` suite (**3,547 checks** after Stage 5; Stage 4 suite was
+  3,536; package/BSROM/record checks, flags, probe expected values, independent
+  quantized + decomp-f32 reference comparisons, budget gate), the expanded
+  `bobomb-map-test.mjs` (**3,515 checks**) and the Stage 5 `bobomb-spawn-test.mjs`
+  (**3,962 checks**): **12 groups (10 suites + 2 asset checks), 13,928 suite
+  assertions**. The Stage 3 render verifier still passes 46/46, the Stage 4 live
+  collision verifier passes 39/39, and the Stage 5 live spawn verifier passes 181/181.
 
 Exit: probe drops a point and reports exact floor heights at spawn, mountain, fortress,
-seesaw, and bridge; 64 KB budget gate passes.
+seesaw, and bridge; 64 KB budget gate passes. (met — 42-value live probe + no-COLDEF
+control; RAM required **48,124 / 65,536 B** including 4 KB reserve, headroom **17,412 B**;
+geometry 29,040 B + collision 12,796 B, payload base 2,048, collision base 31,232; no mesh
+slot changes (20/32). Stage 5 later adds the 1,372 B spawn table and raises required RAM to
+49,500 B with 16,036 B headroom.)
 
-### Stage 5 — World data export (placements) — NOT STARTED
-- Same importer parses `macro.inc.c` (88 objects), `script.c` (30 objects, 7 warps),
-  `trajectory.inc.c`, special bubble trees, with model IDs / behavior params / yaw.
-- Emit compact spawn table in `.bsrom` or source data with documented layout; for MVP
-  only spawn, 8 red coins, hidden red-coin star are required at runtime.
-- Placement cross-checks use decomp source geometry/scene (`levels/bob/...`) and
-  `leveldata.c`; there are no DAE `obj_*` markers anymore.
+### Stage 5 - World data export (placements) - COMPLETE
+- `tools/import-bobomb-map.mjs` parses `levels/bob/areas/1/macro.inc.c` (88 macro objects),
+  `levels/bob/script.c` (30 scripted objects, 7 `WARP_NODE` entries, `MARIO_POS`),
+  `levels/bob/areas/1/trajectory.inc.c` (3 trajectories, 81 points), the 17 special bubble
+  trees in `areas/1/collision.inc.c`, and `levels/bob/leveldata.c` includes. It resolves
+  macro presets/behavior params (C define/enum expression evaluator), model IDs, dialog IDs,
+  warp node IDs, behavior names, yaws and Q8.8 positions.
+- BSROM bank 3 = `BSPN` v1 spawn package (**1,372 B**, 136 records): 8-byte header (`BSPN`,
+  version 1, reserved 0, u16 record count), 10-byte records (`type`, `yaw`, `act`, `param`,
+  x/y/z i16 LE Q8.8), `BEND` trailer. Stage 0 pencilled in 8-byte records, but four metadata
+  bytes + three i16 coordinates require 10 bytes; this is corrected and documented in
+  [BOBOMB_DATA_FORMAT.md](BOBOMB_DATA_FORMAT.md). Record order: index 0 derived `SPAWN`
+  from `MARIO_POS` `(-6558,0,6464)` yaw 135 param 10 (`WARP_NODE_0A`); 1-88 macro objects
+  (8 red coins at indices 30-37); 89-118 scripted objects (hidden red-coin star at index 111,
+  `(-6000,1000,2400)`); 119-135 bubble trees. Manifest `placements` stores all 136 full
+  records with source lines, type IDs, positions/yaw/acts/params, resolved models/behaviors
+  and `bhvParam` values; object type IDs 28-32 were appended for source placements omitted
+  from the Stage 0 draft table (28 `WOODEN_POST`, 29 `HIDDEN_STAR_TRIGGER`, 30 `CHAIN_CHOMP`,
+  31 `EXCLAMATION_BOX`, 32 `KOOPA_RACE_ENDPOINT`).
+- Generated `bobomb_spawn_probe.bs` (1,015 B) loads bank 3 at `spawnBase = 44,032` and logs
+  108 bytes (header + selected spawn/red-coin/star records); live `tools/verify-bobomb-spawn.mjs`
+  passes **181 checks** (the 108 values, no-loader control all zero, 83-byte diff, state, and
+  all marker/overlay pixels). `bobomb_spawn_view.bs` (886 B)
+  renders the map from the `markers` camera (overview position/yaw/pitch, fov 85);
+  `bobomb_spawn_markers.bs` (447 B) overlays 5-pixel crosses for spawn (green), 8 red coins
+  (red) and hidden star (yellow) without clearing the canvas; the live verifier checks every
+  overlay pixel and confirms all other map pixels are unchanged. Reference artifacts:
+  `bobomb-assets/reference/spawn-markers.png` and `spawn-verification.json`.
+- RAM/RAM budget: geometry 29,040 B at 2,048 (ends 31,088); collision 12,796 B at 31,232
+  (ends 44,028); spawn 1,372 B at 44,032 (ends 45,404); + 4,096 reserve = **49,500 / 65,536 B**
+  (`ramh16(2048)`), headroom **16,036 B**. BSROM 4 banks / 101,221 B: textures 31,624 +
+  geometry 29,040 + collision 12,796 + spawn 1,372. Largest program 1,015 B (all fit below the
+  2,048 B payload base). 20/32 mesh slots remain.
+- Deterministic regression `bobomb-spawn-test.mjs` (**3,962 checks**) covers importer
+  determinism, independent decomp parsing, macro preset/param resolution, package
+  layout/records/rejections, BSROM bank 3, budget, probe expectations and marker
+  projection; `bobomb-map-test.mjs` (**3,515 checks**) and `bobomb-collision-test.mjs`
+  (**3,547 checks**) were updated for manifest version 4 / bank 3 / revised budget.
+  `node tools/run-all-tests.js` passes **12 groups (10 suites + 2 asset checks),
+  13,928 suite assertions** with the committed Bob-omb suites; Stage 4 live collision
+  (39/39), Stage 3 render (46/46) and Stage 5 spawn (181/181) verifiers all pass.
 
-Exit: manifest lists every placement with type/position/yaw/params; debug markers match map.
+Exit met: manifest lists every placement with type/position/yaw/params and cross-checks;
+debug markers are live-verified pixel-for-pixel against the rendered map.
 
-### Stage 6 — First playable vertical slice — NOT STARTED
+### Stage 6 - First playable vertical slice - NEXT
 - Player entity + third-person camera + collision in Bscript/Bssembly: movement, turning,
-  simplified jump(s), gravity, ground/wall collision, fall-out death; spawn at
-  `(-6558, 1000, 6464)`, yaw 135; 30 Hz fixed timestep; keyboard input.
+  simplified jump(s), gravity, ground/wall collision, fall-out death; use the Stage 5
+  `SPAWN` record from `MARIO_POS` at `(-6558, 0, 6464)`, yaw 135 (the scripted
+  `bhvSpinAirborneWarp` object is at y=1000); 30 Hz fixed timestep; keyboard input.
 - Placeholder sprite/quad player first.
 - Add an early static-collision reachability check for all 8 red coins; if any requires
   seesaw/bridge/gate/elevator/cannon/warp, include only the minimum needed piece.
@@ -373,14 +456,25 @@ Exit: all suites green; example project reproducible.
   untextured meshes; textured meshes use Bssembler's flat lighting. Smooth vs flat
   shading is recorded in the manifest but not used to split slots. Acceptable v1
   fidelity tradeoff.
-- **RAM/ROM budget:** Stage 3 measured **29,040 B** geometry payload + fixed-camera
-  programs 886/887 B (budget worst case 887 B) + 4 KB reserve = **35,184 / 65,536 B**
-  (`ramh16(2048)`), headroom 30,352 B. Texture bank is **31,624 B** in bank 0; geometry
-  is bank 1; skybox is sampled from ROM only (not stored in a bank). Collision (~12 KB)
-  and runtime/spawn data still must fit the remaining headroom on the 64 KB target.
-  Verify measured budget per stage. Sky/fog `FOG` adds per-pixel fog raster cost:
-  settled FPS measured 29-30 at 30 fps target/live display; keep an eye on it as
-  entities and collision are added.
+- **RAM/ROM budget:** Stage 5 measured **29,040 B** geometry payload at bank 1 RAM base
+  2,048 (ends 31,088) + **12,796 B** collision package from BSROM bank 2 at aligned base
+  **31,232** (ends 44,028) + **1,372 B** spawn package from BSROM bank 3 at aligned base
+  **44,032** (ends 45,404) + 4 KB runtime reserve = **49,500 / 65,536 B** (`ramh16(2048)`),
+  headroom **16,036 B**. Generated programs: overview 886 B, map spawn view 887 B, collision
+  probe 456 B, spawn probe 1,015 B, marker view 886 B, marker overlay 447 B (all below the
+  2,048 B payload base; budget worst case 1,015 B). BSROM uses 4 banks and 101,221 B: textures
+  31,624 B (bank 0), geometry 29,040 B (bank 1), collision 12,796 B (bank 2), spawn 1,372 B
+  (bank 3); skybox is sampled from ROM only (not stored in a bank). Verify measured budget per
+  stage. Sky/fog `FOG` adds per-pixel fog raster cost: settled FPS measured 29-30 at 30 fps
+  target/live display; keep an eye on it as entities and collision are added.
+
+- **Collision fidelity:** the quantized Q8.8 collision matches decomp query semantics
+  (16x16 cells, sorted floor/ceiling/wall lists, 78-unit floor/ceiling buffer, 50-unit
+  cell buffer, 200-unit wall radius clamp) on the quantized records; compared with the
+  original unquantized decomp f32 floors, the sampled probe points agree within 1 SM64
+  unit, while steep slopes elsewhere can differ more (up to ~14 units in random checks)
+  because vertex quantization rounds odd SM64 coordinates. This is accepted for MVP
+  and documented in [BOBOMB_DATA_FORMAT.md](BOBOMB_DATA_FORMAT.md).
 - **Slot pressure:** 20 slots used (map + props), 12 free under the 32-slot cap; use the
   2D sprite path for small entities so slots go to larger actors.
 - **Fidelity vs effort:** simplified behavior ports for v1, not full SM64 AI/physics.
@@ -393,10 +487,16 @@ Exit: all suites green; example project reproducible.
 
 ## 5. Immediate next step
 
-Stage 4: build the collision pipeline + simplified runtime query layer from
-`levels/bob/areas/1/collision.inc.c` (plus seesaw/gate/chain-chomp collision files):
-emit quantized vertices/triangles/surface flags, port floor/ceiling/wall queries, and
-verify sampled floor heights at spawn, mountain, fortress, seesaw, and bridge while
-keeping the 64 KB budget gate. Stage 3 static renderer (sky/fog, overview + spawn views)
-is complete and live-verified; rerun `node tools/verify-bobomb-render.mjs` when touching
-emulator rendering.
+Stage 6: first playable vertical slice. Add a Bscript/Bssembly player entity with a
+simplified third-person camera over the imported static map and collision: keyboard movement,
+turning, simplified jump/gravity, ground/wall collision via `COLFLOOR`/`COLWALL`, fall-out
+death/respawn, 30 Hz fixed timestep, and a placeholder sprite/quad player. Use the Stage 5
+spawn record (`SPAWN` index 0, `MARIO_POS` `(-6558,0,6464)` yaw 135; the `bhvSpinAirborneWarp`
+object at y=1000 is also in the table) and 8 red-coin positions from the placements. Add an
+early static-collision reachability check for the 8 red coins; include only the minimum
+seesaw/bridge/gate/elevator/cannon/warp piece if any coin requires it. Keep the 64 KB budget,
+30 fps, and existing verifiers green; report measured RAM/frame-time. Stage 5 spawn export is
+complete and live-verified (`node tools/verify-bobomb-spawn.mjs`), along with Stage 4 collision
+(`node tools/verify-bobomb-collision.mjs`) and Stage 3 rendering
+(`node tools/verify-bobomb-render.mjs`). Rerun spawn, collision and render verifiers after
+touching emulator/world-data code.

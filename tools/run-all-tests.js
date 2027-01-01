@@ -24,6 +24,8 @@ const SUITES = [
   { name: 'Data Packer', script: 'dataPacker/test-core.js' },
   { name: 'Asset formats', script: 'asset-formats-test.js' },
   { name: 'Bob-omb map', script: 'bobomb-map-test.mjs' },
+  { name: 'Bob-omb collision', script: 'bobomb-collision-test.mjs' },
+  { name: 'Bob-omb spawn', script: 'bobomb-spawn-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'editor-intelligence-test.js' },
 ];

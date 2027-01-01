@@ -32,8 +32,8 @@ async function main() {
   // 1. Instruction metadata
   // -------------------------------------------------------------------------
   const instructions = core.getInstructionList();
-  eq(instructions.length, 109, "metadata includes every reference entry");
-  eq(new Set(instructions.map(i => i.name)).size, 109, "instruction names are unique");
+  eq(instructions.length, 113, "metadata includes every reference entry");
+  eq(new Set(instructions.map(i => i.name)).size, 113, "instruction names are unique");
   for (const name of Object.keys(core.COMPILER_ARGS)) {
     ok(!!core.getInstruction(name), `metadata covers compiler mnemonic ${name}`);
   }
@@ -95,6 +95,48 @@ async function main() {
   eq(fog.params.map(p => p.type), ["u8", "u8", "u8", "u16", "u16"]);
   const billbFogSrc = core.analyzeSource("billb(0, 0, 256, 768, 256)\nfog(40, 80, 120, 512, 2048)\n");
   eq(billbFogSrc.diagnostics.filter(d => d.severity === "error"), [], "BILLB/FOG literals use forced u16 operands");
+  const coldef = core.getInstruction("COLDEF");
+  eq(coldef.opcode, 108);
+  eq(coldef.argCount, 5);
+  eq(coldef.category, "Display and graphics");
+  eq(coldef.params.map(p => p.name), ["slot", "vertexAddress", "vertexCount", "triangleAddress", "triangleCount"]);
+  eq(coldef.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16"]);
+  eq(coldef.signature, "coldef(slot, vertexAddress, vertexCount, triangleAddress, triangleCount)");
+  eq(coldef.bssembly, "COLDEF slot vertexAddress vertexCount triangleAddress triangleCount");
+  const colfloor = core.getInstruction("COLFLOOR");
+  eq(colfloor.opcode, 109);
+  eq(colfloor.argCount, 9);
+  eq(colfloor.category, "Display and graphics");
+  eq(colfloor.params.map(p => p.name), ["slot", "x", "y", "z", "outHeight", "outTypeFlags", "outNx", "outNy", "outNz"]);
+  eq(colfloor.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16", "u16", "u16", "u16", "u16"]);
+  const colceil = core.getInstruction("COLCEIL");
+  eq(colceil.opcode, 110);
+  eq(colceil.argCount, 9);
+  eq(colceil.category, "Display and graphics");
+  eq(colceil.params.map(p => p.name), ["slot", "x", "y", "z", "outHeight", "outTypeFlags", "outNx", "outNy", "outNz"]);
+  eq(colceil.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16", "u16", "u16", "u16", "u16"]);
+  const colwall = core.getInstruction("COLWALL");
+  eq(colwall.opcode, 111);
+  eq(colwall.argCount, 10);
+  eq(colwall.category, "Display and graphics");
+  eq(colwall.params.map(p => p.name), ["slot", "x", "y", "z", "offsetY", "radius", "outX", "outZ", "outHit", "outTypeFlags"]);
+  eq(colwall.params.map(p => p.type), ["u8", "u16", "u16", "u16", "u16", "u16", "u16", "u16", "u16", "u16"]);
+  const collisionSrc = core.analyzeSource([
+    "var h:u16 = 0u16",
+    "var tf:u16 = 0u16",
+    "var nx:u16 = 0u16",
+    "var ny:u16 = 0u16",
+    "var nz:u16 = 0u16",
+    "var wx:u16 = 0u16",
+    "var wz:u16 = 0u16",
+    "var hit:u16 = 0u16",
+    "var wf:u16 = 0u16",
+    "coldef(0, 100, 3, 200, 1)",
+    "colfloor(0, 10, 20, 30, h, tf, nx, ny, nz)",
+    "colceil(0, 10, 20, 30, h, tf, nx, ny, nz)",
+    "colwall(0, 10, 20, 30, 0, 64, wx, wz, hit, wf)",
+  ].join("\n") + "\n");
+  eq(collisionSrc.diagnostics.filter(d => d.severity === "error"), [], "collision instructions accept forced u16 literal inputs");
   const ipt16 = core.getInstruction("IPT16");
   eq(ipt16.params.map(p => p.type), ["u16", "u16", "u16"]);
   eq(core.getInstruction("XPT16").argCount, 3);

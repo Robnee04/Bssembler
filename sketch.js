@@ -994,6 +994,10 @@ const ARGs = {
   'FOG': 5,
   'PATCH': 2,
   'PTAB': 1,
+  'COLDEF': 5,
+  'COLFLOOR': 9,
+  'COLCEIL': 9,
+  'COLWALL': 10,
 }
 
 const CMDs = Object.keys(ARGs);

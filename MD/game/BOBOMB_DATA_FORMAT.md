@@ -1,6 +1,6 @@
 # Bob-omb Battlefield — Data Format and ID Spec (Stage 0)
 
-Status: Stage 0 conventions, verified by the Stage 2 importer (`tools/import-bobomb-map.mjs`) and Stage 3 static renderer (`bobomb_map.bs` / `bobomb_map_spawn.bs`, `tools/verify-bobomb-render.mjs`).
+Status: Stage 0 conventions, verified by the Stage 2 importer (`tools/import-bobomb-map.mjs`), Stage 3 static renderer (`bobomb_map.bs` / `bobomb_map_spawn.bs`, `tools/verify-bobomb-render.mjs`), Stage 4 collision pipeline/runtime (`collision.js`, `bobomb_collision_probe.bs`, `tools/verify-bobomb-collision.mjs`) and Stage 5 world-data export (BSROM bank 3 `BSPN` spawn table, `bobomb_spawn_probe.bs`, `bobomb_spawn_view.bs` + `bobomb_spawn_markers.bs`, `tools/verify-bobomb-spawn.mjs`).
 Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
 
 ---
@@ -76,7 +76,11 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
 - **Importer / renderer outputs:** `node tools/import-bobomb-map.mjs` writes (default
   `bobomb-assets/`, git-ignored):
   - `bobomb_map.bsrom`: bank 0 = 17 texture blocks (31,624 B); bank 1 = geometry
-    payload (29,040 B), loaded to RAM base 2048 with `romb(1)`/`ipt16`.
+    payload (29,040 B), loaded to RAM base 2048 with `romb(1)`/`ipt16`; bank 2 = Stage 4
+    collision package (12,796 B including the `BEND` trailer), loaded at aligned base
+    31,232 with `romb(2)`/`ipt16`; bank 3 = Stage 5 spawn package (1,372 B including the
+    `BEND` trailer), loaded at aligned base 44,032 with `romb(3)`/`ipt16`. The same
+    bank images are complete package images. Total BSROM 101,221 B, 4 banks.
   - `bobomb_map.bs`: loader + all 20 `TEXMESHDEF` slots + static **overview** render loop
     (`rgb(119, 158, 253)` -> `scene(0, 3072, 6144, 128, 238, 65)` ->
     `fog(160, 160, 160, 2149, 15000)` -> map slots 0-16 -> `mshow`).
@@ -84,19 +88,42 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
     `scene(62464, 896, 3328, 96, 0, 65)` (signed raw `(-3072, 896, 3328)` = world
     `(-12, 3.5, 13)`, yaw 96, pitch 0, fov 65); differs from overview only in view label
     + scene line.
-  - `bobomb_map.manifest.json` (schema version 2): slot audit, per-model bounds, world
-    metadata (spawn/red coins/hidden star/object counts), addresses, sizes, budget and
-    hashes, plus `sky` (skybox hashes/sample/fallback reason), `fog` (SM64 + Bssembler
-    conversions + instruction), `cameras` (`overview`/`spawn`), `programs`
-    (`overview`/`spawn` hashes/byte counts), `program` alias, `files.spawnBs`.
+  - `bobomb_collision_probe.bs`: Stage 4 probe loader. Loads geometry (bank 1 at 2048)
+    and collision (bank 2 at 31,232), defines all 7 collision sets with `COLDEF`, emits
+    the 42 probe values below via `OUT16`, then idles in a 30 fps `SYN`/`JMP` loop.
+  - `bobomb_spawn_view.bs`: map render with the Stage 5 **markers** camera (same
+    overview position/yaw/pitch, fov 85 so spawn + red coins + star all project
+    on-screen); used as the baseline for the marker overlay.
+  - `bobomb_spawn_markers.bs`: overlay-only marker script (does not clear or redraw the
+    2D canvas). Run after `bobomb_spawn_view.bs`: draws 5-pixel cross markers — spawn
+    green `(0,255,0)`, 8 red coins red `(255,0,0)`, hidden red-coin star yellow
+    `(255,255,0)` — at the manifest's projected coordinates.
+  - `bobomb_spawn_probe.bs`: Stage 5 probe loader. Loads bank 3 at 44,032 and logs 108
+    byte values via `ret16`/`out`: the 8 header bytes plus the 10-byte records for spawn
+    (index 0), the 8 red coins (indices 30..37), and the hidden red-coin star (index
+    111). Compiles to 1,015 B.
+  - `bobomb_map.manifest.json` (schema version 4): slot audit, per-model bounds, legacy
+    `models[0].world` metadata, addresses, sizes, budget and hashes, `sky`, `fog`,
+    `cameras` (`overview`/`spawn`/`markers`), `programs`
+    (`overview`/`spawn`/`probe`/`spawnProbe`/`spawnView`/`spawnMarkers`), `program`
+    alias, `files`, `collision` (package/datasets/probe), plus Stage 5 `placements` (all
+    136 placement records with source lines, type/position/yaw/act/param, resolved
+    model/behavior/bhvParam) and `spawnTable` (package, record format, object types,
+    counts, warps, trajectories, cross-checks, probe, markers, RAM bases), and top-level
+    `world` summary (spawn/red-coin/star record indices and counts).
   - Slots: 0–14 map opaque, 15–16 map alpha (two-sided `DECALRGBA`, color key 255),
     17 `chain_chomp_gate`, 18 `grate_door`, 19 `seesaw_platform` (20/32 total; 12 free).
     The static demo scripts draw map slots 0–16 only; prop slots are defined in ROM/RAM
-    but not placed until Stage 5.
+    and their placements are exported in the Stage 5 spawn table.
   - `bobomb-assets/reference/` (git-ignored): deterministic 256x256 logical reference
-    screenshots `overview.png`, `spawn.png` and `verification.json` from
+    screenshots `overview.png`, `spawn.png`, `verification.json` from
     `node tools/verify-bobomb-render.mjs` (live pixel-region sanity test; 46 checks,
-    written only when all checks pass).
+    written only when all checks pass) and `collision-verification.json` from
+    `node tools/verify-bobomb-collision.mjs` (live collision probe + no-`COLDEF`
+    control, 39 checks, written only when all checks pass), and `spawn-markers.png` +
+    `spawn-verification.json` from `node tools/verify-bobomb-spawn.mjs` (live spawn
+    probe/control + marker overlay pixel verification, 181 checks, written only when all
+    checks pass).
 
 ## 2. Texture block format (BSROM bank, shared by TEXPOLY / TEXMESHDEF)
 
@@ -146,16 +173,17 @@ at offsets stored in the header:
   textured `TEXMESHDEF` (triangle RGB ignored; engine flat lighting).
 - `TEXPOLY` 2D path also accepts 8bpp blocks and the color-key bit.
 
-## 4. Object type IDs (draft, stable)
+## 4. Object type IDs (frozen; IDs 0-27 from the Stage 0 draft + 28-32 appended in Stage 5)
 
 Shared by importer, spawn tables, runtime and debug metadata. String keys are canonical;
-numeric IDs are for compact spawn tables (u8).
+numeric IDs are for compact spawn tables (u8). Existing IDs 0-27 are unchanged; Stage 5
+appended 28-32 for source placements the draft table omitted.
 
 | ID | Key | Source | MVP |
 | --- | --- | --- | --- |
 | 0 | `NONE` | — | — |
 | 1 | `SPAWN` | script.c MARIO_POS / warp node 0A | yes |
-| 2 | `WARP_NODE` | script.c 7 warp nodes | later |
+| 2 | `WARP_NODE` | script.c warp objects (1 spin + 4 fading; manifest also lists all 7 `WARP_NODE` commands) | later |
 | 3 | `RED_COIN` | macro.inc.c (8 placements) | yes |
 | 4 | `HIDDEN_RED_COIN_STAR` | script.c `bhvHiddenRedCoinStar` at (-6000,1000,2400) | yes |
 | 5 | `YELLOW_COIN` | macro.inc.c (lines/rings/singles) | later |
@@ -164,9 +192,9 @@ numeric IDs are for compact spawn tables (u8).
 | 8 | `SIGNPOST` | macro.inc.c | later |
 | 9 | `TREE` | map geometry + special objects (17 bubble trees) | visual |
 | 10 | `CANNON_CLOSED` | macro.inc.c / script.c | later |
-| 11 | `CANNON_OPEN` | script.c | later |
+| 11 | `CANNON_OPEN` | script.c / macro.inc.c water-bomb cannon | later |
 | 12 | `BREAKABLE_BOX` | macro.inc.c | later |
-| 13 | `ONE_UP` / `HEART` | macro.inc.c | later |
+| 13 | `ONE_UP_HEART` | macro.inc.c (1-up / recovery heart) | later |
 | 14 | `METAL_BALL` | script.c / `trajectory.inc.c` / `actors/bowling_ball` | later |
 | 15 | `CHAIN_CHOMP_GATE` | script.c / `levels/bob/chain_chomp_gate/model.inc.c` | later |
 | 16 | `SEESAW` | script.c / `levels/bob/seesaw_platform/model.inc.c` | later |
@@ -180,44 +208,177 @@ numeric IDs are for compact spawn tables (u8).
 | 24 | `BUBBLE_TREE` | special collision objects | visual |
 | 25 | `WATER_BOMB_SPAWNER` | macro.inc.c | later |
 | 26 | `HIDDEN_1UP` | macro.inc.c | later |
-| 27 | `WING_CAP_BOX` | macro.inc.c | later |
+| 27 | `WING_CAP_BOX` | macro.inc.c `macro_box_wing_cap` (exclamation box param 0) | later |
+| 28 | `WOODEN_POST` | macro.inc.c `macro_wooden_post_1` (appended) | later |
+| 29 | `HIDDEN_STAR_TRIGGER` | macro.inc.c `macro_hidden_star_trigger` (appended) | later |
+| 30 | `CHAIN_CHOMP` | macro.inc.c `macro_chain_chomp` (appended) | later |
+| 31 | `EXCLAMATION_BOX` | macro.inc.c non-wing-cap boxes, e.g. `macro_box_star_act_3` (appended) | later |
+| 32 | `KOOPA_RACE_ENDPOINT` | script.c `bhvKoopaRaceEndpoint` (appended) | later |
 
 Notes:
-- Placements come from `levels/bob/areas/1/macro.inc.c` (88 macro objects) and
-  `levels/bob/script.c` (30 scripted objects + 7 warp nodes).
+- Placements come from `levels/bob/areas/1/macro.inc.c` (88 macro objects),
+  `levels/bob/script.c` (30 scripted objects + 7 warp nodes + `MARIO_POS`),
+  `levels/bob/areas/1/trajectory.inc.c` (3 trajectories, 81 points) and the 17
+  `SPECIAL_OBJECT` bubble trees in `areas/1/collision.inc.c`.
+- The table has **136 records**: 1 derived `SPAWN` record (from `MARIO_POS`, index 0),
+  88 macro records (indices 1..88), 30 scripted records (indices 89..118) and 17
+  special bubble-tree records (indices 119..135). Counts by type and category are in
+  `spawnTable.counts`.
 - Static prop geometry comes from the decomp models (`levels/bob/chain_chomp_gate/`,
   `levels/bob/grate_door/`, `levels/bob/seesaw_platform/`); there are no DAE `obj_*`
   markers.
-- Macro yaw is in degrees; convert per section 1.
+- Macro and script yaws in decomp source are degrees; convert per section 1. The
+  derived `SPAWN` record uses `MARIO_POS` `(-6558, 0, 6464)`, yaw 135, param
+  `WARP_NODE_0A` (10); the scripted `bhvSpinAirborneWarp` object at the same X/Z but
+  y=1000 is a separate `WARP_NODE` record (index preserved in `placements`).
 
-## 5. Planned binary layouts (Stage 4/5, details finalized there)
+## 5. Binary layouts (Stages 4-5 finalized)
 
-### Collision (BSROM or RAM)
+### Collision package (Stage 4, BSROM bank 2 + RAM)
 
-- Source: `levels/bob/areas/1/collision.inc.c` (570 vertices, 1,060 triangles) plus
-  seesaw/gate/chain-chomp collision files.
-- Vertex record (6 bytes): `x, y, z` i16 LE Q8.8 (SM64 coord / 2).
-- Triangle record (8 bytes): `v0, v1, v2` u16 LE + `surface` u8 + `flags` u8.
-- Surface types keep the SM64 `SURFACE_*` names; map to gameplay flags:
-  - floor/ceiling determined by normal at query time,
-  - slippery/very slippery, hangable, wall, camera-ignore flags.
-- Quantized collision (~3.4 KB verts + ~8.5 KB tris) fits comfortably; may stay in ROM
-  with a coarse XZ grid index, or be copied to RAM if query speed requires it. Combined
-  with the measured 29,040 B Stage 3 geometry payload, 887 B worst-case fixed-camera
-  program and runtime/scratch, budget for **64 KB RAM** (`ramh16(2048)`) rather than
-  32 KB (measured required 35,184 B with 4 KB reserve, 30,352 B headroom).
+- Sources: `levels/bob/areas/1/collision.inc.c` (570 vertices, 1,060 triangles in 11
+  `COL_TRI_INIT` surface groups, 17 `special_bubble_tree` placements) plus
+  `levels/bob/seesaw_platform/collision.inc.c` (`bob_seg7_collision_bridge`: 8 vertices,
+  12 triangles), `levels/bob/grate_door/collision.inc.c` (`bob_seg7_collision_gate`: 15
+  vertices, 14 triangles, `SURFACE_NO_CAM_COLLISION`) and
+  `levels/bob/chain_chomp_gate/collision.inc.c` (`bob_seg7_collision_chain_chomp_gate`:
+  4 vertices, 2 triangles). Total 597 source vertices / 1,088 source triangles; with the
+  3 placed copies the package holds 624 vertices / 1,116 triangles.
+- Package layout (little-endian, BSROM bank 2 offset 0, **12,796 B** including trailer):
+  - Header: bytes 0–3 ASCII `BCOL`, byte 4 version `1`, byte 5 dataset count `7`,
+    bytes 6–7 reserved `0`.
+  - Directory from byte 8, 16 bytes per dataset: `+0` u16 id, `+2` u16 vertexOffset
+    (relative to package start), `+4` u16 vertexCount, `+6` u16 triangleOffset,
+    `+8` u16 triangleCount, `+10` u16 flags (bit 0 = placed in world space, bit 1 =
+    raw/local dataset), `+12` u32 reserved `0`.
+  - Data blocks in dataset id order: vertex table then triangle table.
+  - Vertex record (6 B): `x, y, z` i16 LE Q8.8 raw, `raw = round(sm64 / 2)`.
+  - Triangle record (8 B): `v0, v1, v2` u16 LE vertex indices + `surface` u8 (SM64
+    `SURFACE_*` code) + `flags` u8 (gameplay flags above).
+  - Trailer: 4 B ASCII `BEND` so BSROM's trailing-zero trim never shortens the bank.
+- Datasets (ids fixed):
+  | id | name | kind | source / placement |
+  | --- | --- | --- | --- |
+  | 0 | `area1` | map | `areas/1/collision.inc.c` (static world) |
+  | 1 | `seesaw_local` | local | `bob_seg7_collision_bridge` raw local vertices |
+  | 2 | `grate_local` | local | `bob_seg7_collision_gate` raw local vertices |
+  | 3 | `chain_chomp_gate_local` | local | `bob_seg7_collision_chain_chomp_gate` raw local vertices |
+  | 4 | `seesaw_placed` | placed | id 1 at script.c `(-2303, 717, 1024)` yaw 45° |
+  | 5 | `grate_placed` | placed | id 2 at script.c `(-2050, 0, -3069)` yaw 25° |
+  | 6 | `chain_chomp_gate_placed` | placed | id 3 at script.c `(1456, 768, 446)` yaw 326° |
+- Placement follows SM64's yaw-only object transform with truncation to SM64 integers:
+  `x' = trunc(x*cos + z*sin + tx)`, `y' = trunc(y + ty)`,
+  `z' = trunc(-x*sin + z*cos + tz)`, then quantize (`round(v / 2)`) to Q8.8. The
+  placement values are parsed from the `OBJECT(...)` lines in `levels/bob/script.c`,
+  not hardcoded.
+- Gameplay flags byte (`Collision.gameplayFlagsForType`, mapped from the surface type):
+  `0x01` SLIPPERY (`0x14`, `0x2A`, `0x35`, `0x79`), `0x02` VERY_SLIPPERY (`0x13`,
+  `0x2E`, `0x36`, `0x73`–`0x75`, `0x78`), `0x04` NOT_SLIPPERY (`0x15`, `0x37`, `0x7A`),
+  `0x08` HANGABLE (`0x05`), `0x10` NO_CAM_COLLISION (`0x76`–`0x78`, `0x7A`),
+  `0x20` BOSS_FIGHT_CAMERA (`0x65`), `0x40` CAMERA_ROTATE_LEFT (`0x70`),
+  `0x80` CLOSE_CAMERA (`0x0B`). The exact SM64 surface type byte is preserved, so camera
+  and gameplay code can also test any type directly.
+- Runtime query layer: shared UMD `collision.js` (`window.BssCollision` / Node
+  `require`) ports SM64 `surface_collision.c` / `surface_load.c` static semantics:
+  16×16 cell partition (SM64 cell size 1024, level boundary ±8192, 50-unit cell buffer),
+  per-cell floor/ceiling lists sorted by vertex1 Y (descending/ascending, stable source
+  order) and wall lists in source order; floor/ceiling 78-unit vertical buffer;
+  player-mode queries ignore `SURFACE_CAMERA_BOUNDARY`; `SURFACE_INTANGIBLE` floors are
+  re-scanned 200 units below; wall radius clamps to 200 SM64 units. Runtime `COLDEF`
+  rebuilds the partition in JS when it decodes a slot; geometry and collision stay in
+  RAM (32 slot array not affected).
+- VM instructions (appended after `PTAB`, opcodes 108–111):
+  - `COLDEF slot vertexAddress vertexCount triangleAddress triangleCount` (5 args):
+    decode 6 B vertex / 8 B triangle tables from RAM into collision slot 0–7 (copy at
+    call time, like `MESHDEF`); invalid slot ignored, out-of-bounds definition clears
+    the slot; Reset/Execute clears all 8 slots.
+  - `COLFLOOR slot x y z outHeight outTypeFlags outNx outNy outNz` (9 args) and
+    `COLCEIL` (same layout): inputs Q8.8 raw; outputs signed Q8.8 height/normal raw
+    (flat floor ny=256), `outTypeFlags = type | (flags << 8)`. No-hit sentinels:
+    floor height `-5500` (unsigned 60036), ceiling height `10000`, typeFlags `0xFFFF`,
+    normals `0`.
+  - `COLWALL slot x y z offsetY radius outX outZ outHit outTypeFlags` (10 args):
+    pushes Q8.8 x/z by all overlapping walls (radius clamped to 100 raw = 200 SM64),
+    writes pushed x/z, wall count and first wall typeFlags; no hit leaves x/z unchanged,
+    hit `0`, typeFlags `0xFFFF`.
+  - Bscript forced-u16 literal positions: `COLDEF` args 2–5, `COLFLOOR`/`COLCEIL` args
+    2–4, `COLWALL` args 2–6; output operands must be `u16` variables.
+- Probe (`bobomb_collision_probe.bs`, generated): loads geometry (bank 1 → 2048) and
+  collision (bank 2 → 31,232) into 64 KB RAM (`ramh16(2048)`), defines all 7 sets,
+  then logs 42 u16 values with `OUT16`. Fixed cases (raw Q8.8 inputs, dataset id):
+  | name | kind | dataset | inputs (x,y,z[,offsetY,radius]) | expected (masked u16) |
+  | --- | --- | --- | --- | --- |
+  | spawn | floor | 0 | `-3279, 0, 3232` | height `0`, typeFlags `0x0029`, normal `(0,256,0)` |
+  | mountain | floor | 0 | `818, 2150, -2783` | height `2147`, typeFlags `0x2065`, normal `(0,256,0)` |
+  | fortress | floor | 0 | `-1200, 750, -2500` | height `510`, typeFlags `0x0000`, normal `(-50,250,25)` |
+  | seesaw | floor | 4 | `-1151, 500, 512` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
+  | bridge | floor | 4 | `-904, 500, 759` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
+  | ceiling | ceil | 0 | `-1377, 0, -2041` | height `320`, typeFlags `0x800B` (CLOSE_CAMERA `0x0B` + flag `0x80`), normal `(0,-256,0)` |
+  | wall_fortress | wall | 0 | `-1125, 550, -2425, 15, 40` | x `-1139`, z `-2452`, hits `1`, typeFlags `0x0028` (WALL_MISC) |
+  | wall_seesaw | wall | 4 | `-1063, 365, 424, 15, 40` | x `-1059`, z `420`, hits `1`, typeFlags `0` |
+  | wall_miss | wall | 0 | `-3279, 0, 3232, 15, 40` | x `-3279`, z `3232`, hits `0`, typeFlags `0xFFFF` |
+  Heights are Q8.8 raw (world = raw / 256; SM64-equivalent = raw × 2); the probe values
+  match the quantized collision semantics exactly and differ from the original unquantized
+  SM64 decomp floor by at most 1 SM64 unit at the five floor points.
+- RAM/RAM budget (Stages 4-5): geometry payload 29,040 B at 2,048 (ends 31,088);
+  collision package 12,796 B at `collisionBase = align256(31088) = 31,232` (ends
+  44,028); spawn package 1,372 B at `spawnBase = align256(44028) = 44,032` (ends
+  45,404). Program sizes: overview 886 B, map spawn view 887 B, collision probe 456 B,
+  spawn probe 1,015 B, marker view 886 B, marker overlay 447 B (largest 1,015 B, all
+  below the 2,048 B payload base with 256 B gap); required RAM = 45,404 + 4,096 reserve
+  = **49,500 / 65,536 B**, headroom **16,036 B**. No slot changes (20/32 mesh slots
+  remain). BSROM uses 4 banks: bank 0 textures 31,624 B, bank 1 geometry 29,040 B,
+  bank 2 collision 12,796 B, bank 3 spawn 1,372 B (101,221 B total, SHA-256
+  `748b8ed8a0032d7cee671bbb2c7a1ed2eebbbcdb0a0aab26db7a2a888be6b00e`). Live
+  verification `tools/verify-bobomb-collision.mjs` passes 39 checks; Stage 5 live
+  verification is `tools/verify-bobomb-spawn.mjs`.
 
-### Spawn table (BSROM or source data)
+### Spawn table (BSROM bank 3 + RAM, Stage 5 finalized)
 
-- Header: count, version, offsets.
-- Record (planned 8 bytes): `type` u8, `yaw` u8, `flags/act` u8, `param` u8,
-  `x, y, z` i16 LE Q8.8.
-- Positions/yaw in Bssembler world space per section 1.
+- Package `BSPN` v1, **1,372 B total**, SHA-256
+  `9be4576241e4362b6e617587907bd1fc623082c34e7171f6a906e4c1f5989779`, stored as BSROM bank
+  3 offset 0 and loaded to RAM `spawnBase = 44,032` with `romb(3)`/`ipt16`.
+- Header **8 B** (little-endian): bytes 0-3 ASCII `BSPN`; byte 4 version `1`; byte 5
+  reserved `0`; bytes 6-7 u16 record count (`136`).
+- Records **10 B each**, 136 records in source-category order: index 0 derived `SPAWN`
+  (`MARIO_POS`), indices 1-88 macro objects in `macro.inc.c` order, indices 89-118
+  scripted `OBJECT`/`OBJECT_WITH_ACTS` in `script.c` order, indices 119-135 special
+  bubble trees in `collision.inc.c` order.
+  - `+0` u8 `type` (object type ID from section 4)
+  - `+1` u8 `yaw` (Bssembler byte yaw = `round(deg*256/360) & 255`)
+  - `+2` u8 `act` (resolved act bitmask: `0x1F` for `OBJECT`/macro records, `0x3F` for
+    `ALL_ACTS` and derived spawn/special records; manifest lists effective acts 1-6)
+  - `+3` u8 `param` (SM64 `oBhvParams2ndByte`: for scripted objects bits 16-23 of the
+    resolved `bhvParam`; for macro objects the effective low byte after SM64's preset
+    parameter substitution; derived spawn uses `WARP_NODE_0A` = 10)
+  - `+4` i16 LE x, `+6` i16 LE y, `+8` i16 LE z (Q8.8 raw, `round(sm64 / 2)`).
+- Trailer **4 B** ASCII `BEND` so BSROM trailing-zero trimming never shortens bank 3.
+- **Correction from the Stage 0 sketch:** the plan pencilled in 8-byte records, but four
+  metadata bytes plus three i16 coordinates require **10 bytes**; Stage 5 freezes the
+  10-byte layout and records `recordFormats.correction` in the manifest.
+- Manifest `placements` contains all 136 full records (category, type id/key, yaw byte
+  and source degrees, act mask/effective acts, param, SM64/raw/world positions, source
+  file/line/text, and resolved macro/script model, behavior and `bhvParam`), plus
+  `spawnTable` package metadata, 7 warps, 3 trajectories (81 points), object-type table
+  (33 IDs, 0-32), cross-checks and probe/marker expectations. Top-level `world`
+  summarizes spawn, hidden star, red-coin indices and counts.
+- Probe `bobomb_spawn_probe.bs` loads bank 3 at 44,032 and logs 108 bytes = 8 header
+  bytes + 10 selected records (spawn index 0, red coins indices 30-37, hidden star
+  index 111). Live verifier checks the 108-value match and a control with the loader
+  line stripped (all 108 values zero) to prove records come from bank 3 RAM.
+- Marker overlay: `bobomb_spawn_view.bs` renders the map with camera `markers`
+  (overview position `(0,12,24)`, yaw 128, pitch 238, fov 85); `bobomb_spawn_markers.bs`
+  overlays 5-pixel crosses after `mshow` without clearing the 2D canvas: spawn green,
+  red coins red, hidden red-coin star yellow. Live verification compares the final
+  image against the baseline pixel-for-pixel: every expected overlay pixel has its
+  marker color and every other pixel is unchanged.
 
 ## 6. MVP scope (single star)
 
 - **Objective:** Act 1, red coin star only.
 - Collect all 8 red coins (`macro_red_coin` placements) -> `HIDDEN_RED_COIN_STAR`
-  spawns the star at SM64 `(-6000, 1000, 2400)` = world `(-11.71875, 3.90625, 2.34375)`
-  (raw `(-3000, 2000, 1200)`), collect it to clear.
+  spawns the star at SM64 `(-6000, 1000, 2400)` = world
+  `(-11.71875, 1.953125, 4.6875)` (raw Q8.8 `(-3000, 500, 1200)`), collect it to clear.
+  (The earlier Stage 0 note mistakenly listed raw y=2000; the frozen `sm64 / 2` rule
+  gives raw y=500.)
 - Deferred: King Bob-omb, Koopa, other stars/acts, most NPC dialogs, soft shadow.
