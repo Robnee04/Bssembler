@@ -191,8 +191,8 @@ function drawTexPoly(triCount, vertexAddr, texAddr, shade) {
     for (let v = 0; v < 3; v++) {
       const x = signed16(readByteNum(vaddr) | (readByteNum(vaddr + 1) << 8)) / 128;
       const y = signed16(readByteNum(vaddr + 2) | (readByteNum(vaddr + 3) << 8)) / 128;
-      const u = (readByteNum(vaddr + 4) | (readByteNum(vaddr + 5) << 8)) / 16;
-      const vv = (readByteNum(vaddr + 6) | (readByteNum(vaddr + 7) << 8)) / 16;
+      const u = signed16(readByteNum(vaddr + 4) | (readByteNum(vaddr + 5) << 8)) / 16;
+      const vv = signed16(readByteNum(vaddr + 6) | (readByteNum(vaddr + 7) << 8)) / 16;
       const i = baseV + v;
       texPolyVX[i] = x;
       texPolyVY[i] = y;
@@ -3690,7 +3690,8 @@ function r3dTexMeshDefine(slot, vaddr, vcount, taddr, tcount, uvaddr, texBank, t
   const uvs = new Float64Array(tcount * 6);
   for(let i = 0, a = uvaddr; i < tcount; i++, a += R3D_UV_BYTES) {
     for(let j = 0; j < 6; j++) {
-      uvs[i * 6 + j] = (readByteNum(a + j * 2) | (readByteNum(a + j * 2 + 1) << 8)) / 16;
+      const rawUv = readByteNum(a + j * 2) | (readByteNum(a + j * 2 + 1) << 8);
+      uvs[i * 6 + j] = signed16(rawUv) / 16;
     }
   }
   r3dMeshes[slot] = {

@@ -1,6 +1,9 @@
 # Bob-omb Battlefield — Data Format and ID Spec (Stage 0)
 
 Status: Stage 0 conventions, verified by the Stage 2 importer (`tools/import-bobomb-map.mjs`), Stage 3 static renderer (`bobomb_map.bs` / `bobomb_map_spawn.bs`, `tools/verify-bobomb-render.mjs`), Stage 4 collision pipeline/runtime (`collision.js`, `bobomb_collision_probe.bs`, `tools/verify-bobomb-collision.mjs`) and Stage 5 world-data export (BSROM bank 3 `BSPN` spawn table, `bobomb_spawn_probe.bs`, `bobomb_spawn_view.bs` + `bobomb_spawn_markers.bs`, `tools/verify-bobomb-spawn.mjs`).
+
+**v2 handedness correction (2027-01-01, user-approved versioned visual correction):** SM64 is right-handed while Bssembler's camera/projection is left-handed. The import pipeline now mirrors world X after Q8.8 quantization (`xRaw = -round(sm64.x / 2)`), negates yaw bytes, reverses mesh front winding / collision triangle winding, mirrors fixed cameras (`x -> -x`, `yawByte -> -yawByte`) and mirrors Stage 6 authored coordinates. The Bssembler engine projection is unchanged. Source-provenance fields (`positionSm64`, `sourceYawDegrees`, `sourceYawByte`, script angles) remain in decomp space; converted fields (`positionRawQ88`, `positionWorld`, `yawByte`, `yawDegrees`, collision/geometry payloads, probes, markers, play routes) are Bssembler-space. Manifest schema is now map **v5**, static course **v2**, play **v2** (`coordinateSystem.xMirrored: true`, `handednessCorrection`).
+**UV decode fix (same date):** the emulator (`r3dTexMeshDefine` / `TEXPOLY`) and Mesh Builder preview now decode Q12.4 UV words as signed two's-complement values (`signed16(raw) / 16`), fixing smeared triangles whose SM64 UVs cross the sign boundary. Frozen UV bytes were already valid; no geometry payload change was needed for that fix.
 Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
 
 ---
@@ -9,14 +12,15 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
 
 - **World scale:** 1 Bssembler world unit = 512 SM64 units. All SM64 positions
   (`levels/bob/...` decomp source, collision, ROM-extracted data) convert identically:
-  - `world = sm64 / 512`
-  - `Q8.8 raw = round(sm64 / 2)` (because `raw = world * 256`)
-- Y is up. No X mirror.
+  - source SM64 coordinate -> Bssembler world: X mirrored `worldX = -sm64X / 512`, `worldY = sm64Y / 512`, `worldZ = sm64Z / 512`
+  - `Q8.8 raw = round(sm64 / 2)` per axis; X is negated **after** rounding (`rawX = -q`, with `-0` normalized to `0`) to avoid half-unit asymmetry at odd coordinates.
+- **Handedness (v2):** SM64 is right-handed, Bssembler's camera/projection is left-handed. The import correction mirrors X once at the final integer/byte boundary for geometry vertices, collision vertices (placed collision transforms stay source-space then quantize + mirror X), placements, trajectories, spawn records, probes, markers and fixed cameras. Mesh front winding and collision `v1/v2` order are inverted under the mirror; two-sided materials still emit both windings. Y is up.
 - **Angles:** SM64 level script and macro yaw values are in degrees.
-  - Bssembler byte angle = `Math.round(deg * 256 / 360) & 255`
-  - Equivalently for a 16-bit SM64 full-turn angle `a`: `(a >> 8) & 255`.
-  - Bssembler yaw 0 looks along +Z, increasing yaw turns toward +X.
-- **Decomp mesh conversion (frozen from prototype):**
+  - Source byte angle = `Math.round(deg * 256 / 360) & 255`
+  - Mirrored Bssembler yaw byte = `(-sourceByte) & 255`
+  - `yawDegrees` metadata is `yawByte * 360 / 256`; source degrees/bytes are retained separately where recorded.
+  - Bssembler yaw 0 looks along +Z, increasing yaw turns toward +X; because world X is mirrored, authored yaws are negated.
+- **Decomp mesh conversion (v2 handedness-corrected; originally frozen from prototype):**
   - Source is the decomp level geometry in `levels/bob/areas/1/{1..6}/model.inc.c`
     (vertex/display-list data) with layer/display-list bindings from
     `levels/bob/areas/1/geo.inc.c` and `levels/bob/leveldata.c`. The retired DAE/PNG
@@ -36,14 +40,13 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
       untextured `MESHDEF` for other sources.
     - `G_CC_MODULATEIA` (IA16 `generic_0900B000`, soft shadow): excluded from the MVP map
       (34 tris; the only non-binary alpha in the map).
-  - Scale positions `src / 2` into raw Q8.8 (same as `sm64 / 512` world).
+  - Scale positions into raw Q8.8 with v2 X mirroring: `rawX = -round(srcX / 2)` (with `-0` normalized to `0`), `rawY = round(srcY / 2)`, `rawZ = round(srcZ / 2)` (same `sm64 / 512` world scale on Y/Z).
   - UVs: SM64 `tc` is s10.5 (1 texel = 32), Bssembler UV is Q12.4 (1 texel = 16), so
-    `raw = round(tc / 2) & 0xffff`. Both SM64 and Bssembler textures are top-down:
+    `raw = round(tc / 2)` stored as a two's-complement `u16` word. Both SM64 and Bssembler textures are top-down:
     **no V flip**. For textures drawn with `G_TX_CLAMP` (map slots: `generic_09009800`
     and `bob/4` clamp S), clamp the corner raw coord to `[0, (width-1)*16]` /
-    `[0, (height-1)*16]`; otherwise wrap.
-  - Reverse triangle winding (`(a,b,c) -> (a,c,b)`) for `G_CULL_BACK` faces; for
-    two-sided materials (culling off) emit both windings so both faces render.
+    `[0, (height-1)*16]`; otherwise wrap. UVs are decoded signed (`signed16(raw) / 16`); negative values wrap through the texture mask.
+  - Triangle winding: under v2 X mirroring, SM64 triangle `(a,b,c)` maps to Bssembler front `(a,b,c)` for `G_CULL_BACK` faces (the unmirrored conversion was `(a,c,b)`); for two-sided materials (culling off) emit both windings so both faces render. Collision triangles swap `v1/v2` to preserve normals/facing.
   - Textured mesh shading uses Bssembler's flat engine lighting, not SM64 per-vertex
     colors; untextured `MESHDEF` triangles carry baked RGB (fidelity tradeoff). Shading
     smoothness is recorded in the manifest but not used to split slots.
@@ -85,8 +88,9 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
     (`rgb(119, 158, 253)` -> `scene(0, 3072, 6144, 128, 238, 65)` ->
     `fog(160, 160, 160, 2149, 15000)` -> map slots 0-16 -> `mshow`).
   - `bobomb_map_spawn.bs`: same renderer with the fixed **spawn** camera
-    `scene(62464, 896, 3328, 96, 0, 65)` (signed raw `(-3072, 896, 3328)` = world
-    `(-12, 3.5, 13)`, yaw 96, pitch 0, fov 65); differs from overview only in view label
+    `scene(35840, 896, 3328, 160, 0, 65)` (signed raw `(3072, 896, 3328)` = world
+    `(12, 3.5, 13)`, yaw 160, pitch 0, fov 65; source SM64 view `(-12,3.5,13)`, yaw 96
+    mirrored for the left-handed projection); differs from overview only in view label
     + scene line.
   - `bobomb_collision_probe.bs`: Stage 4 probe loader. Loads geometry (bank 1 at 2048)
     and collision (bank 2 at 31,232), defines all 7 collision sets with `COLDEF`, emits
@@ -102,7 +106,7 @@ Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
     byte values via `ret16`/`out`: the 8 header bytes plus the 10-byte records for spawn
     (index 0), the 8 red coins (indices 30..37), and the hidden red-coin star (index
     111). Compiles to 1,015 B.
-  - `bobomb_map.manifest.json` (schema version 4): slot audit, per-model bounds, legacy
+  - `bobomb_map.manifest.json` (schema version 5, `coordinateSystem.xMirrored: true` + `handednessCorrection`): slot audit, per-model bounds, legacy
     `models[0].world` metadata, addresses, sizes, budget and hashes, `sky`, `fog`,
     `cameras` (`overview`/`spawn`/`markers`), `programs`
     (`overview`/`spawn`/`probe`/`spawnProbe`/`spawnView`/`spawnMarkers`), `program`
@@ -308,35 +312,35 @@ Notes:
   then logs 42 u16 values with `OUT16`. Fixed cases (raw Q8.8 inputs, dataset id):
   | name | kind | dataset | inputs (x,y,z[,offsetY,radius]) | expected (masked u16) |
   | --- | --- | --- | --- | --- |
-  | spawn | floor | 0 | `-3279, 0, 3232` | height `0`, typeFlags `0x0029`, normal `(0,256,0)` |
-  | mountain | floor | 0 | `818, 2150, -2783` | height `2147`, typeFlags `0x2065`, normal `(0,256,0)` |
-  | fortress | floor | 0 | `-1200, 750, -2500` | height `510`, typeFlags `0x0000`, normal `(-50,250,25)` |
-  | seesaw | floor | 4 | `-1151, 500, 512` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
-  | bridge | floor | 4 | `-904, 500, 759` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
-  | ceiling | ceil | 0 | `-1377, 0, -2041` | height `320`, typeFlags `0x800B` (CLOSE_CAMERA `0x0B` + flag `0x80`), normal `(0,-256,0)` |
-  | wall_fortress | wall | 0 | `-1125, 550, -2425, 15, 40` | x `-1139`, z `-2452`, hits `1`, typeFlags `0x0028` (WALL_MISC) |
-  | wall_seesaw | wall | 4 | `-1063, 365, 424, 15, 40` | x `-1059`, z `420`, hits `1`, typeFlags `0` |
-  | wall_miss | wall | 0 | `-3279, 0, 3232, 15, 40` | x `-3279`, z `3232`, hits `0`, typeFlags `0xFFFF` |
+  | spawn | floor | 0 | `3279, 0, 3232` | height `0`, typeFlags `0x0029`, normal `(0,256,0)` |
+  | mountain | floor | 0 | `-818, 2150, -2783` | height `2147`, typeFlags `0x2065`, normal `(0,256,0)` |
+  | fortress | floor | 0 | `1200, 750, -2500` | height `510`, typeFlags `0x0000`, normal `(50,250,25)` |
+  | seesaw | floor | 4 | `1151, 500, 512` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
+  | bridge | floor | 4 | `904, 500, 759` | height `384`, typeFlags `0x0000`, normal `(0,256,0)` |
+  | ceiling | ceil | 0 | `1377, 0, -2041` | height `320`, typeFlags `0x800B` (CLOSE_CAMERA `0x0B` + flag `0x80`), normal `(0,-256,0)` |
+  | wall_fortress | wall | 0 | `1125, 550, -2425, 15, 40` | x `1139`, z `-2452`, hits `1`, typeFlags `0x0028` (WALL_MISC) |
+  | wall_seesaw | wall | 4 | `1063, 365, 424, 15, 40` | x `1059`, z `420`, hits `1`, typeFlags `0` |
+  | wall_miss | wall | 0 | `3279, 0, 3232, 15, 40` | x `3279`, z `3232`, hits `0`, typeFlags `0xFFFF` |
   Heights are Q8.8 raw (world = raw / 256; SM64-equivalent = raw × 2); the probe values
   match the quantized collision semantics exactly and differ from the original unquantized
   SM64 decomp floor by at most 1 SM64 unit at the five floor points.
 - RAM/RAM budget (Stages 4-5): geometry payload 29,040 B at 2,048 (ends 31,088);
   collision package 12,796 B at `collisionBase = align256(31088) = 31,232` (ends
   44,028); spawn package 1,372 B at `spawnBase = align256(44028) = 44,032` (ends
-  45,404). Program sizes: overview 886 B, map spawn view 887 B, collision probe 456 B,
+  45,404). Program sizes (v2 correction): overview 886 B, map spawn view 884 B, collision probe 456 B,
   spawn probe 1,015 B, marker view 886 B, marker overlay 447 B (largest 1,015 B, all
   below the 2,048 B payload base with 256 B gap); required RAM = 45,404 + 4,096 reserve
   = **49,500 / 65,536 B**, headroom **16,036 B**. No slot changes (20/32 mesh slots
   remain). BSROM uses 4 banks: bank 0 textures 31,624 B, bank 1 geometry 29,040 B,
   bank 2 collision 12,796 B, bank 3 spawn 1,372 B (101,221 B total, SHA-256
-  `748b8ed8a0032d7cee671bbb2c7a1ed2eebbbcdb0a0aab26db7a2a888be6b00e`). Live
+  `d25db535eb778697eff2cfefba31e06d4fe61655e6e25736744e998dc64e14ef` under v2 correction). Live
   verification `tools/verify-bobomb-collision.mjs` passes 39 checks; Stage 5 live
   verification is `tools/verify-bobomb-spawn.mjs`.
 
 ### Spawn table (BSROM bank 3 + RAM, Stage 5 finalized)
 
 - Package `BSPN` v1, **1,372 B total**, SHA-256
-  `9be4576241e4362b6e617587907bd1fc623082c34e7171f6a906e4c1f5989779`, stored as BSROM bank
+  `0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a` (v2 correction; source baseline was `9be45762...`), stored as BSROM bank
   3 offset 0 and loaded to RAM `spawnBase = 44,032` with `romb(3)`/`ipt16`.
 - Header **8 B** (little-endian): bytes 0-3 ASCII `BSPN`; byte 4 version `1`; byte 5
   reserved `0`; bytes 6-7 u16 record count (`136`).
@@ -345,13 +349,13 @@ Notes:
   scripted `OBJECT`/`OBJECT_WITH_ACTS` in `script.c` order, indices 119-135 special
   bubble trees in `collision.inc.c` order.
   - `+0` u8 `type` (object type ID from section 4)
-  - `+1` u8 `yaw` (Bssembler byte yaw = `round(deg*256/360) & 255`)
+  - `+1` u8 `yaw` (Bssembler byte yaw = `(-round(deg*256/360)) & 255` after v2 mirroring)
   - `+2` u8 `act` (resolved act bitmask: `0x1F` for `OBJECT`/macro records, `0x3F` for
     `ALL_ACTS` and derived spawn/special records; manifest lists effective acts 1-6)
   - `+3` u8 `param` (SM64 `oBhvParams2ndByte`: for scripted objects bits 16-23 of the
     resolved `bhvParam`; for macro objects the effective low byte after SM64's preset
     parameter substitution; derived spawn uses `WARP_NODE_0A` = 10)
-  - `+4` i16 LE x, `+6` i16 LE y, `+8` i16 LE z (Q8.8 raw, `round(sm64 / 2)`).
+  - `+4` i16 LE x, `+6` i16 LE y, `+8` i16 LE z (Q8.8 raw; X mirrored after rounding under v2 correction, Y/Z `round(sm64 / 2)`).
 - Trailer **4 B** ASCII `BEND` so BSROM trailing-zero trimming never shortens bank 3.
 - **Correction from the Stage 0 sketch:** the plan pencilled in 8-byte records, but four
   metadata bytes plus three i16 coordinates require **10 bytes**; Stage 5 freezes the
@@ -377,8 +381,8 @@ Notes:
 
 - **Objective:** Act 1, red coin star only.
 - Collect all 8 red coins (`macro_red_coin` placements) -> `HIDDEN_RED_COIN_STAR`
-  spawns the star at SM64 `(-6000, 1000, 2400)` = world
-  `(-11.71875, 1.953125, 4.6875)` (raw Q8.8 `(-3000, 500, 1200)`), collect it to clear.
+  spawns at SM64 source `(-6000, 1000, 2400)`; in v2 Bssembler world this is
+  `(11.71875, 1.953125, 4.6875)` (raw Q8.8 `(3000, 500, 1200)`), collect it to clear.
   (The earlier Stage 0 note mistakenly listed raw y=2000; the frozen `sm64 / 2` rule
   gives raw y=500.)
 - Deferred: King Bob-omb, Koopa, other stars/acts, most NPC dialogs, soft shadow.

@@ -231,13 +231,13 @@ Options:
     // Alpha slots 15/16: two-sided, keyed texels leave holes; diff bboxes define
     // the reference regions for the fence/gate layer in each fixed view.
     const inBox = (bbox, minx, miny, maxx, maxy) => !!bbox && bbox[0] >= minx && bbox[1] >= miny && bbox[2] <= maxx && bbox[3] <= maxy;
-    check(ov.alpha.slot15.n > 0 && inBox(ov.alpha.slot15.bbox, 130, 75, 170, 115), 'overview: alpha slot 15 opaque texels inside expected region', ov.alpha.slot15);
+    check(ov.alpha.slot15.n > 0 && inBox(ov.alpha.slot15.bbox, 90, 80, 120, 110), 'overview: alpha slot 15 opaque texels inside expected region', ov.alpha.slot15);
     check(ov.alpha.slot15.fill > 0.03 && ov.alpha.slot15.fill < 0.6, 'overview: alpha slot 15 has keyed holes (sparse fill)', ov.alpha.slot15.fill);
-    check(ov.alpha.slot16.n > 0 && inBox(ov.alpha.slot16.bbox, 30, 75, 255, 215), 'overview: alpha slot 16 opaque texels inside expected region', ov.alpha.slot16);
+    check(ov.alpha.slot16.n > 0 && inBox(ov.alpha.slot16.bbox, 0, 95, 190, 205), 'overview: alpha slot 16 opaque texels inside expected region', ov.alpha.slot16);
     check(ov.alpha.slot16.fill > 0 && ov.alpha.slot16.fill < 0.25, 'overview: alpha slot 16 has keyed holes (sparse fill)', ov.alpha.slot16.fill);
     check(ov.alpha.both.n >= Math.max(ov.alpha.slot15.n, ov.alpha.slot16.n) && ov.alpha.both.n <= ov.alpha.slot15.n + ov.alpha.slot16.n, 'overview: combined alpha diff bounded by slot diffs', ov.alpha.both.n);
 
-    check(sp.alpha.slot15.n > 0 && inBox(sp.alpha.slot15.bbox, 175, 120, 255, 150), 'spawn: alpha slot 15 opaque texels inside expected region', sp.alpha.slot15);
+    check(sp.alpha.slot15.n > 0 && inBox(sp.alpha.slot15.bbox, 0, 125, 75, 145), 'spawn: alpha slot 15 opaque texels inside expected region', sp.alpha.slot15);
     check(sp.alpha.slot15.fill > 0.2 && sp.alpha.slot15.fill < 0.85, 'spawn: alpha slot 15 has keyed holes (partial fill)', sp.alpha.slot15.fill);
     check(sp.alpha.slot16.n > 0 && inBox(sp.alpha.slot16.bbox, 0, 115, 255, 225), 'spawn: alpha slot 16 opaque texels inside expected region', sp.alpha.slot16);
     check(sp.alpha.slot16.fill > 0 && sp.alpha.slot16.fill < 0.25, 'spawn: alpha slot 16 has keyed holes (sparse fill)', sp.alpha.slot16.fill);

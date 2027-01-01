@@ -46,15 +46,15 @@ export const PLAY_KEY_CODES = Object.freeze({
   telemetry: 80,   // P
 });
 
-// Documented controls (held vs edge-triggered). Left/Right orbit matches the
-// arena demo direction: Left adds +2 byte yaw, Right subtracts 2 (adds 254).
+// Documented controls (held vs edge-triggered). Bssembler's left-handed view
+// turns screen-right for +yaw: Left subtracts 2 (adds 254), Right adds +2.
 export const PLAY_CONTROLS = Object.freeze([
   { keys: 'W', codes: [87], action: 'walk forward (camera-relative)', mode: 'held' },
   { keys: 'S', codes: [83], action: 'walk backward (camera-relative)', mode: 'held' },
   { keys: 'A', codes: [65], action: 'strafe left (camera-relative)', mode: 'held' },
   { keys: 'D', codes: [68], action: 'strafe right (camera-relative)', mode: 'held' },
-  { keys: 'Left', codes: [37], action: 'orbit camera yaw +2 per frame', mode: 'held' },
-  { keys: 'Right', codes: [39], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' },
+  { keys: 'Left', codes: [37], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' },
+  { keys: 'Right', codes: [39], action: 'orbit camera yaw +2 per frame', mode: 'held' },
   { keys: 'Space', codes: [32], action: 'jump when grounded', mode: 'edge' },
   { keys: 'R', codes: [82], action: 'respawn at spawn record (+1 respawn counter)', mode: 'edge' },
   { keys: 'P', codes: [80], action: 'OUT16 debug telemetry (8 values)', mode: 'edge' },
@@ -402,12 +402,12 @@ export function buildPlayProgram(options) {
   out('cpy(krst, oldrst)');
   out('');
 
-  comment('--- camera orbit (held): Left +2 yaw bytes, Right -2 yaw bytes (add 254) ---');
+  comment('--- camera orbit (held): Left -2 yaw bytes (add 254), Right +2 yaw bytes ---');
   out('eql(kleft, 0, to:no_orbit_l)');
-  out('add(camYaw, 2, camYaw)');
+  out('add(camYaw, 254, camYaw)');
   lbl('no_orbit_l');
   out('eql(kright, 0, to:no_orbit_r)');
-  out('add(camYaw, 254, camYaw)');
+  out('add(camYaw, 2, camYaw)');
   lbl('no_orbit_r');
   out('');
 

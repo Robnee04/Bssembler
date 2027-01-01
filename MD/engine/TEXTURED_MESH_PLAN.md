@@ -4,6 +4,8 @@ Status: Stages 0-5 complete
 Baseline: `meshEditor/` + Mesh Builder link/docs at commit `d4455d6`
 Target: proper per-pixel textured meshes in Bssembler (`MESH` / `MSHOW` renderer) and texture/UV authoring tools in the Mesh Builder (`meshEditor/`).
 
+> Update (2027-01-01): Q12.4 UV words are now decoded as **signed** two's-complement values (`signed16(raw) / 16`) in `TEXPOLY`, `TEXMESHDEF` and the Mesh Builder preview, fixing triangles with negative SM64 UVs. Plan-era notes below that call Q12.4 UVs unsigned describe the original Stage 0 layout; the on-disk `u16` word/table layout is unchanged.
+
 > Working-tree warning: as of this writing the repo has unrelated uncommitted work in
 > `codegen.js`, `emulator.js`, `index.html`, `index.js`, `parser.js`, `sketch.js`, `style.css`
 > (debugger work), plus untracked `MD/tooling/TOOLING_ROADMAP.md`. Do not revert or overwrite those.

@@ -403,7 +403,7 @@
               <li>Front faces are counter-clockwise viewed from outside; back faces are culled.</li>
               <li><span class="mono">MESH</span> rotates roll (Z), then pitch (X), then yaw (Y); angles are byte angles (0-255 = one turn).</li>
               <li>Flat shading uses the fixed light (-0.35, 0.80, -0.45); near plane is 0.0625.</li>
-              <li>Textured mesh (<span class="mono">TEXMESHDEF</span>): adds a UV table of 12 bytes per triangle (six <span class="mono">u16</span> little-endian Q12.4 values, 16 = 1 texel) plus a texture bank and offset. Textured faces use the same lighting shade on the texture palette; UVs wrap with a bitmask.</li>
+              <li>Textured mesh (<span class="mono">TEXMESHDEF</span>): adds a UV table of 12 bytes per triangle (six <span class="mono">u16</span> little-endian signed two's-complement Q12.4 values, 16 = 1 texel) plus a texture bank and offset. Textured faces use the same lighting shade on the texture palette; UVs wrap with a bitmask.</li>
               <li>Textures are TEXPOLY blocks in a ROM bank: 8-byte header (mode 0-3 = 1/2/4/8 bpp, bit 7 = color-key enabled, byte 3 = key palette index), RGB palette, then MSB-first packed pixels (1 byte per texel at 8 bpp). Export the ROM image (.bsrom) and import it in Bssembler before compiling/running a textured program.</li>
               <li>The preview runs the same software rasterizer math as the emulator, in Q8.8 with the same light and culling.</li>
             </ul>

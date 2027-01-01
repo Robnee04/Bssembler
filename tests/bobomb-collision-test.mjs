@@ -111,16 +111,17 @@ const DATASET_SPECS = Object.freeze([
   { id: 5, name: 'grate_placed', kind: 'placed', flags: 1, symbol: 'bob_seg7_collision_gate', sourceKey: 'grate', placementKey: 'grate' },
   { id: 6, name: 'chain_chomp_gate_placed', kind: 'placed', flags: 1, symbol: 'bob_seg7_collision_chain_chomp_gate', sourceKey: 'chain', placementKey: 'chain' },
 ]);
+// v2 handedness correction: probe inputs are mirror-world Q8.8 (source X negated).
 const PROBE_CASES = Object.freeze([
-  { name: 'spawn', kind: 'floor', datasetId: 0, inputs: { x: -3279, y: 0, z: 3232 } },
-  { name: 'mountain', kind: 'floor', datasetId: 0, inputs: { x: 818, y: 2150, z: -2783 } },
-  { name: 'fortress', kind: 'floor', datasetId: 0, inputs: { x: -1200, y: 750, z: -2500 } },
-  { name: 'seesaw', kind: 'floor', datasetId: 4, inputs: { x: -1151, y: 500, z: 512 } },
-  { name: 'bridge', kind: 'floor', datasetId: 4, inputs: { x: -904, y: 500, z: 759 } },
-  { name: 'ceiling', kind: 'ceil', datasetId: 0, inputs: { x: -1377, y: 0, z: -2041 } },
-  { name: 'wall_fortress', kind: 'wall', datasetId: 0, inputs: { x: -1125, y: 550, z: -2425, offsetY: 15, radius: 40 } },
-  { name: 'wall_seesaw', kind: 'wall', datasetId: 4, inputs: { x: -1063, y: 365, z: 424, offsetY: 15, radius: 40 } },
-  { name: 'wall_miss', kind: 'wall', datasetId: 0, inputs: { x: -3279, y: 0, z: 3232, offsetY: 15, radius: 40 } },
+  { name: 'spawn', kind: 'floor', datasetId: 0, inputs: { x: 3279, y: 0, z: 3232 } },
+  { name: 'mountain', kind: 'floor', datasetId: 0, inputs: { x: -818, y: 2150, z: -2783 } },
+  { name: 'fortress', kind: 'floor', datasetId: 0, inputs: { x: 1200, y: 750, z: -2500 } },
+  { name: 'seesaw', kind: 'floor', datasetId: 4, inputs: { x: 1151, y: 500, z: 512 } },
+  { name: 'bridge', kind: 'floor', datasetId: 4, inputs: { x: 904, y: 500, z: 759 } },
+  { name: 'ceiling', kind: 'ceil', datasetId: 0, inputs: { x: 1377, y: 0, z: -2041 } },
+  { name: 'wall_fortress', kind: 'wall', datasetId: 0, inputs: { x: 1125, y: 550, z: -2425, offsetY: 15, radius: 40 } },
+  { name: 'wall_seesaw', kind: 'wall', datasetId: 4, inputs: { x: 1063, y: 365, z: 424, offsetY: 15, radius: 40 } },
+  { name: 'wall_miss', kind: 'wall', datasetId: 0, inputs: { x: 3279, y: 0, z: 3232, offsetY: 15, radius: 40 } },
 ]);
 
 // -------------------------------------------------------------- independent parsers
@@ -249,6 +250,11 @@ function transformVertexIndependent(v, p) {
 }
 function quantizeIndependent(v) {
   return Math.round(v / 2);
+}
+// v2 handedness correction mirrors world X after quantization (normalize -0).
+function quantizeMirroredXIndependent(v) {
+  const q = quantizeIndependent(v);
+  return q === 0 ? 0 : -q;
 }
 
 function parseBsromText(text) {
@@ -699,7 +705,7 @@ async function main() {
     eq(bsromTextA, bsromTextB, 'two runs produce byte-identical BSROM');
     eq(overviewA, overviewB, 'two runs produce byte-identical overview script');
     eq(spawnA, spawnB, 'two runs produce byte-identical spawn script');
-    eq(m.version, 4, 'manifest version 4');
+    eq(m.version, 5, 'manifest version 5');
     eq(m.schema, 'bssembler-bobomb-map-manifest', 'manifest schema');
     eq(m.files.probeBs, 'bobomb_collision_probe.bs', 'manifest files.probeBs');
     eq(probeTextA, resA.probeScript, 'returned probe script matches file');
@@ -854,13 +860,19 @@ async function main() {
       const parsed = parsedByKey[spec.sourceKey];
       const p = spec.placementKey ? placements[spec.placementKey] : null;
       const worldVerts = parsed.vertices.map((v) => (p ? transformVertexIndependent(v, p) : v));
-      const vertices = worldVerts.map((v) => [quantizeIndependent(v[0]), quantizeIndependent(v[1]), quantizeIndependent(v[2])]);
+      const vertices = worldVerts.map((v) => [
+        quantizeMirroredXIndependent(v[0]),
+        quantizeIndependent(v[1]),
+        quantizeIndependent(v[2]),
+      ]);
       const triangles = [];
       for (const g of parsed.groups) {
         usedTypeCodes.add(g.type);
         for (const t of g.triangles) {
+          // Mirroring X reverses winding; the payload swaps v1/v2 so the
+          // mirrored world keeps the source surface orientation/normals.
           triangles.push({
-            v0: t.v0, v1: t.v1, v2: t.v2,
+            v0: t.v0, v1: t.v2, v2: t.v1,
             type: g.type,
             flags: EXPECTED_GAMEPLAY_FLAGS[g.type],
           });
@@ -1027,7 +1039,7 @@ async function main() {
     const byName = Object.fromEntries(probeCasesComputed.map((c) => [c.name, c]));
     eqJson(byName.spawn.expected, [0, 0x0029, 0, 256, 0], 'spawn floor scratch values');
     eqJson(byName.mountain.expected, [2147, 0x2065, 0, 256, 0], 'mountain floor scratch values');
-    eqJson(byName.fortress.expected, [510, 0, 65486, 250, 25], 'fortress floor scratch values');
+    eqJson(byName.fortress.expected, [510, 0, 50, 250, 25], 'fortress floor scratch values');
     eq(byName.seesaw.res.heightRaw, 384, 'seesaw floor heightRaw 384');
     eq(byName.bridge.res.heightRaw, 384, 'bridge floor heightRaw 384');
     eq(byName.seesaw.res.typeFlags, 0, 'seesaw floor typeFlags 0');
@@ -1036,15 +1048,15 @@ async function main() {
     eq(byName.ceiling.res.nyRaw, -256, 'ceiling nyRaw -256');
     eq(byName.ceiling.res.typeFlags, 0x800b, 'ceiling CLOSE_CAMERA type/flags 0x800b');
     eq(byName.ceiling.res.type, 0x0b, 'ceiling surface type CLOSE_CAMERA');
-    eq(byName.wall_fortress.res.xRaw, -1139, 'wall_fortress pushed xRaw');
+    eq(byName.wall_fortress.res.xRaw, 1139, 'wall_fortress pushed xRaw');
     eq(byName.wall_fortress.res.zRaw, -2452, 'wall_fortress pushed zRaw');
     eq(byName.wall_fortress.res.hitCount, 1, 'wall_fortress hit count');
     eq(byName.wall_fortress.res.typeFlags, 0x28, 'wall_fortress typeFlags WALL_MISC');
-    eq(byName.wall_seesaw.res.xRaw, -1059, 'wall_seesaw pushed xRaw');
+    eq(byName.wall_seesaw.res.xRaw, 1059, 'wall_seesaw pushed xRaw');
     eq(byName.wall_seesaw.res.zRaw, 420, 'wall_seesaw pushed zRaw');
     eq(byName.wall_seesaw.res.hitCount, 1, 'wall_seesaw hit count');
     eq(byName.wall_seesaw.res.typeFlags, 0, 'wall_seesaw typeFlags default');
-    eq(byName.wall_miss.res.xRaw, -3279, 'wall_miss leaves xRaw');
+    eq(byName.wall_miss.res.xRaw, 3279, 'wall_miss leaves xRaw');
     eq(byName.wall_miss.res.zRaw, 3232, 'wall_miss leaves zRaw');
     eq(byName.wall_miss.res.hitCount, 0, 'wall_miss hit count 0');
     eq(byName.wall_miss.res.typeFlags, 0xffff, 'wall_miss typeFlags sentinel');
@@ -1062,8 +1074,8 @@ async function main() {
     eq((probeTextA.match(/^colceil\(/gm) || []).length, 1, 'probe has 1 colceil call');
     eq((probeTextA.match(/^colwall\(/gm) || []).length, 3, 'probe has 3 colwall calls');
     eq((probeTextA.match(/^out16\(/gm) || []).length, 42, 'probe has 42 out16 calls');
-    ok(probeTextA.includes('colfloor(0, 62257u16, 0u16, 3232u16, r0, r1, r2, r3, r4)\n'), 'probe masks negative inputs as unsigned u16');
-    ok(probeTextA.includes('colwall(0, 64411u16, 550u16, 63111u16, 15u16, 40u16, r0, r1, r2, r3)\n'), 'probe emits wall query inputs and 4 outputs');
+    ok(probeTextA.includes('colfloor(0, 64718u16, 2150u16, 62753u16, r0, r1, r2, r3, r4)\n'), 'probe masks negative inputs as unsigned u16');
+    ok(probeTextA.includes('colwall(0, 1125u16, 550u16, 63111u16, 15u16, 40u16, r0, r1, r2, r3)\n'), 'probe emits wall query inputs and 4 outputs');
     ok(probeTextA.endsWith('loc:idle\nsyn()\njmp(to:idle)\next()\n'), 'probe ends with 30fps idle syn loop and ext');
     ok(!/^\s*(?:colfloor|colceil|colwall|out16)\(/m.test(probeTextA.slice(probeTextA.indexOf('loc:idle'))), 'probe has no probes after idle loop');
     for (const [i, line] of lines.entries()) {
@@ -1231,8 +1243,8 @@ async function main() {
     for (let dx = -80; dx <= 80; dx += 40) {
       for (let dz = -80; dz <= 80; dz += 40) {
         for (const [dsId, baseX, baseY, baseZ] of [
-          [0, -1125, 550, -2425],
-          [4, -1063, 365, 424],
+          [0, 1125, 550, -2425],
+          [4, 1063, 365, 424],
         ]) {
           const x = baseX + dx, z = baseZ + dz;
           const a = Collision.findWall(builtDatasets[dsId], x, baseY, z, 15, 40);
@@ -1271,38 +1283,41 @@ async function main() {
         : c.kind === 'ceil'
           ? Collision.findCeil(builtDatasets[c.datasetId], inp.x, inp.y, inp.z)
           : Collision.findWall(builtDatasets[c.datasetId], inp.x, inp.y, inp.z, inp.offsetY, inp.radius);
+      // Unmirror the query X back into the source SM64 right-handed world for
+      // the decomp-derived reference geometry and normals.
+      const refX = -inp.x;
       const ref = c.kind === 'floor'
-        ? decompRefs[c.datasetId].findFloor(inp.x, inp.y, inp.z)
+        ? decompRefs[c.datasetId].findFloor(refX, inp.y, inp.z)
         : c.kind === 'ceil'
-          ? decompRefs[c.datasetId].findCeil(inp.x, inp.y, inp.z)
-          : decompRefs[c.datasetId].findWall(inp.x, inp.y, inp.z, inp.offsetY, inp.radius);
+          ? decompRefs[c.datasetId].findCeil(refX, inp.y, inp.z)
+          : decompRefs[c.datasetId].findWall(refX, inp.y, inp.z, inp.offsetY, inp.radius);
       if (c.kind === 'floor') {
         ok(actual.hit === ref.hit, `decomp probe ${c.name}: hit existence`);
         ok(actual.type === ref.type, `decomp probe ${c.name}: same surface type (actual 0x${actual.type.toString(16)}, ref 0x${ref.type.toString(16)})`);
         const diff = Math.abs(actual.heightRaw * 2 - ref.heightSm64);
         ok(diff <= 1.5, `decomp probe ${c.name}: floor height within 1.5 SM64 units (diff ${diff}, actual ${actual.heightRaw * 2}, ref ${ref.heightSm64})`);
         ok(
-          Math.abs(actual.nx - ref.nx) <= 0.02 &&
+          Math.abs(actual.nx + ref.nx) <= 0.02 &&
           Math.abs(actual.ny - ref.ny) <= 0.02 &&
           Math.abs(actual.nz - ref.nz) <= 0.02,
-          `decomp probe ${c.name}: floor normal within 0.02`
+          `decomp probe ${c.name}: floor normal within 0.02 (mirrored nx)`
         );
       } else if (c.kind === 'ceil') {
         ok(actual.hit === ref.hit, 'decomp probe ceiling: hit existence');
         ok(actual.type === ref.type, `decomp probe ceiling: same surface type (actual 0x${actual.type.toString(16)}, ref 0x${ref.type.toString(16)})`);
         const diff = Math.abs(actual.heightRaw * 2 - ref.heightSm64);
-        ok(diff <= 0.1, `decomp probe ceiling: height within 0.1 SM64 units (diff ${diff}, actual ${actual.heightRaw * 2}, ref ${ref.heightSm64})`);
+        ok(diff <= 0.1, 'decomp probe ceiling: height within 0.1 SM64 units (diff ' + diff + ', actual ' + (actual.heightRaw * 2) + ', ref ' + ref.heightSm64 + ')');
         ok(
-          Math.abs(actual.nx - ref.nx) <= 0.02 &&
+          Math.abs(actual.nx + ref.nx) <= 0.02 &&
           Math.abs(actual.ny - ref.ny) <= 0.02 &&
           Math.abs(actual.nz - ref.nz) <= 0.02,
-          'decomp probe ceiling: normal within 0.02'
+          'decomp probe ceiling: normal within 0.02 (mirrored nx)'
         );
       } else {
         ok((actual.hitCount > 0) === (ref.hitCount > 0), `decomp probe ${c.name}: same wall hit existence`);
         ok(actual.type === ref.type, `decomp probe ${c.name}: same wall surface type (actual 0x${actual.type.toString(16)}, ref 0x${ref.type.toString(16)})`);
         if (actual.hitCount > 0 && ref.hitCount > 0) {
-          const dxSm64 = Math.abs(actual.xRaw * 2 - ref.xSm64);
+          const dxSm64 = Math.abs(actual.xRaw * 2 + ref.xSm64);
           const dzSm64 = Math.abs(actual.zRaw * 2 - ref.zSm64);
           ok(dxSm64 <= 2.0 && dzSm64 <= 2.0, `decomp probe ${c.name}: wall push within 2 SM64 units (dx ${dxSm64}, dz ${dzSm64})`);
         }

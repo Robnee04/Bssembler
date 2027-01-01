@@ -8,7 +8,7 @@
  * - independent macro preset table / behavior param resolution
  * - BSPN v1 bank 3 package layout (136 records), roundtrip helpers and rejections
  * - manifest structure/world summaries, legacy models[0].world metadata
- * - BSROM 4-bank layout and hashes
+ * - BSROM 4-bank layout and hashes (v2 handedness correction: mirrored X and yaw)
  * - spawn probe script/expectations, marker view camera/overlay/projection/budget
  */
 'use strict';
@@ -122,29 +122,29 @@ const EXPECTED_PATHS_FILES = Object.freeze({
   manifest: 'bobomb_map.manifest.json',
 });
 
-// Frozen hashes for the current decomp + supplied US ROM (Stage 5 contract).
+// Contract hashes for the current decomp + supplied US ROM under the v2 handedness correction.
 const EXPECTED = Object.freeze({
   romSha1: '9bef1128717f958171a4afac3ed78ee2bb4e86ce',
-  // unchanged Stage 2-4 outputs
-  payloadSha256: 'd04f0388ccbad945f41c2aa2c59076eb5cb200b5396362163adfbc8201886fde',
+  // Layout outputs under the v2 handedness correction (texture bank 0 unchanged)
+  payloadSha256: '21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0',
   bank0Sha256: '6809387bd7cc2627cb539644bdfccb287c464da133d72ec248438ac942f5e2fa',
-  bank1Sha256: 'd04f0388ccbad945f41c2aa2c59076eb5cb200b5396362163adfbc8201886fde',
-  bank2Sha256: '9753a8349b66559cd9cd5e77d96c152ace86198a1a0b0551ac1330e79d60ff35',
+  bank1Sha256: '21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0',
+  bank2Sha256: '892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73',
   overviewScriptSha256: '092549295e9321840eeef86dda0d5153c8f56ac6aeaf0eea0a4514164d8b428e',
   overviewCompiledSha256: 'e1725ed721240d87382c6a1b07c18b4d5cac573a33a16b3dc49d79380cacc6e9',
-  spawnScriptSha256: '172988ed4b5c8506431a0e53c5e12502de80840297bc27af7c271b15f19ac5b8',
-  spawnCompiledSha256: 'de76d4680b325a36913ffc4666cd37199d861f18554ac29b644c24730ea2078c',
-  probeScriptSha256: '7a72037bc7d6b87684456427639f8553e67b88473c2285f7b01e4f09e546c45a',
-  probeCompiledSha256: '2fdb7ab342cc5dcf4c3c5bc536fe184ba9aaf340d9ea1de092da406b7b5a0244',
-  // Stage 5 frozen outputs
-  spawnPackageSha256: '9be4576241e4362b6e617587907bd1fc623082c34e7171f6a906e4c1f5989779',
-  bsromSha256: '748b8ed8a0032d7cee671bbb2c7a1ed2eebbbcdb0a0aab26db7a2a888be6b00e',
+  spawnScriptSha256: 'd6f0f4c304e7a73c32dac454557b716a6dd9e1286622bdc6fe41635d32846fcd',
+  spawnCompiledSha256: 'fbd59a62e16cfc8ec98e15d8085c3d18a47fd5bc8720feb72038c95900da8574',
+  probeScriptSha256: '48e9a82af2f49520bd0731b41af73bd4ec615575f6a39ba737154c7dbe254547',
+  probeCompiledSha256: 'a78a8bef46ea1eb0aeccfce601cbd0eedf31a6d4e695ab6c6f1ff685b3aa51e7',
+  // Stage 5 outputs regenerated with the v2 handedness correction
+  spawnPackageSha256: '0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a',
+  bsromSha256: 'd25db535eb778697eff2cfefba31e06d4fe61655e6e25736744e998dc64e14ef',
   spawnProbeScriptSha256: 'a41ab08e5389b2a82c529adea856eb449c7f813022fffbb25a20ae4d1ed4fa92',
   spawnProbeCompiledSha256: '608033dc6d15ef4ebc3c3597ed2e73630ce4d0986d938d9fcf0d2e5eb32aea92',
   spawnViewScriptSha256: 'fd14b7a74238fb5afe7c8cb31c755a503c45a1563195475798dc3e47b785e7fb',
   spawnViewCompiledSha256: 'a02c8fa13223b1a0dbd55e1ce0383f055a0a0a8f3186c978644ee65c9943477e',
-  spawnMarkersScriptSha256: 'aa67dcf4eda1640d3fec2b888c87cdd6054149bcfe86ab3e3b3967151dd2bacc',
-  spawnMarkersCompiledSha256: '952cd54bf53913d7b1983cb813d7c7515fd66368c7f78a29d28b2a4634578d5c',
+  spawnMarkersScriptSha256: '29c240a4e45e9cc0abec6b68e13d6edb9f6322888e23e46344278eb1a6e97c86',
+  spawnMarkersCompiledSha256: '2967c24e9c0fb5d3edd7317f43589f96d6da866e102fe18bb654807cbe018e35',
 });
 
 // -------------------------------------------------------------- generic helpers
@@ -590,7 +590,10 @@ function parseTrajectoriesIndependent(source, ctx) {
       points.push({
         id: nums[0],
         positionSm64: [nums[1], nums[2], nums[3]],
-        positionRawQ88: [Math.round(nums[1] / 2), Math.round(nums[2] / 2), Math.round(nums[3] / 2)],
+        positionRawQ88: (() => {
+          const x = Math.round(nums[1] / 2);
+          return [x === 0 ? 0 : -x, Math.round(nums[2] / 2), Math.round(nums[3] / 2)];
+        })(),
       });
     }
     if (!ended) throw new Error(`${name}: missing TRAJECTORY_END`);
@@ -674,13 +677,15 @@ function parseBsromText(text) {
 // ------------------------------------------------- independent record builders
 
 function yawByteFor(deg) {
-  return Math.round((deg * 256) / 360) & 255;
+  const sourceByte = Math.round((deg * 256) / 360) & 255;
+  return (-sourceByte) & 255;
 }
 function yawDegreesFor(byte) {
   return (byte * 360) / 256;
 }
 function rawFor(sm64) {
-  return [Math.round(sm64[0] / 2), Math.round(sm64[1] / 2), Math.round(sm64[2] / 2)];
+  const x = Math.round(sm64[0] / 2);
+  return [x === 0 ? 0 : -x, Math.round(sm64[1] / 2), Math.round(sm64[2] / 2)];
 }
 function worldFor(raw) {
   return [raw[0] / 256, raw[1] / 256, raw[2] / 256];
@@ -760,7 +765,7 @@ function expectedProjection(camera, sm64Position) {
   const v10 = -sp * syaw, v11 = cp, v12 = -sp * cyaw;
   const v20 = cp * syaw, v21 = sp, v22 = cp * cyaw;
   const focal = 128 / Math.tan(((camera.fov * Math.PI) / 180) / 2);
-  const wx = sm64Position[0] / 512;
+  const wx = -sm64Position[0] / 512;
   const wy = sm64Position[1] / 512;
   const wz = sm64Position[2] / 512;
   const dx = wx - cx;
@@ -867,7 +872,7 @@ async function main() {
 
     // ------------------------------------------------------ shared manifest basics
     eq(m.schema, 'bssembler-bobomb-map-manifest', 'manifest schema');
-    eq(m.version, 4, 'manifest version 4');
+    eq(m.version, 5, 'manifest version 5');
     eq(m.generator, 'tools/import-bobomb-map.mjs', 'manifest generator');
     eq(m.source.rom.sha1, EXPECTED.romSha1, 'manifest ROM sha1');
     eq(m.source.rom.sha1, m.source.rom.expectedSha1, 'ROM expected sha1 matches');
@@ -876,8 +881,8 @@ async function main() {
     eq(m.coordinateSystem.worldUnitsPerSm64Unit, 1 / 512, 'world units per SM64 unit');
     eq(m.coordinateSystem.rawQ88PerSm64Unit, 0.5, 'raw Q8.8 per SM64 unit');
     eq(m.coordinateSystem.yUp, true, 'coordinate system yUp');
-    eq(m.coordinateSystem.xMirrored, false, 'coordinate system not x mirrored');
-    eq(m.coordinateSystem.angles, 'degrees -> byte = round(deg * 256 / 360) & 255', 'coordinate system angles convention');
+    eq(m.coordinateSystem.xMirrored, true, 'coordinate system x mirrored');
+    eq(m.coordinateSystem.angles, 'degrees -> source byte = round(deg * 256 / 360) & 255; mirrored yaw byte = -source byte & 255', 'coordinate system angles convention');
     eq(m.cameras.overview.fov, 65, 'overview camera fov unchanged');
     eq(m.cameras.spawn.fov, 65, 'spawn camera fov unchanged');
 
@@ -995,9 +1000,9 @@ async function main() {
     }
     const mTraj0 = m.spawnTable.trajectories[0];
     eqJson(mTraj0.points[0].positionSm64, [1535, 3839, -5561], 'trajectory path0 first SM64 point');
-    eqJson(mTraj0.points[0].positionRawQ88, [768, 1920, -2780], 'trajectory path0 first raw point');
+    eqJson(mTraj0.points[0].positionRawQ88, [-768, 1920, -2780], 'trajectory path0 first raw point (mirrored X)');
     eqJson(mTraj0.points[17].positionSm64, [-2089, 5, -24], 'trajectory path0 last SM64 point');
-    eqJson(mTraj0.points[17].positionRawQ88, [-1044, 3, -12], 'trajectory path0 last raw point (round(5/2)=3)');
+    eqJson(mTraj0.points[17].positionRawQ88, [1044, 3, -12], 'trajectory path0 last raw point (mirrored X, round(5/2)=3)');
     eqJson(m.spawnTable.trajectories[1].points[0].positionSm64, [524, 2825, -5400], 'trajectory path1 first point');
     eqJson(m.spawnTable.trajectories[2].points[35].positionSm64, [3660, 4242, -4380], 'trajectory koopa last point');
 
@@ -1238,9 +1243,9 @@ async function main() {
 
     // Explicit spawn record contract.
     const spawnP = m.placements[0];
-    eqJson([spawnP.category, spawnP.typeKey, spawnP.typeId, spawnP.yawByte, spawnP.sourceYawDegrees, spawnP.yawDegrees, spawnP.actMask, spawnP.param], ['spawn', 'SPAWN', 1, 96, 135, 135, 63, 10], 'spawn record exact metadata');
+    eqJson([spawnP.category, spawnP.typeKey, spawnP.typeId, spawnP.yawByte, spawnP.sourceYawDegrees, spawnP.yawDegrees, spawnP.actMask, spawnP.param], ['spawn', 'SPAWN', 1, 160, 135, 225, 63, 10], 'spawn record exact metadata');
     eqJson(spawnP.positionSm64, [-6558, 0, 6464], 'spawn record SM64 position');
-    eqJson(spawnP.positionRawQ88, [-3279, 0, 3232], 'spawn record raw Q8.8 position');
+    eqJson(spawnP.positionRawQ88, [3279, 0, 3232], 'spawn record raw Q8.8 position');
     eq(spawnP.param, 10, 'spawn param WARP_NODE_0A=10');
     eq(spawnP.warpNodeId, 10, 'spawn warpNodeId 10');
     eq(spawnP.source.kind, 'MARIO_POS', 'spawn source kind MARIO_POS');
@@ -1304,7 +1309,7 @@ async function main() {
     eq(hiddenStar.script.bhvParamValue, 0x03000000, 'hidden red coin star resolved bhvParamValue 0x03000000 (50331648)');
     eq(hiddenStar.script.bhvParamValue, 50331648, 'hidden red coin star bhvParamValue decimal 50331648');
     eqJson(hiddenStar.positionSm64, [-6000, 1000, 2400], 'hidden red coin star SM64 position');
-    eqJson(hiddenStar.positionRawQ88, [-3000, 500, 1200], 'hidden red coin star raw Q8.8 position');
+    eqJson(hiddenStar.positionRawQ88, [3000, 500, 1200], 'hidden red coin star raw Q8.8 position');
     eq(m.placements.find((r) => r.category === 'scripted' && r.script.behavior === 'bhvSeesawPlatform').param, 3, 'seesaw param 3');
     eq(m.placements.find((r) => r.category === 'scripted' && r.script.behavior === 'bhvOpenableGrill').param, 0, 'grate param 0');
     eq(m.placements.find((r) => r.category === 'scripted' && r.script.behavior === 'bhvCheckerboardElevatorGroup').param, 40, 'checkerboard elevator param 40');
@@ -1330,12 +1335,12 @@ async function main() {
     eq(m.placements[114].positionSm64[2], spawnP.positionSm64[2], 'spin warp z matches spawn z');
 
     // Yaw rounding convention for negative and fractional cases.
-    eq(m.placements.find((r) => r.category === 'scripted' && r.script.behavior === 'bhvKingBobomb').yawByte, 151, 'king bobomb yaw -147 -> byte 151');
-    eq(m.placements[114].yawByte, 96, 'yaw 135 -> byte 96');
-    eq(m.placements[115].yawByte, 146, 'yaw -154 -> byte 146');
-    eq(m.placements[118].yawByte, 149, 'yaw -151 -> byte 149');
+    eq(m.placements.find((r) => r.category === 'scripted' && r.script.behavior === 'bhvKingBobomb').yawByte, 105, 'king bobomb source yaw -147 -> source byte 151 -> mirrored byte 105');
+    eq(m.placements[114].yawByte, 160, 'source yaw 135 -> source byte 96 -> mirrored byte 160');
+    eq(m.placements[115].yawByte, 110, 'source yaw -154 -> source byte 146 -> mirrored byte 110');
+    eq(m.placements[118].yawByte, 107, 'source yaw -151 -> source byte 149 -> mirrored byte 107');
     eq(m.placements[8].sourceYawDegrees, 315, 'cannon macro yaw 315');
-    eq(m.placements[8].yawByte, 224, 'cannon macro yaw315 -> byte 224');
+    eq(m.placements[8].yawByte, 32, 'cannon macro source yaw 315 -> source byte 224 -> mirrored byte 32');
 
     // ------------------------------------------------ object types / exports
     eq(OBJECT_TYPES.length, 33, 'exported OBJECT_TYPES length 33');
@@ -1362,7 +1367,7 @@ async function main() {
     eq(parsedBsrom.banks.size, 4, 'BSROM has 4 banks');
     eqJson(parsedBsrom.order, [0, 1, 2, 3], 'BSROM banks ordered 0,1,2,3');
     eq(parsedBsrom.lengths.get(0), 31624, 'BSROM bank 0 declared length');
-    eq(parsedBsrom.lengths.get(1), 29039, 'BSROM bank 1 declared stored length (trailing zero trimmed)');
+    eq(parsedBsrom.lengths.get(1), 29038, 'BSROM bank 1 declared stored length (trailing zero trimmed)');
     eq(parsedBsrom.lengths.get(2), 12796, 'BSROM bank 2 declared length');
     eq(parsedBsrom.lengths.get(3), 1372, 'BSROM bank 3 declared length');
     const bank0 = parsedBsrom.banks.get(0);
@@ -1370,7 +1375,7 @@ async function main() {
     const bank2 = parsedBsrom.banks.get(2);
     const bank3 = parsedBsrom.banks.get(3);
     eq(bank0.length, 31624, 'BSROM bank 0 parsed length');
-    eq(bank1Stored.length, 29039, 'BSROM bank 1 parsed stored length');
+    eq(bank1Stored.length, 29038, 'BSROM bank 1 parsed stored length');
     eq(bank2.length, 12796, 'BSROM bank 2 parsed length');
     eq(bank3.length, 1372, 'BSROM bank 3 parsed length');
     ok(bank1Stored.length <= m.payload.bytes, 'BSROM bank 1 stored bytes not longer than logical payload');
@@ -1543,7 +1548,7 @@ async function main() {
 
     // Top-level world summary and legacy model world metadata.
     const expectedWorld = {
-      spawn: { position: [-6558, 0, 6464], yawDegrees: 135, yawByte: 96, recordIndex: 0 },
+      spawn: { position: [-6558, 0, 6464], yawDegrees: 135, yawByte: 160, recordIndex: 0 },
       hiddenRedCoinStar: { position: [-6000, 1000, 2400], behavior: 'bhvHiddenRedCoinStar', recordIndex: 111 },
       redCoinIndices: [30, 31, 32, 33, 34, 35, 36, 37],
       categoryCounts: expectedCategoryCounts,
@@ -1552,7 +1557,7 @@ async function main() {
     };
     eqJson(m.world, expectedWorld, 'manifest.world summary matches independently derived placements');
     eqJson(m.world.spawn.position, [-6558, 0, 6464], 'world.spawn position');
-    eq(m.world.spawn.yawByte, 96, 'world.spawn yawByte 96');
+    eq(m.world.spawn.yawByte, 160, 'world.spawn yawByte 160');
     eq(m.world.spawn.recordIndex, 0, 'world.spawn recordIndex 0');
     eqJson(m.world.hiddenRedCoinStar.position, [-6000, 1000, 2400], 'world.hiddenRedCoinStar position');
     eq(m.world.hiddenRedCoinStar.behavior, 'bhvHiddenRedCoinStar', 'world.hiddenRedCoinStar behavior');
@@ -1566,7 +1571,7 @@ async function main() {
     eq(m.models[0].name, 'bob_omb_battlefield_area1', 'models[0] is map model');
     eqJson(legacy.spawn.position, [-6558, 0, 6464], 'legacy world spawn position');
     eq(legacy.spawn.yawDegrees, 135, 'legacy world spawn yawDegrees 135');
-    eq(legacy.spawn.yawByte, 96, 'legacy world spawn yawByte 96');
+    eq(legacy.spawn.yawByte, 160, 'legacy world spawn yawByte 160');
     eqJson(legacy.hiddenRedCoinStar.position, [-6000, 1000, 2400], 'legacy world hidden star position');
     eq(legacy.hiddenRedCoinStar.behavior, 'bhvHiddenRedCoinStar', 'legacy world hidden star behavior');
     eq(legacy.macroObjects.total, 88, 'legacy world macro total 88');
@@ -1607,9 +1612,9 @@ async function main() {
     eq(sp.expected.length, 108, 'probe expected length 108');
     eqJson(sp.expected, probeExpected, 'probe expected equals header + all case expected bytes');
     eqJson(sp.expected, [...bank3.subarray(0, 8), ...selectedIndices.flatMap((idx) => [...bank3.subarray(8 + idx * 10, 8 + idx * 10 + 10)])], 'probe expected equals selected BSROM bank 3 byte slices');
-    eqJson(sp.cases[0].expected, [1, 96, 63, 10, 49, 243, 0, 0, 160, 12], 'probe spawn case expected bytes');
-    eqJson(sp.cases[1].expected, [3, 0, 31, 0, 66, 245, 128, 1, 176, 4], 'probe red_coin_1 case expected bytes');
-    eqJson(sp.cases[9].expected, [4, 0, 63, 0, 72, 244, 244, 1, 176, 4], 'probe hidden star case expected bytes');
+    eqJson(sp.cases[0].expected, [1, 160, 63, 10, 207, 12, 0, 0, 160, 12], 'probe spawn case expected bytes');
+    eqJson(sp.cases[1].expected, [3, 0, 31, 0, 190, 10, 128, 1, 176, 4], 'probe red_coin_1 case expected bytes');
+    eqJson(sp.cases[9].expected, [4, 0, 63, 0, 184, 11, 244, 1, 176, 4], 'probe hidden star case expected bytes');
 
     ok(spawnProbeText.includes('ramh16(2048)\noclk(1)\nfps16(30)\n'), 'spawn probe loader header lines');
     ok(spawnProbeText.includes('romb(3)\nipt16(0u16, 44032u16, 1372u16)\n'), 'spawn probe loads bank 3 to spawnBase=44032, spawnBytes=1372');
@@ -1721,7 +1726,7 @@ async function main() {
     eq(m.programs.spawnMarkers.ramBytes, RAM_BYTES, 'programs.spawnMarkers ramBytes');
     eq(m.programs.spawnMarkers.compiledBytes, 447, 'programs.spawnMarkers compiledBytes 447');
     eq(m.programs.spawnMarkers.scriptBytes, Buffer.byteLength(markerText, 'utf8'), 'programs.spawnMarkers scriptBytes');
-    eq(m.programs.spawnMarkers.scriptBytes, 2097, 'programs.spawnMarkers scriptBytes 2097');
+    eq(m.programs.spawnMarkers.scriptBytes, 2095, 'programs.spawnMarkers scriptBytes 2095');
     eq(sha256(markerText), EXPECTED.spawnMarkersScriptSha256, 'marker script sha frozen');
     eq(m.programs.spawnMarkers.sha256, EXPECTED.spawnMarkersScriptSha256, 'programs.spawnMarkers sha frozen');
     eq(m.programs.spawnMarkers.compiledSha256, EXPECTED.spawnMarkersCompiledSha256, 'programs.spawnMarkers compiled sha frozen');
@@ -1749,9 +1754,9 @@ async function main() {
     const redIdx = markerText.indexOf('rgb(255, 0, 0)');
     const yellowIdx = markerText.indexOf('rgb(255, 255, 0)');
     ok(greenIdx >= 0 && greenIdx < redIdx && redIdx < yellowIdx, 'marker script color sections ordered green/red/yellow');
-    ok(greenIdx < markerText.indexOf('mcx = 244'), 'green set before spawn marker');
-    ok(redIdx < markerText.indexOf('mcx = 196'), 'red set before red coin markers');
-    ok(yellowIdx < markerText.indexOf('mcx = 203'), 'yellow set before hidden star marker');
+    ok(greenIdx < markerText.indexOf('mcx = 12'), 'green set before spawn marker');
+    ok(redIdx < markerText.indexOf('mcx = 60'), 'red set before red coin markers');
+    ok(yellowIdx < markerText.indexOf('mcx = 53'), 'yellow set before hidden star marker');
 
     // ---------------------------------------------------- 5. programs compile
     const programToPath = {
@@ -1762,15 +1767,15 @@ async function main() {
       spawnView: resA.paths.spawnViewBs,
       spawnMarkers: resA.paths.spawnMarkersBs,
     };
-    const frozenPrograms = {
+    const contractPrograms = {
       overview: { scriptBytes: 2398, compiledBytes: 886, scriptSha: EXPECTED.overviewScriptSha256, compiledSha: EXPECTED.overviewCompiledSha256 },
-      spawn: { scriptBytes: 2395, compiledBytes: 887, scriptSha: EXPECTED.spawnScriptSha256, compiledSha: EXPECTED.spawnCompiledSha256 },
-      probe: { scriptBytes: 1685, compiledBytes: 456, scriptSha: EXPECTED.probeScriptSha256, compiledSha: EXPECTED.probeCompiledSha256 },
+      spawn: { scriptBytes: 2395, compiledBytes: 884, scriptSha: EXPECTED.spawnScriptSha256, compiledSha: EXPECTED.spawnCompiledSha256 },
+      probe: { scriptBytes: 1678, compiledBytes: 456, scriptSha: EXPECTED.probeScriptSha256, compiledSha: EXPECTED.probeCompiledSha256 },
       spawnProbe: { scriptBytes: 5094, compiledBytes: 1015, scriptSha: EXPECTED.spawnProbeScriptSha256, compiledSha: EXPECTED.spawnProbeCompiledSha256 },
       spawnView: { scriptBytes: 2397, compiledBytes: 886, scriptSha: EXPECTED.spawnViewScriptSha256, compiledSha: EXPECTED.spawnViewCompiledSha256 },
-      spawnMarkers: { scriptBytes: 2097, compiledBytes: 447, scriptSha: EXPECTED.spawnMarkersScriptSha256, compiledSha: EXPECTED.spawnMarkersCompiledSha256 },
+      spawnMarkers: { scriptBytes: 2095, compiledBytes: 447, scriptSha: EXPECTED.spawnMarkersScriptSha256, compiledSha: EXPECTED.spawnMarkersCompiledSha256 },
     };
-    for (const [name, frozen] of Object.entries(frozenPrograms)) {
+    for (const [name, expectedProgram] of Object.entries(contractPrograms)) {
       const prog = m.programs[name];
       const fsPath = programToPath[name];
       ok(fs.existsSync(fsPath), `programs.${name} file path exists`);
@@ -1778,18 +1783,18 @@ async function main() {
       eq(prog.text, undefined, `programs.${name} has no text field`);
       eq(prog.file.endsWith('.bs'), true, `programs.${name} file is a .bs file`);
       eq(prog.scriptBytes, Buffer.byteLength(text, 'utf8'), `programs.${name} scriptBytes matches file`);
-      eq(prog.scriptBytes, frozen.scriptBytes, `programs.${name} scriptBytes frozen`);
-      eq(prog.compiledBytes, frozen.compiledBytes, `programs.${name} compiledBytes frozen`);
+      eq(prog.scriptBytes, expectedProgram.scriptBytes, `programs.${name} scriptBytes contract`);
+      eq(prog.compiledBytes, expectedProgram.compiledBytes, `programs.${name} compiledBytes contract`);
       eq(prog.sha256, sha256(text), `programs.${name} sha256 matches file`);
-      eq(prog.sha256, frozen.scriptSha, `programs.${name} script sha frozen`);
-      eq(prog.compiledSha256, frozen.compiledSha, `programs.${name} compiled sha frozen`);
+      eq(prog.sha256, expectedProgram.scriptSha, `programs.${name} script sha contract`);
+      eq(prog.compiledSha256, expectedProgram.compiledSha, `programs.${name} compiled sha contract`);
       eq(prog.ramRows, 2048, `programs.${name} ramRows 2048`);
       eq(prog.ramBytes, RAM_BYTES, `programs.${name} ramBytes 65536`);
       const compiled = await assembleBscript(text);
       eq(compiled.bytes.length, prog.compiledBytes, `programs.${name} assembleBscript byte count matches manifest`);
       eq(sha256(compiled.bytes), prog.compiledSha256, `programs.${name} assembleBscript hash matches manifest`);
-      eq(compiled.bytes.length, frozen.compiledBytes, `programs.${name} assembleBscript byte count frozen`);
-      eq(sha256(compiled.bytes), frozen.compiledSha, `programs.${name} assembleBscript hash frozen`);
+      eq(compiled.bytes.length, expectedProgram.compiledBytes, `programs.${name} assembleBscript byte count contract`);
+      eq(sha256(compiled.bytes), expectedProgram.compiledSha, `programs.${name} assembleBscript hash contract`);
     }
     eqJson(m.program, m.programs.overview, 'top-level program aliases overview program');
     eq(m.programs.overview.file, 'bobomb_map.bs', 'programs.overview file');
@@ -1831,7 +1836,7 @@ async function main() {
     eq(b.ramRows, 2048, 'budget ramRows 2048');
     eq(b.programBytes, 1015, 'budget programBytes 1015');
     eq(b.overviewProgramBytes, 886, 'budget overviewProgramBytes 886');
-    eq(b.spawnProgramBytes, 887, 'budget spawnProgramBytes 887');
+    eq(b.spawnProgramBytes, 884, 'budget spawnProgramBytes 884');
     eq(b.probeProgramBytes, 456, 'budget probeProgramBytes 456');
     eq(b.spawnProbeProgramBytes, 1015, 'budget spawnProbeProgramBytes 1015');
     eq(b.spawnViewProgramBytes, 886, 'budget spawnViewProgramBytes 886');
@@ -1851,7 +1856,7 @@ async function main() {
     eq(b.ok, true, 'budget.ok true');
     ok(b.requiredBytes <= b.limitBytes, 'required RAM <= limit');
     ok(b.programBytes <= b.payloadBase - 256, 'largest program fits below payloadBase with 256-byte gap');
-    for (const name of Object.keys(frozenPrograms)) {
+    for (const name of Object.keys(contractPrograms)) {
       ok(m.programs[name].compiledBytes <= b.payloadBase - 256, `programs.${name} fits below payloadBase-256`);
     }
     ok(b.spawnBase + b.spawnBytes <= b.limitBytes, 'spawn package ends within RAM');
@@ -1875,7 +1880,7 @@ async function main() {
     eq(m.spawnTable.bases.ramBase, 44032, 'spawnTable.bases.ramBase 44032');
     eq(m.spawnTable.bases.bytes, 1372, 'spawnTable.bases.bytes 1372');
 
-    // Existing Stage 2-4 outputs unchanged.
+    // Existing Stage 2-4 outputs under the v2 handedness correction (texture bank 0 unchanged).
     eq(m.bsrom.bank0Sha256, EXPECTED.bank0Sha256, 'existing bank0 hash unchanged');
     eq(m.bsrom.bank1Sha256, EXPECTED.bank1Sha256, 'existing bank1 hash unchanged');
     eq(m.bsrom.bank2Sha256, EXPECTED.bank2Sha256, 'existing bank2 hash unchanged');

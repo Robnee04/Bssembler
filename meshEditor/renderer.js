@@ -98,7 +98,7 @@ export function decodeMesh(mesh, texture = null) {
     for (let i = 0; i < tcount; i++) {
       const u = mesh.uvs[i];
       if (!Array.isArray(u) || u.length < 6) { ok = false; break; }
-      for (let k = 0; k < 6; k++) uvs[i * 6 + k] = (u[k] & 0xFFFF) / 16;
+      for (let k = 0; k < 6; k++) uvs[i * 6 + k] = signed16(u[k] & 0xFFFF) / 16;
     }
     if (ok) textured = true; else uvs = null;
   }

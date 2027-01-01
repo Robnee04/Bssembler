@@ -60,19 +60,20 @@ function sha1(buf) {
   return crypto.createHash('sha1').update(buf).digest('hex');
 }
 
-// Expected frozen hashes for the current decomp + supplied US ROM.
+// Expected frozen hashes for the current decomp + supplied US ROM after the
+// approved v2 handedness correction (SM64 world X mirrored after quantization).
 const EXPECTED = Object.freeze({
   romSha1: '9bef1128717f958171a4afac3ed78ee2bb4e86ce',
-  payloadSha256: 'd04f0388ccbad945f41c2aa2c59076eb5cb200b5396362163adfbc8201886fde',
+  payloadSha256: '21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0',
   bank0Sha256: '6809387bd7cc2627cb539644bdfccb287c464da133d72ec248438ac942f5e2fa',
-  bsromSha256: '748b8ed8a0032d7cee671bbb2c7a1ed2eebbbcdb0a0aab26db7a2a888be6b00e',
+  bsromSha256: 'd25db535eb778697eff2cfefba31e06d4fe61655e6e25736744e998dc64e14ef',
   scriptSha256: '092549295e9321840eeef86dda0d5153c8f56ac6aeaf0eea0a4514164d8b428e',
   compiledSha256: 'e1725ed721240d87382c6a1b07c18b4d5cac573a33a16b3dc49d79380cacc6e9',
-  spawnScriptSha256: '172988ed4b5c8506431a0e53c5e12502de80840297bc27af7c271b15f19ac5b8',
-  spawnCompiledSha256: 'de76d4680b325a36913ffc4666cd37199d861f18554ac29b644c24730ea2078c',
-  probeScriptSha256: '7a72037bc7d6b87684456427639f8553e67b88473c2285f7b01e4f09e546c45a',
-  probeCompiledSha256: '2fdb7ab342cc5dcf4c3c5bc536fe184ba9aaf340d9ea1de092da406b7b5a0244',
-  collisionPackageSha256: '9753a8349b66559cd9cd5e77d96c152ace86198a1a0b0551ac1330e79d60ff35',
+  spawnScriptSha256: 'd6f0f4c304e7a73c32dac454557b716a6dd9e1286622bdc6fe41635d32846fcd',
+  spawnCompiledSha256: 'fbd59a62e16cfc8ec98e15d8085c3d18a47fd5bc8720feb72038c95900da8574',
+  probeScriptSha256: '48e9a82af2f49520bd0731b41af73bd4ec615575f6a39ba737154c7dbe254547',
+  probeCompiledSha256: 'a78a8bef46ea1eb0aeccfce601cbd0eedf31a6d4e695ab6c6f1ff685b3aa51e7',
+  collisionPackageSha256: '892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73',
   skyboxRawSha256: '685f4dff29f16f2819bfc5fe884f04618a73b571cdb5009e61c5dc152c4b61c9',
   skyboxRgbaSha256: '83ec79abe42b26d5b11f13d54b073b247514977d64b87dee4cc632fbb21cb6e5',
   bob0BlockSha256: '5dea5b782215c3c1810fd1d8ba1a44628af9eb9aad7fdd4dac27f391df4da6e4',
@@ -182,7 +183,7 @@ async function main() {
     eq(sha256(bsromA), m.bsrom.sha256, 'bsrom file hash matches manifest');
     eq(manifestA.toString('utf8'), JSON.stringify(m, null, 2) + '\n', 'manifest file is serialized deterministically');
 
-    // --------------------------------------------------- frozen output hashes
+    // ----------------------------------- frozen output hashes (v2 handedness)
     eq(m.payload.bytes, 29040, 'payload byte count');
     eq(m.payload.sha256, EXPECTED.payloadSha256, 'payload SHA-256');
     eq(m.bsrom.bank0Bytes, 31624, 'texture bank byte count');
@@ -194,7 +195,7 @@ async function main() {
     eq(m.program.payloadBase, 2048, 'payload base address');
     eq(m.programs.spawn.sha256, EXPECTED.spawnScriptSha256, 'spawn Bscript SHA-256');
     eq(m.programs.spawn.compiledSha256, EXPECTED.spawnCompiledSha256, 'spawn compiled program SHA-256');
-    eq(m.programs.spawn.compiledBytes, 887, 'spawn compiled program bytes');
+    eq(m.programs.spawn.compiledBytes, 884, 'spawn compiled program bytes');
     eq(m.programs.spawn.payloadBase, 2048, 'spawn payload base address');
     eq(m.programs.probe.file, 'bobomb_collision_probe.bs', 'probe program file');
     eq(m.programs.probe.payloadBase, 2048, 'probe payload base address');
@@ -223,7 +224,7 @@ async function main() {
 
     // -------------------------------------------------- manifest / audit counts
     eq(m.schema, 'bssembler-bobomb-map-manifest', 'manifest schema');
-    eq(m.version, 4, 'manifest version');
+    eq(m.version, 5, 'manifest version');
     eq(m.slots.length, 20, 'total slot count');
     eq(m.limits.maxSlots, MAX_SLOTS, 'max slot limit');
     eq(m.limits.slotCount, 20, 'manifest slot count');
@@ -295,15 +296,15 @@ async function main() {
     eq(modelByName.bob_omb_battlefield_area1.vertexCount, 934, 'map deduped vertex count');
 
     // Bounds.
-    eqJson(m.models[0].bounds.rawQ88, { min: [-4095, -191, -4095], max: [4096, 2147, 4096] }, 'map raw bounds');
-    eq(m.models[0].bounds.sm64.min[0], -8190, 'spawn bounds SM64 scale');
-    eq(m.models[0].bounds.world.max[0], 16, 'bounds world scale');
+    eqJson(m.models[0].bounds.rawQ88, { min: [-4096, -191, -4095], max: [4095, 2147, 4096] }, 'map raw bounds');
+    eq(m.models[0].bounds.sm64.min[0], -8192, 'spawn bounds SM64 scale');
+    eq(m.models[0].bounds.world.max[0], 4095 / 256, 'bounds world scale');
 
     // World metadata.
     const world = m.models[0].world;
     eqJson(world.spawn.position, [-6558, 0, 6464], 'spawn position');
     eq(world.spawn.yawDegrees, 135, 'spawn yaw degrees');
-    eq(world.spawn.yawByte, 96, 'spawn yaw byte');
+    eq(world.spawn.yawByte, 160, 'spawn yaw byte');
     eqJson(world.hiddenRedCoinStar.position, [-6000, 1000, 2400], 'hidden red-coin star position');
     eq(world.hiddenRedCoinStar.behavior, 'bhvHiddenRedCoinStar', 'hidden star behavior');
     eq(world.macroObjects.total, 88, 'macro object count');
@@ -375,9 +376,9 @@ async function main() {
     eqJson(m.cameras.overview, m.camera, 'cameras.overview matches camera alias');
     eqJson(m.cameras.spawn, {
       name: 'spawn',
-      position: [-12, 3.5, 13],
-      positionRawQ88: [-3072, 896, 3328],
-      yaw: 96,
+      position: [12, 3.5, 13],
+      positionRawQ88: [3072, 896, 3328],
+      yaw: 160,
       pitch: 0,
       fov: 65,
       note: 'fixed low spawn view matching the prototype fixed_spawn.png camera; spawn is (-6558, 0, 6464), yaw 135',
@@ -392,7 +393,7 @@ async function main() {
     eq(m.budget.spawnBytes, 1372, 'budget spawn package bytes');
     eq(m.budget.programBytes, 1015, 'budget uses largest generated program');
     eq(m.budget.overviewProgramBytes, 886, 'overview program bytes in budget');
-    eq(m.budget.spawnProgramBytes, 887, 'spawn program bytes in budget');
+    eq(m.budget.spawnProgramBytes, 884, 'spawn program bytes in budget');
     eq(m.budget.probeProgramBytes, 456, 'probe program bytes in budget');
     eq(m.budget.spawnProbeProgramBytes, 1015, 'spawn probe program bytes in budget');
     eq(m.budget.spawnViewProgramBytes, 886, 'spawn view program bytes in budget');
@@ -523,7 +524,7 @@ async function main() {
     eq(m.bsrom.bank3Bytes, m.spawnTable.package.bytes, 'manifest bsrom.bank3Bytes');
     eq(m.bsrom.bank3Sha256, m.spawnTable.package.sha256, 'manifest bsrom.bank3Sha256');
     eq(m.bsrom.bank3Bytes, 1372, 'manifest bsrom bank3 bytes');
-    eq(m.bsrom.bank3Sha256, '9be4576241e4362b6e617587907bd1fc623082c34e7171f6a906e4c1f5989779', 'manifest bsrom bank3 SHA-256');
+    eq(m.bsrom.bank3Sha256, '0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a', 'manifest bsrom bank3 SHA-256');
     eq(m.bsrom.sha256, EXPECTED.bsromSha256, 'manifest BSROM SHA-256');
     eq(m.bsrom.banks, 4, 'manifest BSROM bank count');
 
@@ -639,10 +640,10 @@ async function main() {
     };
     const p15Overview = projectSlotBBox(m.slots[15], m.cameras.overview);
     ok(p15Overview && p15Overview.visible === m.slots[15].vertexCount, 'overview alpha slot 15 vertices all project in front of camera');
-    ok(p15Overview.minx >= 130 && p15Overview.maxx <= 170 && p15Overview.miny >= 75 && p15Overview.maxy <= 115, 'overview alpha slot 15 projects inside live reference region');
+    ok(p15Overview.minx >= 90 && p15Overview.maxx <= 120 && p15Overview.miny >= 80 && p15Overview.maxy <= 110, 'overview alpha slot 15 projects inside live reference region');
     const p15Spawn = projectSlotBBox(m.slots[15], m.cameras.spawn);
     ok(p15Spawn && p15Spawn.visible === m.slots[15].vertexCount, 'spawn alpha slot 15 vertices all project in front of camera');
-    ok(p15Spawn.minx >= 175 && p15Spawn.maxx <= 255 && p15Spawn.miny >= 120 && p15Spawn.maxy <= 150, 'spawn alpha slot 15 projects inside live reference region');
+    ok(p15Spawn.minx >= 0 && p15Spawn.maxx <= 75 && p15Spawn.miny >= 125 && p15Spawn.maxy <= 145, 'spawn alpha slot 15 projects inside live reference region');
 
     // ------------------------------------------------------- generated scripts
     const script = bsA.toString('utf8');
@@ -672,7 +673,7 @@ async function main() {
       ok(text.length === program.scriptBytes, `${label} manifest script byte count matches file`);
     }
     ok(script.includes('scene(0, 3072, 6144, 128, 238, 65)'), 'overview script uses fixed overview camera');
-    ok(spawnScript.includes('scene(62464, 896, 3328, 96, 0, 65)'), 'spawn script uses fixed spawn camera (unsigned Q8.8 raw)');
+    ok(spawnScript.includes('scene(3072, 896, 3328, 160, 0, 65)'), 'spawn script uses fixed spawn camera (v2 mirrored Q8.8 raw)');
     const normalizeCamera = (text) => text
       .replace(/^; View:.*$/m, '; View: X')
       .replace(/^scene\(.*$/m, 'scene(X)');

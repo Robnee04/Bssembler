@@ -1,6 +1,16 @@
 # Bob-omb Battlefield — Implementation Plan
 
-Status: Stages 0-5 complete. Next: Stage 6 (first playable vertical slice).
+Status: Stages 0-5 complete and regenerated under the user-approved **v2
+handedness correction** (2027-01-01); the original `d88e6b3` baseline is
+recorded for history but superseded for Bob-omb and castle outputs by that
+versioned visual correction. Stage 6 and Slice 2 are **complete** under the
+revised gate (deterministic regression + live component/subset checks + manual
+play; per-star automated live reachability is a diagnostic, not a gate). Next
+active work: Stage 7 Tier 1 world/visual props and entities. Infrastructure
+delivery order and gates are tracked in
+[SM64_COURSE_SLICES.md](SM64_COURSE_SLICES.md). Slice 0 (shared live harness),
+Slice 1 (generic SM64 course toolkit + Inside the Castle lobby static profile),
+and Slice 2 (shared gameplay runtime + Stage 6) are complete.
 
 ## Progress checklist
 
@@ -10,10 +20,17 @@ Status: Stages 0-5 complete. Next: Stage 6 (first playable vertical slice).
 - [x] Stage 3 — Complete static map renderer (COMPLETE — sampled water-sky flat color, derived fog, overview + spawn scripts, 46-check live pixel verification + reference screenshots)
 - [x] Stage 4 — Collision pipeline and runtime (COMPLETE — collision package bank 2, 7 datasets, `collision.js` query core, `COLDEF`/`COLFLOOR`/`COLCEIL`/`COLWALL` opcodes, probe + live verification)
 - [x] Stage 5 - World data export (placements) (COMPLETE - `BSPN` v1 bank 3 spawn table, 136 placements, 7 warps, 3 trajectories, spawn probe, marker overlay + live verification)
-- [ ] Stage 6 - First playable vertical slice (NEXT)
+- [x] v2 handedness correction + signed-UV decode fix (COMPLETE, 2027-01-01 - approved versioned visual correction)
+- [x] Stage 6 - First playable vertical slice (COMPLETE - shared runtime, deterministic verification, live subset + manual play; Slice 2)
 - [ ] Stage 7 — Props and entities in tiers
 - [ ] Stage 8 — Game loop (red coin star), HUD, audio
 - [ ] Stage 9 — Hardening, docs, packaging
+
+> Note: measured numbers, hashes and old coordinate examples in the Stage 0-5
+> sections below describe the original `d88e6b3`/pre-correction baseline or the
+> adjacent stage as implemented at that time. Current v2-corrected versions,
+> hashes, live results and visual fixes are recorded in
+> [v2 handedness correction and signed-UV fix](#v2-handedness-correction-and-signed-uv-fix-2027-01-01---complete).
 
 Sources:
 - SM64 decompilation (source): `J:/thesloppening/sm64-master/`
@@ -380,7 +397,20 @@ slot changes (20/32). Stage 5 later adds the 1,372 B spawn table and raises requ
 Exit met: manifest lists every placement with type/position/yaw/params and cross-checks;
 debug markers are live-verified pixel-for-pixel against the rendered map.
 
-### Stage 6 - First playable vertical slice - NEXT
+### Stage 6 - First playable vertical slice - COMPLETE (Slice 2)
+
+Status: implementation, deterministic verification, live component checks,
+mountain/bridge/fall live subset, and manual play validation complete. The
+shared runtime lives in `tools/sm64/gameplay-runtime.mjs`, the pure-JS
+physics/collision reference in `tools/sm64/play-sim.mjs`, route
+planning/validation in `tools/sm64/reachability.mjs`, and the Stage 6 profile
+in `tools/sm64/profiles/bobomb-stage6.mjs`. `tools/build-bobomb-play.mjs`
+writes only `bobomb_play.bs`, `bobomb_play.manifest.json`, and
+`bobomb_reachability.json` without rewriting the map-import artifacts. The
+automated all-11-route live run is no longer a gate: deterministic reachability
+validates all routes, a live subset covers the emulator/runtime, and per-star
+live reachability remains a diagnostic when the user reports an issue while
+playing.
 - Player entity + third-person camera + collision in Bscript/Bssembly: movement, turning,
   simplified jump(s), gravity, ground/wall collision, fall-out death; use the Stage 5
   `SPAWN` record from `MARIO_POS` at `(-6558, 0, 6464)`, yaw 135 (the scripted
@@ -391,6 +421,106 @@ debug markers are live-verified pixel-for-pixel against the rendered map.
 
 Exit: live emulator — walk, jump, climb mountain, cross bridge, fall and respawn without
 clipping, at 30 fps; measured RAM/frame-time reported.
+
+#### Stage 6 measured result (complete, v2 handedness-corrected)
+
+- Runtime: 30 Hz fixed step (`fps16(30)` + one `syn()` per frame, `oclk(1)`),
+  camera-relative walk, jump/gravity, ground/wall collision via
+  `COLFLOOR`/`COLWALL`, fall-out respawn, third-person camera, keyboard input,
+  placeholder billboard player, optional shared lift platform, and cannon
+  launcher trigger. Controls: W/S forward/back, A/D strafe, Left/Right orbit
+  camera (Left decreases yaw by 2, Right increases yaw by 2 in Bssembler's
+  left-handed view), Space jump, R respawn, P OUT16 telemetry, E use launcher.
+- Minimum props: seesaw geometry slot 19 + collision dataset 4 (static fixed
+  floor at raw y=`384`; no tilt/weight physics until Stage 7 Tier 3),
+  checkerboard lift mesh slot 20 (`xRaw -806, zRaw 2233`), cannon launcher mesh
+  slot 21 (`xRaw 2900, zRaw 2800`, target `(-2050, 1536, 815)`). Seesaw draw
+  placement under v2 mirror: `xRaw 1151, yRaw 359, zRaw 512, yawByte 224`.
+  Gate, chain-chomp gate, and scripted warps excluded.
+- Build: `bobomb_play.bs` 18,838 B source / 2,960 B compiled (SHA-256
+  `13d6c6a05e00e5fed1f07605f87c4b18beac09ae5b04469e55ac6d45ef4c5160`;
+  compiled SHA-256
+  `a37b7de1ac22368965dcaca963908565378eba39a2adbb7199fae746d6e6d06f`).
+  Payload base 4,096, collision base 33,280, spawn base 46,080, mesh data base
+  2,678 (282 B mesh tables embedded in the compiled program image after `EXT`).
+  Required RAM 51,548 / 65,536 B with 13,988 B headroom. Spawn record 0 raw
+  `(3279, 0, 3232)`, yaw 160 (source MARIO_POS `(-6558, 0, 6464)`, yaw 135;
+  mirrored by the v2 correction).
+- Reachability: all 11 routes headlessly valid — 8 red-coin routes plus
+  mountain (38 waypoints), bridge (22), and fall (8); pure-JS validation
+  `allOk: true`, zero route respawns except the intentional fall-respawn route.
+- Deterministic suites: `tests/bobomb-play-test.mjs` (**817 checks**) and
+  `tests/bobomb-handedness-test.mjs` (**55 checks**), registered as **Bob-omb
+  play** and **Bob-omb handedness** in `tools/run-all-tests.js`. Legacy suite
+  counts unchanged: map 3,515 / collision 3,547 / spawn 3,967 / toolkit 176.
+  Full regression: **20 groups (17 suites + 3 asset checks), 15,558 suite
+  assertions**; `node tools/check-links.js` passes **578 checks**.
+- Live verification (v2-corrected artifacts): play component checks
+  `--skip-routes` **70 checks pass, 1 skipped**; mountain/bridge/fall route
+  subset **81/81 checks pass** at 30 fps target with 60 fps headroom readout,
+  213 grounded samples, 0 clips, 0 floor mismatches. Reference screenshots
+  `play-initial.png`, `play-mountain.png`, `play-bridge.png` and report
+  `bobomb-assets/reference/play-verification.json` regenerated. Per-star live
+  red-coin routes are intentionally not an automated gate; deterministic
+  reachability is used as a diagnostic when manual play reports an issue.
+
+### v2 handedness correction and signed-UV fix (2027-01-01) - COMPLETE
+
+User-approved versioned visual correction for the two visual defects reported
+from Stage 6 live play; legacy suite assertion counts are unchanged and new
+coverage lives in `tests/bobomb-handedness-test.mjs` (55 checks).
+
+- **Mirrored map (root cause + fix):** SM64 data is right-handed while
+  Bssembler's camera/projection is left-handed; the import was individually
+  consistent but rendered reflected left-right. The import pipeline now mirrors
+  world X **after** Q8.8 quantization (normalizing `-0`), negates yaw bytes,
+  reverses mesh front winding / collision `v1/v2` ordering, mirrors fixed
+  cameras (`x -> -x`, `yaw -> -yaw`) and Stage 6 authored coordinates. The
+  Bssembler engine projection is unchanged. Implementation:
+  `tools/sm64/geometry.mjs` (`quantizeMirroredXQ88`, `mirrorYawByte`,
+  `buildSlotGeometry`), `tools/sm64/profiles/bobomb.mjs`,
+  `tools/sm64/static-course.mjs`, `tools/sm64/convert.mjs`,
+  `tools/sm64/profiles/bobomb-stage6.mjs`, `tools/sm64/profiles/castle-lobby.mjs`,
+  `tools/sm64/gameplay-runtime.mjs`, `tools/bombomb-play-program.mjs`.
+  Orbit controls were also synced to the renderer: Left decreases yaw
+  (`add 254`), Right increases yaw (`add 2`); strafe stays screen-relative.
+- **UV distortion (root cause + fix):** SM64 UVs are stored as valid signed
+  two's-complement Q12.4 values; the emulator decoded them unsigned, so any
+  triangle crossing the sign boundary swept ~4096 extra texels. Fixed in
+  `src/engine/emulator.js` (`r3dTexMeshDefine` and `TEXPOLY` decode
+  `signed16(raw) / 16`) and `meshEditor/renderer.js` preview parity. Frozen UV
+  bytes/geometry payloads were already valid and required no UV regeneration;
+  this is the same issue that affected wall/path textures and the seesaw plank.
+- **Version/manifest changes:** map manifest v5 (`coordinateSystem.xMirrored:
+  true`, `handednessCorrection`, mirrored winding/angles text); static-course
+  manifest v2; play manifest v2. Collision/spawn binary package layouts remain
+  v1 because record formats are unchanged.
+- **v2 artifact hashes:** map manifest
+  `f4c4749edaefe559aabdb4edacc35ebca8675dca3f5685b705a55061523d2bcb`;
+  BSROM `d25db535eb778697eff2cfefba31e06d4fe61655e6e25736744e998dc64e14ef`
+  (101,221 B); geometry bank `21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0`;
+  collision bank `892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73`;
+  spawn bank `0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a`;
+  play manifest `1f553c952ab89bbd6930752c0af61711ba695fa172888cfda12e63710ef77018`;
+  reachability `2641a91cb2730cb1ac339e845a1f560281d1652e39883c3413a8dbef5e72bd99`.
+  Castle lobby static outputs also regenerated: script
+  `8f0226103d3b29ee14ce634c65ce01bedc0547b76f1d42bb547da2a044182552` (1,307 B,
+  compiled 465 B `b97c960c...`), BSROM
+  `44b57a6305d2069d8e0d7305da6d09e18164c24ea8229db8b0d3ff526d0e61f8`, manifest
+  `8a3297619255521b08b3da11313d7f8fbd3b1e2e179b1555432e89fd40d8b439`, camera raw
+  `(512, 1024, 2560)`.
+- **Live/reference rebaseline:** legacy live verifiers all pass:
+  render **46/46** (overview hash `f9643ae1ad5c15c041a3d303c48c555485c27c5db97cd170a6db44afabe9ad10`,
+  spawn hash `67f05c68f934ec8586fa315b51791fd9116e18fa44d1829c66c3650b5621cabd`),
+  collision **39/39**, spawn **181/181**; castle lobby render **48/48** (render
+  hash `fe40ab3107742c375a17fee85672a0c011bdb8e0f77105d3f9cd89a1bbcb8fe9`);
+  play subset **81/81** (above). Reference PNG/JSON files under
+  `bobomb-assets/reference/`, `castle-lobby-assets/reference/` and
+  `bobomb-assets/*.json` were regenerated as explicit visual-correction evidence.
+- **Visual issues resolved:** the map is no longer left-right mirrored; wall/path
+  textures and the seesaw plank decode signed UVs correctly. Manual play test
+  state remains with the user's open demo tab; reload the page to pick up the
+  new engine/util files.
 
 ### Stage 7 — Props and entities in tiers — NOT STARTED
 Port simplified state machines from decomp behaviors (not 1:1), in priority order:
@@ -484,19 +614,30 @@ Exit: all suites green; example project reproducible.
   `generic_09009800` (258) are quantized. Alpha textures (`levels/bob/0` and
   `generic_09008800`) use reserved index 255 as the binary color key. The IA16 soft
   shadow is the only non-binary alpha source and stays excluded.
+- **Stage 6 visual issues (resolved 2027-01-01 via approved v2 correction):**
+  - **Map appeared mirrored:** root cause was right-handed SM64 world data in
+    Bssembler's left-handed camera/projection. Fixed by mirroring X once in the
+    import pipeline (geometry, collision, placements, cameras, Stage 6
+    coordinates), inverting winding and syncing orbit controls; engine
+    projection unchanged. Batched into the approved versioned visual
+    correction with updated hashes/tests/references recorded above.
+  - **Wall/path UV distortion and seesaw plank mismatch:** root cause was valid
+    signed two's-complement Q12.4 UVs decoded unsigned in the emulator/preview.
+    Fixed in `src/engine/emulator.js` and `meshEditor/renderer.js` with no
+    artifact/hash changes.
 
 ## 5. Immediate next step
 
-Stage 6: first playable vertical slice. Add a Bscript/Bssembly player entity with a
-simplified third-person camera over the imported static map and collision: keyboard movement,
-turning, simplified jump/gravity, ground/wall collision via `COLFLOOR`/`COLWALL`, fall-out
-death/respawn, 30 Hz fixed timestep, and a placeholder sprite/quad player. Use the Stage 5
-spawn record (`SPAWN` index 0, `MARIO_POS` `(-6558,0,6464)` yaw 135; the `bhvSpinAirborneWarp`
-object at y=1000 is also in the table) and 8 red-coin positions from the placements. Add an
-early static-collision reachability check for the 8 red coins; include only the minimum
-seesaw/bridge/gate/elevator/cannon/warp piece if any coin requires it. Keep the 64 KB budget,
-30 fps, and existing verifiers green; report measured RAM/frame-time. Stage 5 spawn export is
-complete and live-verified (`node tools/verify-bobomb-spawn.mjs`), along with Stage 4 collision
-(`node tools/verify-bobomb-collision.mjs`) and Stage 3 rendering
-(`node tools/verify-bobomb-render.mjs`). Rerun spawn, collision and render verifiers after
-touching emulator/world-data code.
+Stage 6 and Slice 2 are complete under the revised gate; the v2 handedness
+correction and signed-UV fix are verified with full deterministic regression
+(**20 groups, 15,558 suite assertions**), legacy live verifiers (render 46,
+collision 39, spawn 181), castle render 48, and live play component + mountain/
+bridge/fall subset checks (70 component / 81 subset). Start **Stage 7 Tier 1**
+world/visual props and entities (trees, signs, warp nodes, bubble trees,
+bridge/seesaw/gate/cage meshes) using real ROM-extracted textures/models,
+keeping 32-slot and RAM budgets in mind. Use deterministic reachability as a
+diagnostic when manual play reports an issue; do not gate per-star progress on
+long automated red-coin browser runs. Important: do not commit/push unless
+requested, keep the local server on `http://127.0.0.1:8000/`, and preserve the
+user's open demo tab/editor state (reload only when ready to pick up new
+engine utilities).

@@ -402,8 +402,8 @@ Options:
 
     if (byName.spawn) {
       const d = byName.spawn.actualDecoded;
-      check(d.type === 1 && d.yaw === 96 && d.act === 63 && d.param === 10, 'spawn record fields: type 1 yaw 96 act 63 param 10', d);
-      check(d.x === -3279 && d.y === 0 && d.z === 3232, 'spawn record signed i16 position: x=-3279 y=0 z=3232', d);
+      check(d.type === 1 && d.yaw === 160 && d.act === 63 && d.param === 10, 'spawn record fields: type 1 yaw 160 act 63 param 10', d);
+      check(d.x === 3279 && d.y === 0 && d.z === 3232, 'spawn record signed i16 position: x=3279 y=0 z=3232', d);
     }
     let redCoinFieldsOk = true;
     let redCoinPositionsOk = true;
@@ -422,7 +422,7 @@ Options:
     if (byName.hidden_red_coin_star) {
       const d = byName.hidden_red_coin_star.actualDecoded;
       check(d.type === 4 && d.yaw === 0 && d.act === 63 && d.param === 0, 'hidden red-coin star fields: type 4 yaw 0 act 63 param 0', d);
-      check(d.x === -3000 && d.y === 500 && d.z === 1200, 'hidden red-coin star signed i16 position: x=-3000 y=500 z=1200', d);
+      check(d.x === 3000 && d.y === 500 && d.z === 1200, 'hidden red-coin star signed i16 position: x=3000 y=500 z=1200', d);
     }
 
     // ---- Control run: strip the spawn package loader ipt16(...) line ----
@@ -439,7 +439,7 @@ Options:
     let diffCount = 0;
     for (let i = 0; i < Math.min(actual.length, controlLog.length); i++) if (actual[i] !== controlLog[i]) diffCount++;
     check(diffCount === nonzeroExpected && diffCount >= 60 && nonzeroExpected >= 60, 'full probe and control differ on exactly the nonzero expected byte positions', { diffCount, nonzeroExpected, total: expected.length });
-    check(nonzeroExpected === 83, 'manifest probe output has 83 nonzero bytes worth of loaded bank data', nonzeroExpected);
+    check(nonzeroExpected === 84, 'manifest probe output has 84 nonzero bytes worth of loaded bank data', nonzeroExpected);
 
     // ---- Baseline view + marker overlay checks ----
     const base = result.baseline || {};
@@ -529,11 +529,11 @@ Options:
       check(!!mr && Array.isArray(mr.pixels) && mr.pixels.length === 5 && mr.pixels.every((p) => p.match) && mr.allMatch === true, `live marker ${mk.name}: all 5 cross pixels match ${colorKey}`, mr ? { pixels: mr.pixels } : undefined);
     }
     const spawnLive = (liveMarkers.markerResults || []).find((r) => r.typeKey === 'SPAWN');
-    check(!!spawnLive && spawnLive.centerRgb.join(',') === '0,255,0' && spawnLive.pixels.every((p) => p.match), 'spawn marker is a green cross at (244,182)', spawnLive);
+    check(!!spawnLive && spawnLive.centerRgb.join(',') === '0,255,0' && spawnLive.pixels.every((p) => p.match), 'spawn marker is a green cross at (12,182)', spawnLive);
     const redLive = (liveMarkers.markerResults || []).filter((r) => r.typeKey === 'RED_COIN');
     check(redLive.length === 8 && redLive.every((r) => r.centerRgb.join(',') === '255,0,0' && r.pixels.every((p) => p.match)), '8 red coin markers are red crosses', redLive.map((r) => ({ name: r.name, center: [r.screenX, r.screenY], centerRgb: r.centerRgb })));
     const hiddenLive = (liveMarkers.markerResults || []).find((r) => r.typeKey === 'HIDDEN_RED_COIN_STAR');
-    check(!!hiddenLive && hiddenLive.centerRgb.join(',') === '255,255,0' && hiddenLive.pixels.every((p) => p.match), 'hidden red-coin star marker is a yellow cross at (203,133)', hiddenLive);
+    check(!!hiddenLive && hiddenLive.centerRgb.join(',') === '255,255,0' && hiddenLive.pixels.every((p) => p.match), 'hidden red-coin star marker is a yellow cross at (53,133)', hiddenLive);
 
     check(liveMarkers.expectedMatched === 50, 'all 50 expected marker overlay pixels equal their exact marker color', liveMarkers.expectedMatched + '/' + expectedOverlay.size);
     const cc = liveMarkers.colorCounts || { baseline: {}, final: {} };

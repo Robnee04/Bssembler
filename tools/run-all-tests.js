@@ -31,6 +31,9 @@ const SUITES = [
   { name: 'Bob-omb map', script: 'tests/bobomb-map-test.mjs' },
   { name: 'Bob-omb collision', script: 'tests/bobomb-collision-test.mjs' },
   { name: 'Bob-omb spawn', script: 'tests/bobomb-spawn-test.mjs' },
+  { name: 'SM64 course toolkit', script: 'tests/sm64-toolkit-test.mjs' },
+  { name: 'Bob-omb play', script: 'tests/bobomb-play-test.mjs' },
+  { name: 'Bob-omb handedness', script: 'tests/bobomb-handedness-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'tests/editor-intelligence-test.js' },
 ];

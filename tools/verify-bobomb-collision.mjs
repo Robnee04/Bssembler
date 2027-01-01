@@ -162,9 +162,9 @@ Options:
     if (byName.seesaw) check(byName.seesaw.actual[0] === 384, 'floor height on placed seesaw center is 384 raw (SM64 768)', byName.seesaw.actual);
     if (byName.bridge) check(byName.bridge.actual[0] === 384, 'floor height on placed bridge/seesaw end is 384 raw (SM64 768)', byName.bridge.actual);
     if (byName.ceiling) check(byName.ceiling.actual[0] === 320 && byName.ceiling.actual[1] === 32779 && (byName.ceiling.actual[3] & 0xffff) === 65280, 'ceiling probe hits 320 raw with CLOSE_CAMERA/0x80 flags and downward normal (ny=-256)', byName.ceiling.actual);
-    if (byName.wall_fortress) check(byName.wall_fortress.actual[2] === 1 && byName.wall_fortress.actual[0] === 64397 && byName.wall_fortress.actual[1] === 63084 && byName.wall_fortress.actual[3] === 40, 'fortress wall probe pushes to expected Q8.8 point with WALL_MISC typeFlags', byName.wall_fortress.actual);
-    if (byName.wall_seesaw) check(byName.wall_seesaw.actual[2] === 1 && byName.wall_seesaw.actual[0] === 64477 && byName.wall_seesaw.actual[1] === 420 && byName.wall_seesaw.actual[3] === 0, 'seesaw side wall probe pushes to expected Q8.8 point', byName.wall_seesaw.actual);
-    if (byName.wall_miss) check(byName.wall_miss.actual[2] === 0 && byName.wall_miss.actual[3] === 65535 && byName.wall_miss.actual[0] === 62257 && byName.wall_miss.actual[1] === 3232, 'wall miss keeps x/z and reports zero hits + 0xFFFF flags', byName.wall_miss.actual);
+    if (byName.wall_fortress) check(byName.wall_fortress.actual[2] === 1 && byName.wall_fortress.actual[0] === 1139 && byName.wall_fortress.actual[1] === 63084 && byName.wall_fortress.actual[3] === 40, 'fortress wall probe pushes to expected Q8.8 point with WALL_MISC typeFlags', byName.wall_fortress.actual);
+    if (byName.wall_seesaw) check(byName.wall_seesaw.actual[2] === 1 && byName.wall_seesaw.actual[0] === 1059 && byName.wall_seesaw.actual[1] === 420 && byName.wall_seesaw.actual[3] === 0, 'seesaw side wall probe pushes to expected Q8.8 point', byName.wall_seesaw.actual);
+    if (byName.wall_miss) check(byName.wall_miss.actual[2] === 0 && byName.wall_miss.actual[3] === 65535 && byName.wall_miss.actual[0] === 3279 && byName.wall_miss.actual[1] === 3232, 'wall miss keeps x/z and reports zero hits + 0xFFFF flags', byName.wall_miss.actual);
 
     // Control: no COLDEF lines means all datasets are empty, so every query
     // must return the documented miss sentinels from the native instructions.

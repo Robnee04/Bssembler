@@ -1,5 +1,8 @@
 # Generated Bob-omb Battlefield extraction/importer output
 bobomb-assets/
 
+# Generated Inside the Castle lobby static profile output
+castle-lobby-assets/
+
 # Local scratch outputs and audio/video render artifacts
 artifacts/
