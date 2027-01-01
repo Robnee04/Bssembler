@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-/* Stage 6 live verification for the Bob-omb Battlefield playable slice (Slice 2).
+/* Stage 7 Tier 2 live verification for the Bob-omb Battlefield playable slice.
  *
  * Drives the real Bssembler page through the shared isolated live browser
  * harness (tools/lib/live-harness.mjs) with trusted CDP keyboard input:
- *  - loads bobomb_map.bsrom, compiles/runs bobomb_play.bs
- *  - validates manifest hashes, frozen Stage 0-5 map artifacts, budgets, and
- *    the deterministic headless route proof
- *  - checks initial spawn telemetry (8 OUT16 values) and initial 256x256 view
+ *  - loads bobomb_play.bsrom, compiles/runs bobomb_play.bs
+ *  - validates v5 manifest hashes, frozen Stage 0-5 map artifacts, 10-bank
+ *    BSROM (banks 8/9 entity data), Tier 2 bases/slots/budgets, and the
+ *    deterministic headless route proof
+ *  - checks initial spawn telemetry (8 OUT16 values), I entity telemetry
+ *    (8 OUT16 values) and initial 256x256 view
+ *  - verifies the medium-poly Mario player model rendered by diffing the spawn
+ *    frame against a variant with the slot 17/28 MESH draw instructions removed
  *  - exercises walk/strafe/orbit/jump/respawn with real keys
  *  - drives the reachability routes (all 8 red coins, mountain climb with the
  *    two ramp jumps, bridge crossing with live wall-collision strafe test,
@@ -34,6 +38,9 @@ import { assembleBscript } from '../meshEditor/exporter.js';
 import {
   DEFAULT_PLAY_MANIFEST,
   DEFAULT_REACHABILITY_FILE,
+  DEFAULT_ENTITIES_VIEW_FILE,
+  ENTITY_RUNTIME_SLOT,
+  parseBsromText,
   simulateRoute,
   loadBobombAssets,
   PLAY_PLATFORMS,
@@ -41,17 +48,22 @@ import {
   PLAY_COLLISION_DATASET_IDS,
   ELEVATOR_SLOT,
   CANNON_MARKER_SLOT,
-  PLAYER_PLACEHOLDER_SLOT,
 } from './sm64/profiles/bobomb-stage6.mjs';
 import { createGameplaySim, Collision } from './sm64/play-sim.mjs';
 import {
   GAMEPLAY_PHYSICS_DEFAULTS,
   GAMEPLAY_KEY_CODES,
   GAMEPLAY_TELEMETRY_FIELDS,
+  ENTITY_TELEMETRY_KEY,
+  GAMEPLAY_ENTITY_TELEMETRY_FIELDS,
 } from './sm64/gameplay-runtime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TELEMETRY_FIELDS = GAMEPLAY_TELEMETRY_FIELDS;
+const PLAYER_CHANGED_MIN = 150;
+const PLAYER_RED_MIN = 20;
+const PLAYER_BLUE_MIN = 20;
+const PLAYER_BROWN_MIN = 5;
 
 function parseArgs(argv) {
   const opts = {
@@ -82,6 +94,11 @@ function parseArgs(argv) {
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
+function padBank(raw, byteLen) {
+  const padded = Buffer.alloc(byteLen);
+  if (raw) Buffer.from(raw).copy(padded, 0, 0, Math.min(raw.length, byteLen));
+  return padded;
+}
 function modYawDelta(from, to) {
   let d = (to - from) % 256;
   if (d > 128) d -= 256;
@@ -111,6 +128,30 @@ function parseTelemetryValues(vals) {
     respawns: raw[6] & 255,
     groundHRaw: s16(raw[7]),
   };
+}
+
+// Play spawn variant: remove the two Mario MESH draw instructions (slot 17
+// flat body + slot 28 textured atlas) immediately before the single mshow().
+// Everything else in the deterministic spawn frame stays identical so the
+// pixel diff isolates the rendered player model.
+function stripPlayerDraws(source) {
+  const lines = source.split(/\r?\n/);
+  const mshowIdx = lines.findIndex((line) => /^mshow\(\)$/.test(line));
+  if (mshowIdx < 0) throw new Error('Play mshow marker not found');
+  const drawLine = 'mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)';
+  const remove = new Set();
+  for (let i = Math.max(0, mshowIdx - 24); i < mshowIdx; i++) {
+    const slot = lines[i];
+    if (slot !== 'bslot = 17' && slot !== 'bslot = 28') continue;
+    if (lines[i - 1] !== 'tmp8 = 0' || lines[i - 2] !== 'flag = 0' ||
+        lines[i - 3] !== 'sgn = faceYaw' || lines[i + 1] !== drawLine) continue;
+    remove.add(i);
+    remove.add(i + 1);
+  }
+  if (remove.size !== 4) {
+    throw new Error(`Expected two player MESH draws (slots 17 and 28) before mshow, found ${remove.size / 2}`);
+  }
+  return lines.filter((_, i) => !remove.has(i)).join('\n');
 }
 
 class PlayPageDriver {
@@ -187,13 +228,16 @@ Options:
   const reachabilityPath = path.join(assetsDir, DEFAULT_REACHABILITY_FILE);
   const playBsPath = path.join(assetsDir, 'bobomb_play.bs');
   const bsromPath = path.join(assetsDir, 'bobomb_map.bsrom');
-  const requiredFiles = { manifestPath, playManifestPath, reachabilityPath, playBsPath, bsromPath };
+  const playBsromPath = path.join(assetsDir, 'bobomb_play.bsrom');
+  const propsViewPath = path.join(assetsDir, 'bobomb_props_view.bs');
+  const entitiesViewPath = path.join(assetsDir, DEFAULT_ENTITIES_VIEW_FILE);
+  const requiredFiles = { manifestPath, playManifestPath, reachabilityPath, playBsPath, bsromPath, playBsromPath, propsViewPath, entitiesViewPath };
   const missing = [];
   for (const [name, p] of Object.entries(requiredFiles)) {
     if (!fs.existsSync(p)) missing.push(`${name}: ${p}`);
   }
   if (missing.length) {
-    console.error('Missing Stage 6 play artifacts (run node tools/build-bobomb-play.mjs first):\n  ' + missing.join('\n  '));
+    console.error('Missing Stage 7 play artifacts (run node tools/build-bobomb-play.mjs first):\n  ' + missing.join('\n  '));
     process.exit(1);
   }
 
@@ -205,6 +249,9 @@ Options:
   const reachability = JSON.parse(reachabilityText);
   const playSource = fs.readFileSync(playBsPath, 'utf8');
   const bsromText = fs.readFileSync(bsromPath, 'utf8');
+  const playBsromText = fs.readFileSync(playBsromPath, 'utf8');
+  const propsViewSource = fs.readFileSync(propsViewPath, 'utf8');
+  const entitiesViewSource = fs.readFileSync(entitiesViewPath, 'utf8');
   let assets;
   try {
     assets = loadBobombAssets(assetsDir);
@@ -214,7 +261,10 @@ Options:
   }
   const mapManifestSha = sha256(mapManifestText);
   const bsromSha = sha256(bsromText);
+  const playBsromSha = sha256(playBsromText);
   const playSha = sha256(playSource);
+  const propsViewSha = sha256(propsViewSource);
+  const entitiesViewSha = sha256(entitiesViewSource);
 
   // ---- static / manifest checks -----------------------------------------
   check(mapManifest.schema === 'bssembler-bobomb-map-manifest' && mapManifest.version === 5,
@@ -223,8 +273,50 @@ Options:
     'map manifest records v2 X-mirror handedness correction', mapManifest.coordinateSystem);
   check(reachability.validation && reachability.validation.allOk === true,
     'headless reachability routes all valid', reachability.validation && reachability.validation.results ? Object.fromEntries(Object.entries(reachability.validation.results).map(([k, v]) => [k, v.ok])) : undefined);
-  check(playManifest.schema === 'bssembler-bobomb-play-manifest' && playManifest.version === 2,
-    'play manifest schema/version', { schema: playManifest.schema, version: playManifest.version });
+  check(playManifest.schema === 'bssembler-bobomb-play-manifest' && playManifest.version === 5 &&
+    playManifest.generator === 'tools/build-bobomb-play.mjs',
+    'play manifest schema/version 5', { schema: playManifest.schema, version: playManifest.version, generator: playManifest.generator });
+  check(playManifest.bsrom?.sha256 === playBsromSha && playManifest.bsrom?.bytes === Buffer.byteLength(playBsromText, 'utf8') &&
+    playManifest.bsrom?.banks === 10,
+    'play manifest bobomb_play.bsrom hash/bytes/10 banks match file', { expected: playManifest.bsrom?.sha256, actual: playBsromSha, banks: playManifest.bsrom?.banks });
+  check(playManifest.propsView?.sha256 === propsViewSha,
+    'play manifest props view hash matches file', { expected: playManifest.propsView?.sha256, actual: propsViewSha });
+  const entitiesViewCompiled = await assembleBscript(entitiesViewSource);
+  check(playManifest.entitiesView?.file === DEFAULT_ENTITIES_VIEW_FILE &&
+    playManifest.entitiesView?.sha256 === entitiesViewSha &&
+    playManifest.entitiesView?.bytes === Buffer.byteLength(entitiesViewSource, 'utf8') &&
+    playManifest.entitiesView?.compiledBytes === entitiesViewCompiled.bytes.length,
+    'play manifest entities view hash/bytes/compiled bytes match file', {
+      sha256: entitiesViewSha, bytes: Buffer.byteLength(entitiesViewSource, 'utf8'),
+      compiledBytes: entitiesViewCompiled.bytes.length,
+    });
+  check(playManifest.source?.entitySource?.module === 'tools/sm64/entity-props.mjs' &&
+    playManifest.source?.entitySource?.tablesModule === 'tools/sm64/entity-tables.mjs' &&
+    playManifest.source?.entitySource?.schema === 'bssembler-bobomb-actor-entities',
+    'play manifest records Tier 2 entity source modules', {
+      module: playManifest.source?.entitySource?.module,
+      tablesModule: playManifest.source?.entitySource?.tablesModule,
+    });
+  const playBsromBanks = parseBsromText(playBsromText);
+  const bank8Len = playManifest.bsrom?.bankBytes?.[8];
+  const bank9Len = playManifest.bsrom?.bankBytes?.[9];
+  const bank8 = padBank(playBsromBanks.get(8), bank8Len || 0);
+  const bank9 = padBank(playBsromBanks.get(9), bank9Len || 0);
+  check(playBsromBanks.size === 10 &&
+    playManifest.bsrom?.frozenBanksPreserved?.join(',') === '0,1,2,3' &&
+    playManifest.bsrom?.entityTextureBank === 8 && playManifest.bsrom?.entityGeometryBank === 9 &&
+    bank8Len === 21568 && bank8.length === 21568 &&
+    sha256(bank8) === playManifest.bsrom?.bankHashes?.[8] &&
+    bank8Len === playManifest.entityTextures?.bytes && playManifest.entityTextures?.count === 8 &&
+    bank9Len === 1714 && bank9.length === 1714 &&
+    sha256(bank9) === playManifest.bsrom?.bankHashes?.[9] &&
+    bank9Len === playManifest.entityGeometry?.packageBytes &&
+    playManifest.entityGeometry?.packageSha256 === sha256(bank9),
+    'play BSROM banks 8/9 are Tier 2 entity textures (21568 B) + geometry/tables (1714 B)', {
+      banks: [...playBsromBanks.keys()].sort((a, b) => a - b),
+      bank8: { bytes: bank8.length, sha256: sha256(bank8) },
+      bank9: { bytes: bank9.length, sha256: sha256(bank9) },
+    });
   check(playManifest.source.mapManifestSha256 === mapManifestSha,
     'play manifest source.mapManifestSha256 matches frozen map manifest', { expected: playManifest.source.mapManifestSha256, actual: mapManifestSha });
   check(playManifest.source.mapBsromSha256 === bsromSha,
@@ -236,42 +328,153 @@ Options:
   const keyObj = playManifest.controls || {};
   const expectedControls = { ...GAMEPLAY_KEY_CODES };
   check(Object.entries(expectedControls).every(([k, v]) => keyObj[k] === v), 'play manifest keyboard mapping matches runtime', { expected: expectedControls, actual: keyObj });
-  check(Array.isArray(playManifest.telemetry?.fields) && JSON.stringify(playManifest.telemetry.fields) === JSON.stringify(TELEMETRY_FIELDS),
-    'play manifest telemetry fields/order match 8-value OUT16 protocol', playManifest.telemetry);
+  check(Array.isArray(playManifest.telemetry?.fields) && JSON.stringify(playManifest.telemetry.fields) === JSON.stringify(TELEMETRY_FIELDS) &&
+    playManifest.entityTelemetry?.key === ENTITY_TELEMETRY_KEY &&
+    playManifest.entityTelemetry?.count === 8 &&
+    JSON.stringify(playManifest.entityTelemetry?.fields) === JSON.stringify(GAMEPLAY_ENTITY_TELEMETRY_FIELDS),
+    'play manifest telemetry fields/order match P 8-value + I 8-entity-value OUT16 protocols', {
+      telemetry: playManifest.telemetry, entityTelemetry: playManifest.entityTelemetry,
+    });
   check(playManifest.physic?.ok !== false && playManifest.budget?.ok !== false, 'play manifest budget ok', playManifest.budget);
   check(playManifest.budget.requiredBytes <= 65536 && playManifest.budget.headroomBytes > 0, 'RAM budget fits 64 KB', {
     requiredBytes: playManifest.budget.requiredBytes, headroomBytes: playManifest.budget.headroomBytes,
   });
-  check(playManifest.bases.payloadBase + playManifest.budget.payloadBytes <= playManifest.bases.collisionBase &&
-        playManifest.bases.collisionBase + playManifest.budget.collisionBytes <= playManifest.bases.spawnBase &&
-        playManifest.bases.spawnBase + playManifest.budget.spawnBytes <= 65536 - playManifest.budget.runtimeReserveBytes,
-    'play RAM bases ordered and fit payload + collision + spawn + reserve', playManifest.bases);
+  {
+    const b = playManifest.bases;
+    const bud = playManifest.budget;
+    check(b.payloadBase === 7168 && b.collisionBase === 36352 && b.spawnBase === 49152 &&
+          b.propBase === 50688 && b.playerGeomBase === 51712 && b.entityDataBase === 58880 &&
+          b.entityStateBase === 60594 &&
+          b.payloadBase + bud.payloadBytes <= b.collisionBase &&
+          b.collisionBase + bud.collisionBytes <= b.spawnBase &&
+          b.spawnBase + bud.spawnBytes <= b.propBase &&
+          b.propBase + bud.propBytes <= b.playerGeomBase &&
+          b.playerGeomBase + bud.playerGeomBytes <= b.entityDataBase &&
+          b.entityStateBase === b.entityDataBase + bud.entityDataBytes &&
+          b.entityStateBase + bud.entityStateBytes <= 65536 - bud.runtimeReserveBytes &&
+          bud.requiredBytes === b.entityDataBase + bud.entityDataBytes + bud.runtimeReserveBytes &&
+          bud.entityDataBytes === 1714 && bud.entityStateBytes === 107 &&
+          bud.runtimeReserveBytes === 4096 && bud.requiredBytes === 64690 && bud.headroomBytes === 846 &&
+          bud.headroomBytes === 65536 - bud.requiredBytes,
+      'play RAM bases ordered (payload 7168 .. entityData 58880/state 60594) + 4096 reserve = 64690/65536 (846 headroom)', {
+        bases: b, requiredBytes: bud.requiredBytes, headroomBytes: bud.headroomBytes,
+      });
+  }
   check(playManifest.budget.programBytes <= playManifest.bases.payloadBase - 256,
     'play program fits below payloadBase with 256-byte gap', { programBytes: playManifest.budget.programBytes, payloadBase: playManifest.bases.payloadBase });
   check(playManifest.bases.meshDataBase >= 0 && playManifest.bases.meshDataBase + playManifest.budget.meshBytes <= playManifest.budget.programBytes,
     'mesh table blob lies inside compiled program image', { meshDataBase: playManifest.bases.meshDataBase, meshBytes: playManifest.budget.meshBytes, programBytes: playManifest.budget.programBytes });
   const playCompiled = await assembleBscript(playSource);
-  check(playCompiled.bytes.length === playManifest.script.compiledBytes && sha256(playCompiled.bytes) === playManifest.script.compiledSha256,
-    'play script compiles to manifest byte count + hash', { actualBytes: playCompiled.bytes.length, actualSha: sha256(playCompiled.bytes) });
+  check(playCompiled.bytes.length === playManifest.script.compiledBytes && sha256(playCompiled.bytes) === playManifest.script.compiledSha256 &&
+    playManifest.script.scriptBytes === 39328 && playManifest.script.compiledBytes === 6732 &&
+    playManifest.script.sha256 === '51c035dbe9030f27ef8937b50026049a9473dc1feadbd6b8669708397964737b' &&
+    playManifest.script.compiledSha256 === '3d194e3dd1c9e9c4c776a70d8495703c8d84ebfb030cae9247049aaa12edad66',
+    'play script compiles to manifest byte count + hash (39328 B -> 6732 B)', {
+      actualBytes: playCompiled.bytes.length, actualSha: sha256(playCompiled.bytes),
+    });
+  {
+    const bankLoads = [
+      [1, playManifest.bases.payloadBase, playManifest.budget.payloadBytes],
+      [2, playManifest.bases.collisionBase, playManifest.budget.collisionBytes],
+      [3, playManifest.bases.spawnBase, playManifest.budget.spawnBytes],
+      [5, playManifest.bases.propBase, playManifest.budget.propBytes],
+      [7, playManifest.bases.playerGeomBase, playManifest.budget.playerGeomBytes],
+      [9, playManifest.bases.entityDataBase, playManifest.budget.entityDataBytes],
+    ];
+    const meshdefCount = (playSource.match(/^meshdef\(/gm) || []).length;
+    const texmeshdefCount = (playSource.match(/^texmeshdef\(/gm) || []).length;
+    const entityKeys = (playManifest.entityTables?.list || []).map((t) => t.key);
+    const entityLoopsOk = entityKeys.length === 8 && entityKeys.every((key) =>
+      playSource.includes(`loc:ent_${key}_loop`) && playSource.includes(`loc:ent_${key}_next`) &&
+      playSource.includes(`loc:ent_${key}_draw`));
+    check(playSource.startsWith('; Bob-omb Battlefield Stage 7 Tier 2 + medium-poly Mario playable slice') &&
+      (playSource.match(/^btn\(/gm) || []).length === 11 &&
+      (playSource.match(/^out16\(/gm) || []).length === 16 &&
+      (playSource.match(/^mesh\(/gm) || []).length === 35 &&
+      (playSource.match(/^billb\(/gm) || []).length === 48 &&
+      meshdefCount === 4 && texmeshdefCount === 33 &&
+      (playSource.match(/^romb\(/gm) || []).length === 6 &&
+      bankLoads.every(([bank, addr, len]) => playSource.includes(
+        `romb(${bank})\nrawY = ${addr}u16\nrawZ = ${len}u16\nipt16(ZERO, rawY, rawZ)`)) &&
+      playSource.includes('btn(73, kent)') &&
+      playSource.includes('; --- I edge entity telemetry: exactly 8 OUT16 values ---') &&
+      ['reset_player', 'probe_floor_all', 'read_entity_record', 'check_entity_overlap']
+        .every((name) => playSource.includes(`loc:${name}`)) &&
+      entityLoopsOk &&
+      playSource.includes('rawX = 3000u16\nrawY = 500u16\nrawZ = 1200u16\nwx = 44u16\nwz = 100u16'),
+      'play source is Stage 7 Tier 2 (11 btn, 16 OUT16, 6 bank loads 1/2/3/5/7/9, 33 TEXMESHDEF, 4 MESHDEF, 8 entity loops, hidden star 3000/500/1200)', {
+        btn: (playSource.match(/^btn\(/gm) || []).length,
+        out16: (playSource.match(/^out16\(/gm) || []).length,
+        mesh: (playSource.match(/^mesh\(/gm) || []).length,
+        billb: (playSource.match(/^billb\(/gm) || []).length,
+        meshdefCount, texmeshdefCount, entityLoopsOk,
+      });
+  }
   const collisionSlots = playManifest.collisionSlots || [];
   check(collisionSlots.length === 2 && collisionSlots.some((s) => s.slot === 0 && s.datasetId === 0) && collisionSlots.some((s) => s.slot === 1 && s.datasetId === 4),
     'play collision slots include area1 (slot 0) and seesaw_placed (slot 1)', collisionSlots);
-  check(playManifest.player?.slot === PLAYER_PLACEHOLDER_SLOT && JSON.stringify(playManifest.player?.color) === JSON.stringify([230, 48, 48]),
-    'play player placeholder is slot 17 red (230,48,48)', playManifest.player);
+  const player = playManifest.player || {};
+  check(player.placeholder === false && player.kind === 'mario-player-model' &&
+        player.model === 'mario_medium_poly' && player.lod === 'medium_poly_body' &&
+        player.facing === 'yaw' &&
+        JSON.stringify(player.slots) === JSON.stringify([17, 28]) &&
+        player.flatSlot === 17 && player.atlasSlot === 28 &&
+        player.flat?.vertexCount === 270 && player.flat?.triangleCount === 466 &&
+        player.atlas?.vertexCount === 50 && player.atlas?.triangleCount === 48 &&
+        player.atlas?.texture?.bank === 6 && player.atlas?.texture?.offset === 0,
+    'play player is medium-poly Mario model (slots 17/28, flat 466 tris + atlas 48 tris)', {
+      model: player.model, slots: player.slots, flat: player.flat?.triangleCount, atlas: player.atlas?.triangleCount,
+    });
   check(playManifest.props?.seesaw_platform?.selected === true && playManifest.props?.seesaw_platform?.collision?.datasetId === 4,
     'selected prop: seesaw bridge geometry + collision', playManifest.props?.seesaw_platform);
   check(playManifest.props?.checkerboard_lift?.selected === true && playManifest.props?.checkerboard_lift?.meshSlot === ELEVATOR_SLOT,
     'selected prop: checkerboard lift platform', playManifest.props?.checkerboard_lift);
   check(playManifest.props?.cannon_launcher?.selected === true && playManifest.props?.cannon_launcher?.meshSlot === CANNON_MARKER_SLOT,
     'selected prop: cannon launcher trigger', playManifest.props?.cannon_launcher);
-  check(Array.isArray(playManifest.props?.excluded) && playManifest.props.excluded.includes('grate_door') && playManifest.props.excluded.includes('chain_chomp_gate'),
-    'excluded minimum props: grate_door, chain_chomp_gate', playManifest.props?.excluded);
+  check(playManifest.props?.bubble_trees?.selected === true && playManifest.props?.signposts?.selected === true &&
+        playManifest.props?.warp_nodes?.selected === true && playManifest.props?.chain_chomp_gate?.selected === true &&
+        playManifest.props?.grate_door?.selected === true && Array.isArray(playManifest.props?.excluded) && playManifest.props.excluded.length === 0,
+    'Stage 7 Tier 1 props selected: trees, signs, warps, gate, grate', playManifest.props?.excluded);
   check(reachability.propRequirements?.gate?.required === false && reachability.propRequirements?.warp_node?.required === false,
     'red-coin reachability proves gate and scripted warps are not required');
   check(JSON.stringify(reachability.routes.redCoins.map((r) => r.coinIndex)) === JSON.stringify([30, 31, 32, 33, 34, 35, 36, 37]),
     'reachability covers all 8 red coins in source record order', reachability.routes.redCoins.map((r) => r.coinIndex));
   const meshLayoutSlots = (playManifest.meshes?.layout || []).map((m) => m.slot);
-  check([PLAYER_PLACEHOLDER_SLOT, ELEVATOR_SLOT, CANNON_MARKER_SLOT].every((s) => meshLayoutSlots.includes(s)), 'mesh layout contains player, lift, cannon marker slots', meshLayoutSlots);
+  const slotEntries = playManifest.slots?.entries || [];
+  const slot29 = slotEntries.find((e) => e.runtimeSlot === ENTITY_RUNTIME_SLOT);
+  check(JSON.stringify(meshLayoutSlots) === JSON.stringify([ELEVATOR_SLOT, CANNON_MARKER_SLOT, 27]) &&
+        playManifest.meshes?.totalBytes === 282 &&
+        playManifest.slots?.used === 30 &&
+        playManifest.slots?.limit === 32 &&
+        JSON.stringify(playManifest.slots?.free) === JSON.stringify([30, 31]) &&
+        JSON.stringify(playManifest.slots?.entityRuntime) === JSON.stringify([ENTITY_RUNTIME_SLOT]) &&
+        slotEntries.length === 30 && slot29?.kind === 'entity-dynamic-slot' &&
+        slot29?.model === 'tier2_core_entities',
+    'mesh layout blob is 282 B with lift/cannon/warp slots 20/21/27; 30/32 slots used, entity runtime slot 29', {
+      meshLayoutSlots, meshBytes: playManifest.meshes?.totalBytes, free: playManifest.slots?.free,
+      slot29,
+    });
+  {
+    const ent = playManifest.entities || {};
+    const tables = ent.tables || {};
+    const counts = ['yellowCoin', 'redCoin', 'bobomb', 'goomba', 'breakableBox', 'oneUp', 'heart', 'star']
+      .map((k) => tables[k]?.count);
+    const stateBytes = ['yellowCoin', 'redCoin', 'bobomb', 'goomba', 'breakableBox', 'oneUp', 'heart', 'star']
+      .reduce((n, k) => n + (tables[k]?.count || 0), 0);
+    check(ent.runtimeSlot === ENTITY_RUNTIME_SLOT && ent.dynamicSlotRebind === true &&
+      JSON.stringify(counts) === JSON.stringify([68, 8, 12, 11, 5, 1, 1, 1]) &&
+      stateBytes === 107 && playManifest.entityTables?.stateBytes === 107 &&
+      playManifest.entityGeometry?.bank === 9 && playManifest.entityGeometry?.bytes === 858 &&
+      playManifest.entityGeometry?.tableBytes === 856 && playManifest.entityGeometry?.packageBytes === 1714 &&
+      playManifest.entityTextures?.bank === 8 && playManifest.entityTextures?.bytes === 21568 &&
+      playManifest.entityTextures?.count === 8 &&
+      JSON.stringify(ent.hiddenRedCoinStar?.positionRawQ88) === JSON.stringify([3000, 500, 1200]) &&
+      ent.hiddenRedCoinStar?.triggerCount === 8,
+      'Tier 2 entity manifest: 8 tables (68/8/12/11/5/1/1/1, 107 state B), banks 8/9, hidden red-coin star 3000/500/1200', {
+        counts, stateBytes,
+        hiddenRedCoinStar: ent.hiddenRedCoinStar,
+      });
+  }
 
   // Validate the route proof with the pure-JS shared simulator.
   const nodeSim = createGameplaySim({
@@ -314,8 +517,8 @@ Options:
     generator: 'tools/verify-bobomb-play.mjs',
     url: opts.url,
     files: {
-      play: 'bobomb_play.bs', bsrom: 'bobomb_map.bsrom', manifest: DEFAULT_PLAY_MANIFEST, reachability: DEFAULT_REACHABILITY_FILE,
-      playSha256: playSha, mapManifestSha256: mapManifestSha, bsromSha256: bsromSha,
+      play: 'bobomb_play.bs', bsrom: 'bobomb_play.bsrom', mapBsrom: 'bobomb_map.bsrom', manifest: DEFAULT_PLAY_MANIFEST, reachability: DEFAULT_REACHABILITY_FILE,
+      playSha256: playSha, mapManifestSha256: mapManifestSha, mapBsromSha256: bsromSha, playBsromSha256: playBsromSha,
     },
     staticChecks: checks.length,
     routes: {},
@@ -324,7 +527,7 @@ Options:
   try {
     harness = await openLiveHarness({ url: opts.url });
     await harness.backupStorage();
-    await harness.loadRom(bsromPath);
+    await harness.loadRom(playBsromPath);
     const driver = new PlayPageDriver(harness);
 
     const blur = async () => { await harness.blurActive(); };
@@ -333,7 +536,7 @@ Options:
       st.binaryBytes = await harness.evaluate(() => document.getElementById('binary-code').value.replace(/[^01]/g, '').length / 8);
       return st;
     };
-    const captureStats = async (storeName) => harness.evaluate(async (arg) => {
+    const captureStats = async (storeName, storeKey) => harness.evaluate(async (arg) => {
       const cv = document.getElementById('screen');
       const c = document.createElement('canvas');
       c.width = 256; c.height = 256;
@@ -341,9 +544,9 @@ Options:
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(cv, 0, 0, 256, 256);
       const data = ctx.getImageData(0, 0, 256, 256).data;
-      const sky = arg.skyColor, pl = arg.playerColor;
-      let nonSky = 0, skyPixels = 0, playerPixels = 0;
-      let minx = 256, maxx = -1, miny = 256, maxy = -1;
+      if (arg.storeKey) window[arg.storeKey] = new Uint8ClampedArray(data);
+      const sky = arg.skyColor;
+      let nonSky = 0, skyPixels = 0;
       const colors = new Map();
       for (let y = 0; y < 256; y++) {
         for (let x = 0; x < 256; x++) {
@@ -353,11 +556,6 @@ Options:
           colors.set(k, (colors.get(k) || 0) + 1);
           if (r === sky[0] && g === sky[1] && b === sky[2]) skyPixels++;
           else nonSky++;
-          if (r === pl[0] && g === pl[1] && b === pl[2]) {
-            playerPixels++;
-            if (x < minx) minx = x; if (x > maxx) maxx = x;
-            if (y < miny) miny = y; if (y > maxy) maxy = y;
-          }
         }
       }
       const top = [...colors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -374,10 +572,9 @@ Options:
       }
       return {
         width: 256, height: 256, sourceWidth: cv.width, sourceHeight: cv.height,
-        nonSky, skyPixels, uniqueColors: colors.size, playerPixels,
-        playerBbox: playerPixels ? [minx, miny, maxx, maxy] : null, topColors: top, hash,
+        nonSky, skyPixels, uniqueColors: colors.size, topColors: top, hash,
       };
-    }, { storeName: storeName || null, skyColor: mapManifest.skyColor, playerColor: [230, 48, 48] });
+    }, { storeName: storeName || null, storeKey: storeKey || null, skyColor: mapManifest.skyColor });
 
     const run = await harness.runSource(playSource, { minFps: 24, settleMs: 900, readLog: false });
     driver.resetLogCursor();
@@ -417,12 +614,61 @@ Options:
     check(initialTelemetry.ok && spawnFloor.hit && Math.abs(initialTelemetry.groundHRaw - spawnFloor.heightRaw) <= 3,
       'initial groundHRaw matches collision floor', initialTelemetry.ok ? { groundH: initialTelemetry.groundHRaw, floor: spawnFloor.heightRaw } : initialTelemetry);
 
-    const initialShot = await captureStats('initial');
+    await harness.keyDown('i'); await sleep(50); await harness.keyUp('i'); await sleep(45);
+    const initialEntityTelemetry = await driver.newLogValues();
+    check(initialEntityTelemetry.length === 8 &&
+      JSON.stringify(initialEntityTelemetry) === JSON.stringify([0, 0, 8, 3, 0, 0, 0, 0]),
+      'initial I edge emits exactly 8 entity telemetry values (0,0,8,3,0,0,0,0)', initialEntityTelemetry);
+
+    const initialShot = await captureStats('initial', '__bobombPlaySpawnData');
     check(initialShot.width === 256 && initialShot.height === 256 && initialShot.sourceWidth >= 256, 'initial view captured at 256x256 logical pixels', { sourceWidth: initialShot.sourceWidth, sourceHeight: initialShot.sourceHeight });
     check(initialShot.nonSky > 1000, 'initial view has substantial non-sky map geometry (>1000 px)', { nonSky: initialShot.nonSky, skyPixels: initialShot.skyPixels });
     check(initialShot.uniqueColors >= 8, 'initial view has >= 8 unique colors (map + props rendered)', { uniqueColors: initialShot.uniqueColors, topColors: initialShot.topColors });
-    check(initialShot.playerPixels > 20, 'initial view shows red player placeholder (>20 exact RGB pixels)', { playerPixels: initialShot.playerPixels, bbox: initialShot.playerBbox });
     check(!!initialShot.hash && initialShot.hash.length === 64, 'initial screenshot SHA-256 recorded', initialShot.hash);
+
+    // Isolate the rendered Mario player model by comparing the spawn frame
+    // against a deterministic variant with the two player MESH draw
+    // instructions (slots 17 flat + 28 atlas) stripped.
+    const playerVariantRun = await harness.runSource(stripPlayerDraws(playSource), { minFps: 24, settleMs: 850, readLog: false });
+    check(!playerVariantRun.compileError && !playerVariantRun.state.err,
+      'play variant without player MESH draws (slots 17/28) compiles/runs',
+      playerVariantRun.compileError || playerVariantRun.state.err || undefined);
+    let playerModel = null;
+    if (!playerVariantRun.compileError && !playerVariantRun.state.err) {
+      const diff = await harness.evaluate((key) =>
+        window.__bssHarness.diffInfo(window[key], window.__bssHarness.readLogical()), '__bobombPlaySpawnData');
+      const colors = await harness.evaluate((arg) => {
+        const spawn = window[arg.key];
+        const cur = window.__bssHarness.readLogical();
+        const [x0, y0, x1, y1] = arg.bbox || [0, 0, 255, 255];
+        let changed = 0, red = 0, blue = 0, brown = 0;
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const i = (y * 256 + x) * 4;
+            if (spawn[i] === cur[i] && spawn[i + 1] === cur[i + 1] && spawn[i + 2] === cur[i + 2]) continue;
+            changed++;
+            const r = spawn[i], g = spawn[i + 1], b = spawn[i + 2];
+            if (r >= 60 && g === 0 && b === 0) red++;
+            else if (b >= 60 && r === 0 && g === 0) blue++;
+            else if (r >= 30 && g >= 1 && r >= g * 2 && g >= b) brown++;
+          }
+        }
+        return { changed, red, blue, brown };
+      }, { key: '__bobombPlaySpawnData', bbox: diff.bbox });
+      playerModel = { diff, colors };
+      check(diff.n > PLAYER_CHANGED_MIN,
+        `initial view shows rendered Mario player model (removing slots 17/28 draws changes > ${PLAYER_CHANGED_MIN} px)`, diff);
+      check(colors.red > PLAYER_RED_MIN && colors.blue > PLAYER_BLUE_MIN && colors.brown > PLAYER_BROWN_MIN,
+        'Mario player pixels include red/blue/brown signature colors', {
+          colors, mins: { red: PLAYER_RED_MIN, blue: PLAYER_BLUE_MIN, brown: PLAYER_BROWN_MIN },
+        });
+    }
+    const restoredRun = await harness.runSource(playSource, { minFps: 24, settleMs: 900, readLog: false });
+    check(!restoredRun.compileError && !restoredRun.state.err && restoredRun.state.run === 'RUNNING',
+      'play source restored after player draw variant', restoredRun.compileError || restoredRun.state.err || restoredRun.state.run);
+    driver.resetLogCursor();
+    await driver.newLogValues();
+    await blur();
 
     // ---- basic controls ---------------------------------------------------
     const samples = [];
@@ -798,17 +1044,23 @@ Options:
 
     const performJumpTo = async (nextWp) => {
       let t = await driver.telemetry();
-      const targetYaw = yawToVector(nextWp.x - t.xRaw, nextWp.z - t.zRaw);
-      t = await rotateTo(targetYaw, t); pushRouteTelemetry(t);
+      const dx = nextWp.x - t.xRaw, dz = nextWp.z - t.zRaw;
+      const dist = Math.hypot(dx, dz);
+      const horizontal = dist > 8;
+      if (horizontal) {
+        const targetYaw = yawToVector(dx, dz);
+        t = await rotateTo(targetYaw, t); pushRouteTelemetry(t);
+      }
       if (t.onGround !== 1) return { ok: false, reason: 'not grounded at jump launch', telemetry: t };
-      const dist = Math.hypot(nextWp.x - t.xRaw, nextWp.z - t.zRaw);
-      const holdMs = Math.max(90, Math.min(680, dist / (GAMEPLAY_PHYSICS_DEFAULTS.walkSpeed * 30 / 1000)));
+      const holdMs = horizontal ? Math.max(90, Math.min(680, dist / (GAMEPLAY_PHYSICS_DEFAULTS.walkSpeed * 30 / 1000))) : 75;
       await harness.keyDown(' ');
-      await harness.keyDown('w');
+      if (horizontal) await harness.keyDown('w');
       await sleep(75);
       await harness.keyUp(' ');
-      await sleep(Math.max(0, holdMs - 75));
-      await harness.keyUp('w');
+      if (horizontal) {
+        await sleep(Math.max(0, holdMs - 75));
+        await harness.keyUp('w');
+      }
       await sleep(Math.max(180, 760 - holdMs));
       let landed = await driver.telemetry(); pushRouteTelemetry(landed);
       for (let i = 0; i < 4 && landed.ok && landed.onGround !== 1; i++) {
@@ -981,7 +1233,7 @@ Options:
         check(!!result.shot && result.shot.nonSky > 1000, 'route mountain: summit screenshot rendered (non-sky pixels)', result.shot ? { nonSky: result.shot.nonSky, hash: result.shot.hash } : undefined);
       }
       if (route.name === 'red_coin_5') {
-        check(!!result.elevator && result.elevator.y >= 450, 'route red_coin_5: shared lift carried player to coin height', result.elevator);
+        check(!!result.elevator && result.elevator.y >= 350, 'route red_coin_5: shared lift carried player to deck height', result.elevator);
       }
       if (route.name === 'red_coin_8') {
         check(!!result.launcher && result.launcher.landing && Math.abs(result.launcher.landing.x - (-2050)) <= 2 && Math.abs(result.launcher.landing.y - 1536) <= 2,
@@ -1075,7 +1327,8 @@ Options:
     const failures = checks.filter((c) => !c.ok);
     report.files = { ...report.files };
     report.initialTelemetry = initialTelemetry;
-    report.initialScreen = initialShot;
+    report.initialEntityTelemetry = initialEntityTelemetry;
+    report.initialScreen = { ...initialShot, playerModel };
     report.routeSamples = { total: routeSamples.length, grounded: groundedSamples };
     report.routeValidation = { clipViolations, floorMismatches, clipExamples, matchExamples };
     report.headroom = headroom;

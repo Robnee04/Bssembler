@@ -4,6 +4,9 @@ Status: Stage 0 conventions, verified by the Stage 2 importer (`tools/import-bob
 
 **v2 handedness correction (2027-01-01, user-approved versioned visual correction):** SM64 is right-handed while Bssembler's camera/projection is left-handed. The import pipeline now mirrors world X after Q8.8 quantization (`xRaw = -round(sm64.x / 2)`), negates yaw bytes, reverses mesh front winding / collision triangle winding, mirrors fixed cameras (`x -> -x`, `yawByte -> -yawByte`) and mirrors Stage 6 authored coordinates. The Bssembler engine projection is unchanged. Source-provenance fields (`positionSm64`, `sourceYawDegrees`, `sourceYawByte`, script angles) remain in decomp space; converted fields (`positionRawQ88`, `positionWorld`, `yawByte`, `yawDegrees`, collision/geometry payloads, probes, markers, play routes) are Bssembler-space. Manifest schema is now map **v5**, static course **v2**, play **v2** (`coordinateSystem.xMirrored: true`, `handednessCorrection`).
 **UV decode fix (same date):** the emulator (`r3dTexMeshDefine` / `TEXPOLY`) and Mesh Builder preview now decode Q12.4 UV words as signed two's-complement values (`signed16(raw) / 16`), fixing smeared triangles whose SM64 UVs cross the sign boundary. Frozen UV bytes were already valid; no geometry payload change was needed for that fix.
+**Stage 7 Tier 1 (2027-01-01):** play manifest **v3** adds a separate `bobomb_play.bsrom` (frozen map banks 0-3 byte-identical + prop texture bank 4 + `BPRP` prop package bank 5) and static prop views; frozen Stage 0-5 map files and formats are unchanged. See "Stage 7 Tier 1 prop bank and play additions" below.
+**Stage 7 Mario player model (2027-01-01):** play manifest **v4** adds bank 6 (128x64 Mario texture atlas, 8,968 B) and bank 7 (7,122 B medium-poly Mario geometry payload) and replaces the red player billboard with the ROM-extracted medium-poly Mario model on slots 17 (flat `MESHDEF`) and 28 (atlas `TEXMESHDEF`). Frozen Stage 0-5 files and Tier 1 banks 4-5 remain byte-identical. See "Medium-poly Mario player model" below.
+**Stage 7 Tier 2 entities (2027-01-01):** play manifest **v5** adds bank 8 (21,568 B entity texture blocks) and bank 9 (858 B entity geometry + 856 B expanded placement tables) and binds entity types dynamically onto runtime slot 29 (30/32 slots used, free 30-31). It adds the `I` key entity telemetry, `bobomb_entities_view.bs`, and deterministic/live entity verification. See "Stage 7 Tier 2 core-loop entities" below.
 Related: [BOBOMB_BATTLEFIELD_PLAN.md](BOBOMB_BATTLEFIELD_PLAN.md)
 
 ---
@@ -376,6 +379,177 @@ Notes:
   red coins red, hidden red-coin star yellow. Live verification compares the final
   image against the baseline pixel-for-pixel: every expected overlay pixel has its
   marker color and every other pixel is unchanged.
+
+### Stage 7 Tier 1 prop bank and play additions (BSROM banks 4-5)
+
+- **Frozen boundary:** `bobomb_map.bsrom` (4 banks, 101,221 B), `bobomb_map.manifest.json`
+  (v5) and the Stage 3-5 scripts are never rewritten by the play builder. The
+  play artifact `bobomb_play.bsrom` (`BSROM 1`, 6 banks, 115,027 B) copies banks
+  0-3 byte-identically (padded to their declared 31,624 / 29,040 / 12,796 /
+  1,372 B lengths) and appends banks 4-5. `bobomb_play.manifest.json` v3
+  records the bank bytes/hashes and prop tables.
+- **Bank 4 — prop textures (9,248 B), 8bpp TEXPOLY blocks from `assets.json` + ROM:**
+  - offset 0, 2,824 B: `actors/tree/tree_left_side.rgba16.png` (32x64, color key 255);
+  - offset 2,824, 2,824 B: `actors/tree/tree_right_side.rgba16.png` (32x64, color key 255);
+  - offset 5,648, 1,800 B: `actors/wooden_signpost/wooden_signpost_back.rgba16.png` (32x32, opaque);
+  - offset 7,448, 1,800 B: `actors/wooden_signpost/wooden_signpost_front.rgba16.png` (32x32, opaque).
+- **Bank 5 — `BPRP` prop package (904 B), loaded at `propBase = 49,152`:** header
+  bytes 0-3 `BPRP`, bytes 4-5 u16 LE version 1, bytes 6-7 reserved 0; geometry
+  payload at offset 8 (636 B) using normal vertex (6 B)/triangle (9 B)/signed
+  Q12.4 UV (12 B) tables; then 2-byte-aligned tables:
+  - `bubbleTrees` offset 644, 17 x 6 B = 102 B (`x,y,z` i16 LE raw Q8.8) -> end 746;
+  - `signposts` offset 746, 13 x 8 B = 104 B (`x,y,z` i16 LE, `yawByte` u8, pad u8) -> end 850;
+  - `warps` offset 850, 5 x 6 B = 30 B (raw coords) -> end 880;
+  - `chainChompGate` offset 880, 1 x 8 B = 8 B -> end 888;
+  - `grateHalves` offset 888, 2 x 8 B = 16 B -> end 904.
+  All placements are read from the frozen mirrored `bobomb_map.manifest.json`
+  placements (`BUBBLE_TREE` records 119-135, `SIGNPOST` 13 records,
+  `WARP_NODE` records 114-118, `CHAIN_CHOMP_GATE` index 89, `GRATE` index 91).
+  The grate halves are derived from the parent placement like decomp
+  `bhvOpenableGrill` (`halfWidth = 320`: local +320/yaw+180 and local -320/yaw,
+  converted with v2 mirroring to `(880,0,-1602,yaw 110)` and
+  `(1170,0,-1467,yaw 238)`).
+- **Geometry slots in bank 5 (`propPackage.slots`):** treeLeft/treeRight each
+  3 verts / 1 tri (winding reversed once for the engine's `BILLB` front face),
+  signBack 15 verts / 19 tris, signFront 4 verts / 2 tris; sign geometry is
+  intentionally unscaled and drawn with 16-bit scale 64 (decomp `GEO_SCALE`
+  16384 = 0.25). Tree billboards saturate `billb(slot, x, y, z, 256)`; signs
+  use `mesh(slot, x, y, z, yawByte, 0, 0, 64)`.
+- **Play runtime slots (28/32 used, free 28-31):** map 0-16; player placeholder
+  17; grate 18; seesaw 19; lift 20; cannon marker 21; gate 22; tree halves
+  23/24; sign back/front 25/26; warp marker 27. Gate reuses frozen payload slot
+  17 geometry/texture; grate reuses frozen slot 18; tree/sign slots resolve
+  bank 5 geometry via `ramBase = propBase + 8` and bank 4 texture offsets.
+  Collision remains datasets 0 (area1) and 4 (seesaw_placed) only — gate/grate
+  are visual Tier 1 props; datasets 5/6 stay unloaded.
+- **Warp markers:** SM64 warps have no model. Slot 27 is a generated cyan
+  `(0,220,255)` 32x48 flat billboard mesh (`buildMarkerMesh`, 42 B) embedded
+  after `EXT` with the other runtime meshes (mesh blob 324 B) and drawn at the
+  5 warp placements. Teleport/fade behavior is deferred.
+- **Static verification views:** `bobomb_props_view.bs` renders map + seesaw +
+  gate/grate + signs + trees from camera `(0,3072,6144,yaw 128,pitch 238,fov 65)`
+  with no embedded blob and no warp group, so prop-group sections can be
+  stripped for live pixel-diff checks. `bobomb_props_warp_view.bs` is a
+  blob-carrying close-up of warp marker 0A at camera `(3279,500,2832,0,0,65)`
+  (384 cyan pixels baseline; removing the warp group/meshdef/BMP collapses to
+  sky). The play build also adds `extraMeshes` support and `propDrawGroups`
+  emission to the shared runtime; defaults without those options remain
+  byte-identical.
+- **Budget (play v3):** compiled program 5,125 B (< payloadBase 5,632 with
+  256 B gap), payload 29,040 B, collision 12,796 B, spawn 1,372 B, prop
+  package 904 B; required RAM 54,152/65,536 B (headroom 11,384 B).
+
+### Medium-poly Mario player model (play manifest v4, BSROM banks 6-7)
+
+- **Source and pose:** `tools/sm64/player-model.mjs` parses the real SM64
+  GeoLayout tree and GBI display lists for `mario_geo_medium_poly_body`
+  (the second LOD, including its high-poly `mario_geo_face_and_wings` branch,
+  cap-on / eyes-front default and closed fists). It bakes the static
+  `MARIO_ANIM_A_POSE` (`assets/anims/anim_0E.inc.c`) frame-0 pose: root
+  translation `(0,189,0)` plus the 20 animated-part rotations, root
+  `GEO_SCALE` 0.25, grounded at the soles, converted with the standard v2
+  Q8.8 mirrored-X convention. No animation playback is ported.
+- **Geometry:** 514 source triangles (646 source Vtx entries): 466 untextured
+  triangles colored by the `Lights1` diffuse groups (blue 139, red 108, beige
+  80, white 68, brown1 44, brown2 27) plus 48 textured face/emblem triangles
+  (logo 5, eyes 11, sideburn 8, mustache 16, yellow button 8). Flat slot 17:
+  270 vertices / 466 triangles (no UV table); atlas slot 28: 50 vertices / 48
+  triangles / 288 UV words. Post-ground bounds raw Q8.8
+  `min [-32,0,-17]`, `max [32,77,23]` (height 77 raw, depth 40 raw).
+- **Bank 6 - texture atlas (8,968 B):** one 128x64 8bpp TEXPOLY block,
+  header byte 0 `0x83` (8bpp + color key), color key 255, 32x32 tiles for
+  `mario_texture_m_logo` `(0,0)`, `mario_texture_eyes_front` `(32,0)`,
+  `mario_texture_hair_sideburn` `(64,0)`, `mario_texture_mustache` `(96,0)`
+  and `mario_texture_yellow_button` `(0,32)`; 217 opaque colors, 5,872
+  transparent atlas texels (2,800 source + 3,072 unused-tile padding). Tile
+  UVs are clamped to the 32x32 source tile before adding the atlas origin.
+  Atlas block sha256 `2ccd7bfbab226348021bd254b0291ea75324db55d0a702dde2306f75bb0a57c1`.
+- **Bank 7 - geometry payload (7,122 B):** plain packed slot geometry loaded
+  by `romb(7)` + `ipt16` at `playerGeomBase = 50,176` (no package header).
+  Flat layout: vertices 0-1,620, triangles 1,620-5,814. Atlas layout:
+  vertices 5,814-6,114, triangles 6,114-6,546, signed Q12.4 UVs 6,546-7,122.
+  Geometry sha256 `5db4bef5fb7b04b894683e92c19b7cd76d7446564a13281596af50862e709a7b`.
+- **Runtime wire-up:** the 42-byte slot-17 placeholder is dropped from the
+  embedded mesh blob, which shrinks 324 -> 282 B (slots 20/21/27 only).
+  Slot 17 is a bank-7 `meshdef` (flat body); slot 28 is a bank-6
+  `texmeshdef` (atlas face/emblem). Both are drawn with `mesh(...)` using
+  `faceYaw` (initialized to `spawnYaw`, set to `camYaw` while moving), flat
+  first then atlas. `props_view` / `props_warp_view` remain unchanged.
+- **Slots and budget (v4):** 29/32 slots used (free 29-31); bases payload
+  5,632 / collision 34,816 / spawn 47,616 / prop 49,152 / player geometry
+  50,176; compiled program 5,195 B; required RAM 61,394/65,536 B (headroom
+  4,142 B, still >= the 4,096 B reserve). Play script `560e364d...` (28,574 B
+  source), compiled `e7ef2c21...`, play BSROM `9bcbdfd9...` (136,835 B),
+  play manifest `ed2dcc13...`; frozen map artifacts, reachability and Tier 1
+  prop views keep their previous hashes.
+
+### Stage 7 Tier 2 core-loop entities (play manifest v5, BSROM banks 8-9)
+
+- **Scope delivered:** yellow coins (expanded coin formations), red coins with
+  the 8-red-coin hidden star, bob-ombs, goombas (expanded triplet spawners),
+  breakable boxes, 1-up, recovery heart, direct star, and the hidden red-coin
+  star. Hidden star trigger puzzle and hidden 1-up triggers remain deferred;
+  spin/walk animations, fuse/explosion particles, item drops from boxes, and
+  full skeleton/animation playback are deferred to Tiers 3-4.
+- **Sources:** `tools/sm64/entity-props.mjs` extracts real SM64 textures/models
+  for the eight entity visuals (`actors/coin`, `bob-omb`, `goomba`,
+  `breakable_box`, `mushroom_1up`, `heart`, `star`) and packs one 8bpp TEXPOLY
+  block per entity key in bank 8 (21,568 B). `tools/sm64/entity-tables.mjs`
+  expands frozen placement records into 107 fixed 8-byte records (856 B):
+  x/y/z i16 raw Q8.8, param u8, flags u8. Bank 9 is the 858 B geometry payload
+  followed directly by the 856 B table payload (1,714 B total, loaded at
+  `entityDataBase = 58,880`). A 107-byte state array lives at
+  `entityStateBase = 60,594` inside the runtime reserve.
+- **Bank 8 blocks (offset, bytes):** yellowCoin 0/1,800; redCoin 1,800/1,800;
+  bobomb 3,600/4,872; goomba 8,472/1,800; breakableBox 10,272/1,800; oneUp
+  12,072/2,824; heart 14,896/1,800; star 16,696/4,872. Coins are pre-tinted
+  `coin_front` IA16 (yellow / red); bob-omb is a 64x64 composite of real side
+  textures + eyes; goomba uses the real face texture; box uses the real cork
+  surface on a 24-vertex/12-triangle cube; star is a 64x64 offline render of
+  the real star model + surface + eye textures; 1-up/heart use their real
+  textures. `bytes`/hashes are recorded in the manifest `entityTextures`.
+- **Geometry and tables:** bank 9 geometry starts at offset 0 (858 B):
+  yellowCoin 0-66, redCoin 66-132, bobomb 132-198, goomba 198-264,
+  breakableBox 264-660, oneUp 660-726, heart 726-792, star 792-858 (quads 4
+  vertices / 2 triangles; box 24 vertices / 12 triangles; all with signed
+  Q12.4 UVs). Tables start at offset 858 (856 B, 107 records total):
+  yellowCoin 68 records (from 14 placements: 9 formations expanded to
+  rings/lines + 5 singles), redCoin 8, bobomb 12, goomba 11 (from 5 placements:
+  3 triplet spawners expand to 3 each + 2 singles), breakableBox 5 (flags bit 0
+  = small box), oneUp 1, heart 1, star 1 (direct `bhvStar`). Record tables and
+  SHA-256s are in manifest `entityTables`; expanded placements are recorded in
+  manifest `entities.tables`.
+- **Runtime slot 29:** one dynamic slot is rebound per entity type each frame
+  with `TEXMESHDEF` (bank 8 texture + bank 9 geometry), avoiding 8 static
+  slots. Slot summary is 30/32 used (0-28 fixed, 29 dynamic), free 30-31.
+  Billboards use `BILLB`; the breakable box uses `MESH` (small boxes scale
+  102/256). Entity loops read `rawX/Y/Z`, param/flags via the
+  `read_entity_record` subroutine and test AABB overlap via
+  `check_entity_overlap` using each entity's pick radius/height.
+- **Interaction rules:** yellow coin overlap -> coin +1, state cleared; red
+  coin -> red count +1, 8th sets red-star active; bob-omb/goomba falling
+  stomp from above -> state cleared + coin +1, side overlap -> health -1 and
+  30-frame invulnerability (floor 0); box falling stomp -> state cleared,
+  small/param 1 -> +3 coins, param 2 -> +5; 1-up -> lives +1; heart -> health
+  +4 capped at 8 (starting health 8 / lives 3); direct star -> +1 star; red
+  coin star at raw `(3000, 500, 1200)` appears after 8 red coins and can be
+  collected once. `R` respawn restores initial entity/counter/health/lives
+  state. Boxes/enemies are not solid collision meshes in Tier 2.
+- **Entity telemetry (`I` key = 73):** edge-triggered `OUT16` sequence of 8
+  values: `coins, redCoins, health, lives, invuln, stars,
+  redStarCollected, redStarActive`. Existing `P` telemetry remains exactly 8
+  values; controls document 11 entries now.
+- **View and budget (v5):** `bobomb_entities_view.bs` is a fixed sky-backdrop
+  showcase of all 8 entity types in two rows (camera `(0,112,860,yaw 128,
+  pitch 0,fov 65)`; 566 B compiled), with per-type slots 0-7 bound directly
+  for isolated verification. Budget: compiled 6,732 B; bases payload 7,168 /
+  collision 36,352 / spawn 49,152 / prop 50,688 / player geometry 51,712 /
+  entity data 58,880 / entity state 60,594; required RAM 64,690/65,536 B
+  (headroom 846 B, still includes the 4,096 B runtime reserve). BSROM is 10
+  banks / 168,324 B. Hashes: play script `51c035db...` (39,328 B source),
+  compiled `3d194e3d...`, play BSROM `30209d58...`, manifest `5cb99aa7...`,
+  entities view `f4bfc603...`; frozen map bytes/reachability unchanged and
+  Tier 1 prop warp view unchanged.
 
 ## 6. MVP scope (single star)
 

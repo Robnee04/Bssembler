@@ -177,7 +177,7 @@ async function main() {
   const playManifestPath = path.join(ROOT, 'bobomb-assets', 'bobomb_play.manifest.json');
   if (fs.existsSync(playManifestPath)) {
     const play = JSON.parse(fs.readFileSync(playManifestPath, 'utf8'));
-    eq(play.version, 2, 'play manifest is v2');
+    eq(play.version, 5, 'play manifest is v5');
     ok(/mirrored on X/.test(play.source.handednessCorrection || ''), 'play manifest records handedness correction');
     eqJson(play.spawn.positionRawQ88, [3279, 0, 3232], 'play manifest spawn X mirrored');
     eq(play.spawn.yawByte, 160, 'play manifest spawn yaw mirrored');

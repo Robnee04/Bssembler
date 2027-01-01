@@ -52,6 +52,11 @@ export const GAMEPLAY_TELEMETRY_FIELDS = Object.freeze([
   'xRaw', 'yRaw', 'zRaw', 'camYaw', 'onGround', 'vyRaw', 'respawns', 'groundHRaw',
 ]);
 
+export const ENTITY_TELEMETRY_KEY = 73;
+export const GAMEPLAY_ENTITY_TELEMETRY_FIELDS = Object.freeze([
+  'coins', 'redCoins', 'health', 'lives', 'invuln', 'stars', 'redStarCollected', 'redStarActive',
+]);
+
 export const GAMEPLAY_CONTROLS = Object.freeze([
   { keys: 'W', codes: [87], action: 'walk forward (camera-relative)', mode: 'held' },
   { keys: 'S', codes: [83], action: 'walk backward (camera-relative)', mode: 'held' },
@@ -63,6 +68,7 @@ export const GAMEPLAY_CONTROLS = Object.freeze([
   { keys: 'R', codes: [82], action: 'respawn at spawn record', mode: 'edge' },
   { keys: 'P', codes: [80], action: 'OUT16 debug telemetry (8 values)', mode: 'edge' },
   { keys: 'E', codes: [69], action: 'use nearby launcher/cannon trigger', mode: 'edge' },
+  { keys: 'I', codes: [73], action: 'OUT16 entity interaction telemetry (8 values, Tier 2)', mode: 'edge' },
 ]);
 
 export const PLAYER_MESH_DEFAULT = Object.freeze({
@@ -252,22 +258,24 @@ function normalizeLauncher(l, i) {
     verticalToleranceRaw: Math.round(l.verticalToleranceRaw == null ? 128 : l.verticalToleranceRaw),
     targetRaw: { x: target[0], y: target[1], z: target[2] },
     color: l.color || [250, 160, 24],
-    drawTargetMarker: l.drawTargetMarker !== false,
+    drawTargetMarker: l.drawTargetMarker === true,
   };
 }
 
 export function buildGameplayMeshes(options = {}) {
-  const playerDef = buildPlayerMesh(options.player || {});
+  const usesPlayerModel = options.playerModel != null;
+  const playerDef = usesPlayerModel ? null : buildPlayerMesh(options.player || {});
   const platforms = (options.platforms || []).map((p, i) => normalizePlatform(p, i, { light: [225, 225, 225], dark: [72, 72, 72] }));
   const launchers = (options.launchers || []).map((l, i) => normalizeLauncher(l, i));
   const extraMeshes = (options.extraMeshes || []).map((m, i) => ({ ...m, id: 'extra' + i }));
-  const defs = [playerDef];
+  const defs = [];
+  if (playerDef) defs.push(playerDef);
   for (const p of platforms) defs.push(buildPlatformMesh(p.meshSlot, p.halfX, p.halfZ, p.colors));
   for (const l of launchers) defs.push(buildMarkerMesh(l.meshSlot, l.color));
   for (const m of extraMeshes) defs.push(m);
   const slots = new Set();
   for (const d of defs) {
-    if (d.slot < 0 || d.slot > 31) throw new RangeError(`mesh slot ${d.slot} out of range 0..31`);
+    if (!Number.isInteger(d.slot) || d.slot < 0 || d.slot > 31) throw new RangeError(`mesh slot ${d.slot} out of range 0..31`);
     if (slots.has(d.slot)) throw new RangeError(`duplicate mesh slot ${d.slot}`);
     slots.add(d.slot);
   }
@@ -294,7 +302,7 @@ export function buildGameplayMeshes(options = {}) {
   if (meshBase + totalBytes > 65536) throw new RangeError('mesh tables exceed 64 KB RAM');
   return {
     player: playerDef,
-    playerSlot: playerDef.slot,
+    playerSlot: playerDef ? playerDef.slot : null,
     platforms,
     launchers,
     layout,
@@ -335,10 +343,112 @@ export function buildGameplayProgram(options) {
 
   const texMeshSlots = options.texMeshSlots || [];
   if (!Array.isArray(texMeshSlots)) throw new TypeError('options.texMeshSlots must be an array');
+  const flatMeshSlots = options.flatMeshSlots || [];
+  if (!Array.isArray(flatMeshSlots)) throw new TypeError('options.flatMeshSlots must be an array');
+  const playerModel = options.playerModel == null ? null : options.playerModel;
+  if (playerModel != null && (typeof playerModel !== 'object' || !Array.isArray(playerModel.slots) || !playerModel.slots.length)) {
+    throw new TypeError('options.playerModel must be an object with a non-empty slots array');
+  }
+  const normalizedPlayerModel = playerModel == null ? null : {
+    slots: playerModel.slots.map((entry, i) => {
+      const obj = typeof entry === 'number' ? { slot: entry } : entry;
+      if (!obj || typeof obj !== 'object') throw new TypeError(`playerModel.slots[${i}] must be a slot integer or object`);
+      if (!Number.isInteger(obj.slot) || obj.slot < 0 || obj.slot > 31) {
+        throw new RangeError(`playerModel.slots[${i}].slot must be an integer in 0..31`);
+      }
+      const yawOffset = obj.yawOffset == null ? 0 : obj.yawOffset;
+      if (!Number.isInteger(yawOffset) || yawOffset < 0 || yawOffset > 255) {
+        throw new RangeError(`playerModel.slots[${i}].yawOffset must be an integer in 0..255`);
+      }
+      return { slot: obj.slot, yawOffset };
+    }),
+  };
+  if (normalizedPlayerModel) {
+    const seen = new Set();
+    for (const s of normalizedPlayerModel.slots) {
+      if (seen.has(s.slot)) throw new RangeError(`duplicate playerModel slot ${s.slot}`);
+      seen.add(s.slot);
+    }
+  }
+  const entitySystem = options.entitySystem == null ? null : options.entitySystem;
+  if (entitySystem != null) {
+    if (typeof entitySystem !== 'object') throw new TypeError('options.entitySystem must be an object');
+    if (!Number.isInteger(entitySystem.slot) || entitySystem.slot < 0 || entitySystem.slot > 31) {
+      throw new RangeError('entitySystem.slot must be an integer in 0..31');
+    }
+    for (const key of ['dataBase', 'stateBase', 'stateBytes']) {
+      if (!Number.isInteger(entitySystem[key]) || entitySystem[key] < 0 || entitySystem[key] > 65535) {
+        throw new RangeError(`entitySystem.${key} must be an integer in 0..65535`);
+      }
+    }
+    if (!Array.isArray(entitySystem.types) || entitySystem.types.length === 0) {
+      throw new TypeError('entitySystem.types must be a non-empty array');
+    }
+    for (const t of entitySystem.types) {
+      if (!t || typeof t !== 'object' || typeof t.behavior !== 'string' || typeof t.key !== 'string') {
+        throw new TypeError('entitySystem.types entries require key and behavior');
+      }
+      if (t.drawMode !== 'billb' && t.drawMode !== 'mesh') {
+        throw new RangeError(`entitySystem type ${t.key} drawMode must be "billb" or "mesh"`);
+      }
+      if (!Number.isInteger(t.count) || t.count < 0 || t.count > 255) {
+        throw new RangeError(`entitySystem type ${t.key} count must be 0..255`);
+      }
+      if (!Number.isInteger(t.tableAddress) || !Number.isInteger(t.stateAddress)) {
+        throw new RangeError(`entitySystem type ${t.key} requires tableAddress and stateAddress`);
+      }
+    }
+  }
   const mapDrawSlots = options.mapDrawSlots || [];
   if (!Array.isArray(mapDrawSlots)) throw new TypeError('options.mapDrawSlots must be an array');
   const staticMeshDraws = options.staticMeshDraws || [];
   if (!Array.isArray(staticMeshDraws)) throw new TypeError('options.staticMeshDraws must be an array');
+  const propDrawGroups = options.propDrawGroups || [];
+  if (!Array.isArray(propDrawGroups)) throw new TypeError('options.propDrawGroups must be an array');
+  const normalizedPropGroups = propDrawGroups.map((group, gi) => {
+    if (!group || typeof group !== 'object') throw new TypeError(`propDrawGroups[${gi}] must be an object`);
+    const kind = group.kind;
+    if (kind !== 'mesh' && kind !== 'billb') {
+      throw new RangeError(`propDrawGroups[${gi}].kind must be "mesh" or "billb" (got ${kind})`);
+    }
+    if (typeof group.name !== 'string' || !group.name) {
+      throw new RangeError(`propDrawGroups[${gi}].name must be a non-empty string`);
+    }
+    const draws = group.draws || [];
+    if (!Array.isArray(draws)) throw new TypeError(`propDrawGroups[${gi}].draws must be an array`);
+    return {
+      name: group.name,
+      kind,
+      draws: draws.map((draw, di) => {
+        if (!draw || typeof draw !== 'object') throw new TypeError(`propDrawGroups[${gi}].draws[${di}] must be an object`);
+        if (!Number.isInteger(draw.slot) || draw.slot < 0 || draw.slot > 31) {
+          throw new RangeError(`propDrawGroups[${gi}].draws[${di}].slot must be an integer in 0..31 (got ${draw.slot})`);
+        }
+        for (const key of ['xRaw', 'yRaw', 'zRaw']) {
+          if (!Number.isInteger(draw[key]) || draw[key] < -32768 || draw[key] > 32767) {
+            throw new RangeError(`propDrawGroups[${gi}].draws[${di}].${key} must be a signed 16-bit integer (got ${draw[key]})`);
+          }
+        }
+        const yaw = draw.yaw == null ? 0 : draw.yaw;
+        const pitch = draw.pitch == null ? 0 : draw.pitch;
+        const roll = draw.roll == null ? 0 : draw.roll;
+        const scale = draw.scale == null ? 256 : draw.scale;
+        if (!Number.isInteger(scale) || scale < 1 || scale > 65535) {
+          throw new RangeError(`propDrawGroups[${gi}].draws[${di}].scale must be an integer in 1..65535 (got ${scale})`);
+        }
+        return {
+          slot: draw.slot,
+          xRaw: draw.xRaw,
+          yRaw: draw.yRaw,
+          zRaw: draw.zRaw,
+          yaw: byte(yaw),
+          pitch: byte(pitch),
+          roll: byte(roll),
+          scale,
+        };
+      }),
+    };
+  });
   const collisionSlots = options.collisionSlots || [];
   if (!Array.isArray(collisionSlots)) throw new TypeError('options.collisionSlots must be an array');
   const debugTelemetry = options.debugTelemetry !== false;
@@ -347,6 +457,7 @@ export function buildGameplayProgram(options) {
   const meshes = buildGameplayMeshes({
     meshBase,
     player: options.player || {},
+    playerModel: normalizedPlayerModel,
     platforms: options.platforms || [],
     launchers: options.launchers || [],
     extraMeshes: options.extraMeshes || [],
@@ -415,6 +526,7 @@ export function buildGameplayProgram(options) {
     'rawX', 'rawY', 'rawZ', 'wx', 'wz', 'whits', 'wtf',
     'tmp', 'tmp2', 'cflag', 'candH',
     'qh', 'qtf', 'qnx', 'qny', 'qnz',
+    'entPtr', 'entEnd', 'entSt', 'entTmp',
   ];
   for (const p of platforms) u16State.push(`plY${p.id}`);
   for (const name of u16State) out(`var ${name}:u16 = 0u16`);
@@ -470,9 +582,15 @@ export function buildGameplayProgram(options) {
   const u8Vars = [
     'kf', 'kb', 'ka', 'kd', 'kleft', 'kright', 'ksp', 'krst', 'kp', 'kuse',
     'oldsp', 'oldrst', 'oldp', 'olduse',
-    'camYaw', 'spawnYaw', 'onGround', 'respawns', 'floorHit',
+    'camYaw', 'spawnYaw', 'faceYaw', 'onGround', 'respawns', 'floorHit',
     'flag', 'sgn', 'tmp8', 'bslot',
   ];
+  if (entitySystem) {
+    u8Vars.push(
+      'health', 'lives', 'invuln', 'coinCnt', 'redCnt', 'redStarOn', 'redStarGot',
+      'starGot', 'kent', 'oldent',
+    );
+  }
   for (const name of u8Vars) out(`var ${name} = 0`);
   out('');
 
@@ -497,9 +615,10 @@ export function buildGameplayProgram(options) {
     const tex = slot.texture || {};
     const bank = byte(tex.bank == null ? 0 : tex.bank);
     const a = slot.addresses || {};
-    const vAddr = payloadBase + (a.vertexOffset || 0);
-    const tAddr = payloadBase + (a.triangleOffset || 0);
-    const uvAddr = payloadBase + (a.uvOffset || 0);
+    const ramBase = slot.ramBase == null ? payloadBase : assertU16('texmesh ramBase', slot.ramBase);
+    const vAddr = ramBase + (a.vertexOffset || 0);
+    const tAddr = ramBase + (a.triangleOffset || 0);
+    const uvAddr = ramBase + (a.uvOffset || 0);
     const texAddr = tex.offset == null ? 0 : tex.offset;
     assertU16('texmesh vertex address', vAddr);
     assertU16('texmesh triangle address', tAddr);
@@ -515,6 +634,27 @@ export function buildGameplayProgram(options) {
     out(`texmeshdef(bslot, rawX, rawY, rawZ, wx, wz, ${bank}, tmp)`);
   }
   out('');
+
+  if (flatMeshSlots.length) {
+    comment('--- untextured mesh slot definitions (bank/RAM geometry) ---');
+    for (const slot of flatMeshSlots) {
+      const s = slot.slot;
+      if (!Number.isInteger(s) || s < 0 || s > 31) throw new RangeError(`flatMeshSlot out of range: ${s}`);
+      const a = slot.addresses || {};
+      const ramBase = slot.ramBase == null ? payloadBase : assertU16('flatmesh ramBase', slot.ramBase);
+      const vAddr = ramBase + (a.vertexOffset || 0);
+      const tAddr = ramBase + (a.triangleOffset || 0);
+      assertU16('flatmesh vertex address', vAddr);
+      assertU16('flatmesh triangle address', tAddr);
+      out(`rawX = ${vAddr}u16`);
+      out(`rawY = ${u16(slot.vertexCount || 0)}u16`);
+      out(`rawZ = ${tAddr}u16`);
+      out(`wx = ${u16(slot.triangleCount || 0)}u16`);
+      out(`bslot = ${s}`);
+      out('meshdef(bslot, rawX, rawY, rawZ, wx)');
+    }
+    out('');
+  }
 
   comment('--- collision dataset COLDEFs ---');
   for (const entry of collisionSlots) {
@@ -587,6 +727,7 @@ export function buildGameplayProgram(options) {
   out(`btn(${keyCodes.respawn}, krst)`);
   out(`btn(${keyCodes.use}, kuse)`);
   if (debugTelemetry) out(`btn(${keyCodes.telemetry}, kp)`);
+  if (entitySystem) out('btn(73, kent)');
   out('');
 
   comment('--- R edge: respawn + respawn counter ---');
@@ -698,6 +839,15 @@ export function buildGameplayProgram(options) {
   signedShift('dxstep', 7);
   out('mlt16(dzstep, WSPD, dzstep)');
   signedShift('dzstep', 7);
+  out('');
+
+  comment('--- player facing follows camera-relative movement (keep last yaw when idle) ---');
+  out('or(kf, kb, tmp8)');
+  out('or(ka, kd, sgn)');
+  out('or(tmp8, sgn, tmp8)');
+  out('eql(tmp8, 0, to:no_face_update)');
+  out('cpy(camYaw, faceYaw)');
+  lbl('no_face_update');
   out('');
 
   comment('--- save old horizontal position and apply movement ---');
@@ -874,6 +1024,23 @@ export function buildGameplayProgram(options) {
     out('cpy(kp, oldp)');
     out('');
   }
+  if (entitySystem) {
+    comment('--- I edge entity telemetry: exactly 8 OUT16 values ---');
+    comment('order: coins, redCoins, health, lives, invuln, stars, redStarCollected, redStarActive');
+    out('eql(kent, 0, to:no_ent_log)');
+    out('eql(oldent, 0, to:do_ent_log)');
+    out('jmp(to:no_ent_log)');
+    lbl('do_ent_log');
+    const entTelemetry = ['coinCnt', 'redCnt', 'health', 'lives', 'invuln', 'starGot', 'redStarGot', 'redStarOn'];
+    for (const v of entTelemetry) {
+      out('clr16(tmp)');
+      out(`cpy(${v}, tmp)`);
+      out('out16(tmp)');
+    }
+    lbl('no_ent_log');
+    out('cpy(kent, oldent)');
+    out('');
+  }
 
   comment('--- third-person camera follow + terrain clearance ---');
   out('add16(py, CAMAIM, camYb)');
@@ -901,6 +1068,14 @@ export function buildGameplayProgram(options) {
   out('cpy16(tmp, camYb)');
   lbl('cam_floor_done');
   out('');
+
+  if (entitySystem) {
+    comment('--- entity invulnerability timer ---');
+    out('eql(invuln, 0, to:no_invuln_dec)');
+    out('dec(invuln)');
+    lbl('no_invuln_dec');
+    out('');
+  }
 
   comment('--- render frame ---');
   // Reuse scratch u8 vars for env colors / camera angles so distinct numeric
@@ -946,6 +1121,32 @@ export function buildGameplayProgram(options) {
     if (d.scale == null || d.scale === 256) out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
     else out(`wx = ${u16(d.scale)}u16`), out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, wx)');
   }
+  for (const group of normalizedPropGroups) {
+    comment(`--- prop group: ${group.name} (${group.kind}, ${group.draws.length} draws) ---`);
+    for (const d of group.draws) {
+      out(`rawX = ${u16(d.xRaw)}u16`);
+      out(`rawY = ${u16(d.yRaw)}u16`);
+      out(`rawZ = ${u16(d.zRaw)}u16`);
+      out(`bslot = ${d.slot}`);
+      if (group.kind === 'mesh') {
+        out(`sgn = ${d.yaw}`);
+        out(`flag = ${d.pitch}`);
+        out(`tmp8 = ${d.roll}`);
+        if (d.scale === 256) {
+          out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
+        } else {
+          out(`wx = ${u16(d.scale)}u16`);
+          out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, wx)');
+        }
+      } else if (d.scale === 256) {
+        out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+      } else {
+        out(`wx = ${u16(d.scale)}u16`);
+        out('billb(bslot, rawX, rawY, rawZ, wx)');
+      }
+    }
+    out('');
+  }
   for (const p of platforms) {
     out(`add16(PL${p.id}CX, BIAS, rawX)`);
     out(`add16(PL${p.id}CZ, BIAS, rawZ)`);
@@ -966,11 +1167,203 @@ export function buildGameplayProgram(options) {
       out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
     }
   }
+  if (entitySystem) {
+    const es = entitySystem;
+    comment('--- Tier 2 entity interaction + render loop ---');
+    const emitTypeDraw = (tag, t) => {
+      out(`bslot = ${es.slot}`);
+      if (t.drawMode === 'billb') {
+        out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+      } else {
+        out('and(tmp8, 1, flag)');
+        out('eql(flag, 0, to:' + tag + '_full_scale)');
+        out('wx = 102u16');
+        out(`jmp(to:${tag}_mesh_draw)`);
+        lbl(`${tag}_full_scale`);
+        out('wx = 256u16');
+        lbl(`${tag}_mesh_draw`);
+        out('sgn = 0');
+        out('flag = 0');
+        out('tmp8 = 0');
+        out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, wx)');
+      }
+    };
+    const emitBind = (t) => {
+      const g = t.geometry || {};
+      out(`rawX = ${u16(es.dataBase + (g.vertexOffset || 0))}u16`);
+      out(`rawY = ${u16(g.vertexCount || 0)}u16`);
+      out(`rawZ = ${u16(es.dataBase + (g.triangleOffset || 0))}u16`);
+      out(`wx = ${u16(g.triangleCount || 0)}u16`);
+      out(`wz = ${u16(es.dataBase + (g.uvOffset || 0))}u16`);
+      out(`tmp = ${u16(t.texture.offset || 0)}u16`);
+      out(`bslot = ${es.slot}`);
+      out(`texmeshdef(bslot, rawX, rawY, rawZ, wx, wz, ${t.texture.bank}, tmp)`);
+    };
+    for (const t of es.types) {
+      const tag = `ent_${t.key}`;
+      comment(`--- entity type: ${t.key} (${t.behavior}, ${t.count} records) ---`);
+      emitBind(t);
+      if (!t.count) continue;
+      out(`entPtr = ${u16(t.tableAddress)}u16`);
+      out(`entEnd = ${u16(t.tableAddress + t.count * 8)}u16`);
+      out(`entSt = ${u16(t.stateAddress)}u16`);
+      lbl(`${tag}_loop`);
+      out('rawX = entSt');
+      out('ret16(rawX, flag)');
+      out(`eql(flag, 0, to:${tag}_active)`);
+      out(`jmp(to:${tag}_next)`);
+      lbl(`${tag}_active`);
+      out('psh(3)');
+      out('jmp(to:read_entity_record)');
+      out(`wx = ${u16(t.pickRadiusRaw)}u16`);
+      out(`wz = ${u16(t.pickHeightRaw)}u16`);
+      out('psh(3)');
+      out('jmp(to:check_entity_overlap)');
+      const b = t.behavior;
+      if (b === 'yellowCoin') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('inc(coinCnt)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'redCoin') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('inc(redCnt)');
+        out(`eql(redCnt, 8, to:${tag}_star_on)`);
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_star_on`);
+        out('redStarOn = 1');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'bobomb' || b === 'goomba') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('gth16(vy, C32767, flag)');
+        out(`eql(flag, 0, to:${tag}_side)`);
+        out('gth16(py, qy, flag)');
+        out(`eql(flag, 0, to:${tag}_side)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('inc(coinCnt)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_side`);
+        out(`eql(invuln, 0, to:${tag}_hurt)`);
+        out(`jmp(to:${tag}_draw)`);
+        lbl(`${tag}_hurt`);
+        out(`eql(health, 0, to:${tag}_hurt_done)`);
+        out('dec(health)');
+        lbl(`${tag}_hurt_done`);
+        out('invuln = 30');
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'box') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('gth16(vy, C32767, flag)');
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('gth16(py, qy, flag)');
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('and(tmp8, 1, flag)');
+        out(`eql(flag, 0, to:${tag}_param)`);
+        out('add(coinCnt, 3, coinCnt)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_param`);
+        out(`eql(sgn, 1, to:${tag}_three)`);
+        out(`eql(sgn, 2, to:${tag}_five)`);
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_three`);
+        out('add(coinCnt, 3, coinCnt)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_five`);
+        out('add(coinCnt, 5, coinCnt)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'oneUp') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('inc(lives)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'heart') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('add(health, 4, health)');
+        out(`gth(health, 8, to:${tag}_cap)`);
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_cap`);
+        out('health = 8');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else if (b === 'star') {
+        out(`eql(flag, 0, to:${tag}_draw)`);
+        out('rawX = entSt');
+        out('put16(1, rawX)');
+        out('inc(starGot)');
+        out(`jmp(to:${tag}_next)`);
+        lbl(`${tag}_draw`);
+        emitTypeDraw(tag, t);
+      } else {
+        throw new Error(`Unknown entity behavior: ${b}`);
+      }
+      lbl(`${tag}_next`);
+      out('add16(entPtr, K8, entPtr)');
+      out('inc16(entSt)');
+      out('lth16(entPtr, entEnd, flag)');
+      out('eql(flag, 1, to:' + tag + '_loop)');
+    }
+    if (es.hiddenRedCoinStar) {
+      const hs = es.hiddenRedCoinStar;
+      comment('--- hidden red-coin star (appears after 8 red coins) ---');
+      out('eql(redStarOn, 1, to:redstar_ready)');
+      out('jmp(to:redstar_done)');
+      lbl('redstar_ready');
+      out('eql(redStarGot, 0, to:redstar_go)');
+      out('jmp(to:redstar_done)');
+      lbl('redstar_go');
+      out(`rawX = ${u16(hs.positionRawQ88[0])}u16`);
+      out(`rawY = ${u16(hs.positionRawQ88[1])}u16`);
+      out(`rawZ = ${u16(hs.positionRawQ88[2])}u16`);
+      out(`wx = ${u16(hs.pickRadiusRaw)}u16`);
+      out(`wz = ${u16(hs.pickHeightRaw)}u16`);
+      out('psh(3)');
+      out('jmp(to:check_entity_overlap)');
+      out('eql(flag, 0, to:redstar_draw)');
+      out('redStarGot = 1');
+      out('inc(starGot)');
+      out('jmp(to:redstar_done)');
+      lbl('redstar_draw');
+      out(`bslot = ${es.slot}`);
+      out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+      lbl('redstar_done');
+    }
+    out('');
+  }
   out('add16(px, BIAS, rawX)');
   out('add16(py, BIAS, rawY)');
   out('add16(pz, BIAS, rawZ)');
-  out(`bslot = ${meshes.playerSlot}`);
-  out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+  if (normalizedPlayerModel) {
+    for (const ps of normalizedPlayerModel.slots) {
+      if (ps.yawOffset === 0) out('sgn = faceYaw');
+      else out(`add(faceYaw, ${ps.yawOffset}, sgn)`);
+      out('flag = 0');
+      out('tmp8 = 0');
+      out(`bslot = ${ps.slot}`);
+      out('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
+    }
+  } else {
+    out(`bslot = ${meshes.playerSlot}`);
+    out('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+  }
   out('mshow()');
   out('syn()');
   out('jmp(to:frame)');
@@ -983,7 +1376,25 @@ export function buildGameplayProgram(options) {
   out('cpy16(spz, pz)');
   out('clr16(vy)');
   out('cpy(spawnYaw, camYaw)');
+  out('cpy(spawnYaw, faceYaw)');
   out('onGround = 1');
+  if (entitySystem) {
+    out('health = 8');
+    out('lives = 3');
+    out('invuln = 0');
+    out('coinCnt = 0');
+    out('redCnt = 0');
+    out('redStarOn = 0');
+    out('redStarGot = 0');
+    out('starGot = 0');
+    out(`rawX = ${u16(entitySystem.stateBase)}u16`);
+    out(`rawY = ${u16(entitySystem.stateBase + entitySystem.stateBytes)}u16`);
+    lbl('clear_entity_state');
+    out('put16(0, rawX)');
+    out('inc16(rawX)');
+    out('lth16(rawX, rawY, flag)');
+    out('eql(flag, 1, to:clear_entity_state)');
+  }
   for (const p of platforms) out(`cpy16(PL${p.id}MIN, plY${p.id})`);
   out('cpy16(px, qx)');
   out('cpy16(py, qy)');
@@ -1046,6 +1457,79 @@ export function buildGameplayProgram(options) {
   }
   out('pop()');
   out('');
+  if (entitySystem) {
+    comment('--- subroutine: read entity record at entPtr -> rawX/Y/Z, sgn=param, tmp8=flags ---');
+    lbl('read_entity_record');
+    out('entTmp = entPtr');
+    out('clr16(tmp)');
+    out('clr16(tmp2)');
+    out('ret16(entTmp, tmp)');
+    out('inc16(entTmp)');
+    out('ret16(entTmp, tmp2)');
+    out('bsl16(tmp2, K8)');
+    out('add16(tmp, tmp2, rawX)');
+    out('inc16(entTmp)');
+    out('clr16(tmp)');
+    out('clr16(tmp2)');
+    out('ret16(entTmp, tmp)');
+    out('inc16(entTmp)');
+    out('ret16(entTmp, tmp2)');
+    out('bsl16(tmp2, K8)');
+    out('add16(tmp, tmp2, rawY)');
+    out('inc16(entTmp)');
+    out('clr16(tmp)');
+    out('clr16(tmp2)');
+    out('ret16(entTmp, tmp)');
+    out('inc16(entTmp)');
+    out('ret16(entTmp, tmp2)');
+    out('bsl16(tmp2, K8)');
+    out('add16(tmp, tmp2, rawZ)');
+    out('inc16(entTmp)');
+    out('ret16(entTmp, sgn)');
+    out('inc16(entTmp)');
+    out('ret16(entTmp, tmp8)');
+    out('pop()');
+    out('');
+
+    comment('--- subroutine: overlap test rawX/Y/Z vs player; inputs wx radius, wz height -> flag ---');
+    lbl('check_entity_overlap');
+    out('add16(rawX, BIAS, qx)');
+    out('add16(rawY, BIAS, qy)');
+    out('add16(rawZ, BIAS, qz)');
+    out('gth16(px, qx, flag)');
+    out('eql(flag, 1, to:ov_dx_p)');
+    out('sub16(qx, px, tmp)');
+    out('jmp(to:ov_dx_d)');
+    lbl('ov_dx_p');
+    out('sub16(px, qx, tmp)');
+    lbl('ov_dx_d');
+    out('gth16(tmp, wx, flag)');
+    out('eql(flag, 1, to:ov_fail)');
+    out('gth16(pz, qz, flag)');
+    out('eql(flag, 1, to:ov_dz_p)');
+    out('sub16(qz, pz, tmp)');
+    out('jmp(to:ov_dz_d)');
+    lbl('ov_dz_p');
+    out('sub16(pz, qz, tmp)');
+    lbl('ov_dz_d');
+    out('gth16(tmp, wx, flag)');
+    out('eql(flag, 1, to:ov_fail)');
+    out('gth16(py, qy, flag)');
+    out('eql(flag, 1, to:ov_dy_p)');
+    out('sub16(qy, py, tmp)');
+    out('jmp(to:ov_dy_d)');
+    lbl('ov_dy_p');
+    out('sub16(py, qy, tmp)');
+    lbl('ov_dy_d');
+    out('gth16(tmp, wz, flag)');
+    out('eql(flag, 1, to:ov_fail)');
+    out('flag = 1');
+    out('pop()');
+    lbl('ov_fail');
+    out('flag = 0');
+    out('pop()');
+    out('');
+  }
   out('ext()');
   // Embed mesh table blob in the binary after EXT via the BMP raw-argument
   // stream (same technique as Mesh Builder). Execution halts at EXT.

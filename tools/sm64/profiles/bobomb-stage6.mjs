@@ -1,10 +1,12 @@
-// Bob-omb Battlefield Stage 6 profile (Slice 2).
+// Bob-omb Battlefield Stage 6/7 profile (Slice 2 + Stage 7 Tier 1 props).
 //
-// Builds the final playable-for-Stage-6 artifact set on top of the frozen
-// Stage 0-5 map import:
+// Builds the playable artifact set on top of the frozen Stage 0-5 map import:
 //   * bobomb_play.bs            generated playable script (shared gameplay runtime)
-//   * bobomb_play.manifest.json Stage 6 play metadata (bases, controls, props,
-//                                routes summary, hashes, RAM budget)
+//   * bobomb_play.bsrom         banked ROM: frozen map banks 0-3 (byte-identical)
+//                                + bank 4 prop textures + bank 5 prop package
+//   * bobomb_props_view.bs      static overview renderer for live prop checks
+//   * bobomb_play.manifest.json play metadata (bases, controls, props, hashes,
+//                                slots, budgets, routes summary)
 //   * bobomb_reachability.json  static-collision reachability + route proof
 //
 // The legacy `tools/import-bobomb-map.mjs` command owns the Stage 0-5 outputs
@@ -17,11 +19,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assembleBscript } from '../../../meshEditor/exporter.js';
-import { decodeCollisionPackage } from '../encoders.mjs';
+import { decodeCollisionPackage, writeBsrom } from '../encoders.mjs';
 import { quantizeQ88, quantizeMirroredXQ88, mirrorYawByte } from '../geometry.mjs';
 import { sha256, align256 } from '../util.mjs';
 import {
   buildGameplayProgram,
+  buildMarkerMesh,
   GAMEPLAY_PHYSICS_DEFAULTS,
   GAMEPLAY_KEY_CODES,
   GAMEPLAY_CONTROLS,
@@ -29,6 +32,33 @@ import {
   PLATFORM_METHOD,
   LAUNCHER_METHOD,
 } from '../gameplay-runtime.mjs';
+import {
+  loadPropAssets,
+  PROP_TEXTURE_BANK,
+  PROP_PACKAGE_BANK,
+  PROP_PACKAGE_HEADER_BYTES,
+  PROP_SLOTS,
+  WARP_MARKER,
+} from '../actor-props.mjs';
+import {
+  loadPlayerModelAssets,
+  PLAYER_FLAT_SLOT,
+  PLAYER_ATLAS_SLOT,
+  PLAYER_TEXTURE_BANK,
+  PLAYER_GEOMETRY_BANK,
+} from '../player-model.mjs';
+import {
+  loadEntityAssets,
+  ENTITY_TEXTURE_BANK,
+  ENTITY_GEOMETRY_BANK,
+  ENTITY_TYPES,
+} from '../entity-props.mjs';
+import { buildEntityPlacementTables, ENTITY_TABLE_KEYS } from '../entity-tables.mjs';
+import {
+  ENTITY_TELEMETRY_KEY,
+  GAMEPLAY_ENTITY_TELEMETRY_FIELDS,
+} from '../gameplay-runtime.mjs';
+import { DEFAULT_DECOMP, DEFAULT_ROM } from './bobomb.mjs';
 import { createGameplaySim, Collision } from '../play-sim.mjs';
 import {
   planWalkRoute,
@@ -49,6 +79,24 @@ export const ELEVATOR_SLOT = 20;
 export const CANNON_MARKER_SLOT = 21;
 export const ELEVATOR_METHOD = PLATFORM_METHOD;
 export const CANNON_METHOD = LAUNCHER_METHOD;
+export const DEFAULT_BSROM_FILE = 'bobomb_play.bsrom';
+export const DEFAULT_PROPS_VIEW_FILE = 'bobomb_props_view.bs';
+export const DEFAULT_PROPS_WARP_VIEW_FILE = 'bobomb_props_warp_view.bs';
+export const DEFAULT_ENTITIES_VIEW_FILE = 'bobomb_entities_view.bs';
+export const ENTITY_RUNTIME_SLOT = 29;
+export const STAGE7_TITLE = 'Bob-omb Battlefield Stage 7 Tier 2 + medium-poly Mario playable slice (generated; do not edit by hand)';
+export const STAGE7_SLOT_SUMMARY = Object.freeze({
+  limit: 32,
+  used: 30,
+  free: Object.freeze([30, 31]),
+  map: Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+  playerModel: Object.freeze([PLAYER_FLAT_SLOT, PLAYER_ATLAS_SLOT]),
+  entityRuntime: Object.freeze([ENTITY_RUNTIME_SLOT]),
+  stage6Runtime: Object.freeze([17, 19, 20, 21]),
+  newProps: Object.freeze([18, 22, 23, 24, 25, 26, 27]),
+});
+export const PROPS_VIEW_CAMERA = Object.freeze({ xRaw: 0, yRaw: 3072, zRaw: 6144, yaw: 128, pitch: 238, fov: 65 });
+export const PROPS_WARP_VIEW_CAMERA = Object.freeze({ xRaw: 3279, yRaw: 500, zRaw: 2832, yaw: 0, pitch: 0, fov: 65 });
 
 export const PLAY_PLATFORMS = Object.freeze([
   Object.freeze({
@@ -57,15 +105,15 @@ export const PLAY_PLATFORMS = Object.freeze([
     meshSlot: ELEVATOR_SLOT,
     xRaw: -806,
     zRaw: 2233,
-    halfX: 120,
-    halfZ: 80,
-    yMin: 8,
-    yMax: 520,
-    yStart: 8,
-    speed: 4,
+    halfX: 90,
+    halfZ: 54,
+    yMin: 170,
+    yMax: 370,
+    yStart: 170,
+    speed: 5,
     attachToleranceRaw: 52,
     colors: Object.freeze({ light: Object.freeze([235, 235, 235]), dark: Object.freeze([45, 45, 45]) }),
-    note: 'simplified Beat-6 lift for red coin 5 at the decomp checkerboard elevator placement',
+    note: 'simplified Beat-6 lift at decomp checkerboard elevator child 0 (source 1612,300,4466; scaled collision/top surface)',
   }),
 ]);
 
@@ -83,7 +131,7 @@ export const PLAY_LAUNCHERS = Object.freeze([
     targetY: 1536,
     targetZ: 815,
     color: Object.freeze([250, 160, 24]),
-    drawTargetMarker: true,
+    drawTargetMarker: false,
     note: 'minimal cannon/warp piece: E near the cannon marker launches to the floating island red coin',
   }),
 ]);
@@ -363,17 +411,23 @@ export function buildReachability(assets, sim) {
     const name = `red_coin_${number}`;
     const [cx, cy, cz] = rec.positionRawQ88;
     if (idx === 34) {
-      // Red coin 5: elevator/lift to the decomp checkerboard elevator height.
-      const board = { x: PLAY_PLATFORMS[0].xRaw, y: 0, z: PLAY_PLATFORMS[0].zRaw };
+      // Red coin 5: approach the decomp checkerboard elevator child 0, jump
+      // onto its floating deck (top surface raw y=170), then ride it up.
+      const lift = PLAY_PLATFORMS[0];
+      const board = { x: lift.xRaw, y: 0, z: lift.zRaw };
       const plan = walkPlan(sim, spawnState, board, { tolerance: 36, yTolerance: 50 });
       if (!plan.ok) throw new Error('Failed to plan elevator approach: ' + plan.reason);
       const waypoints = plan.waypoints.map((p) => routeWaypoint(p));
-      waypoints[waypoints.length - 1] = { ...waypoints[waypoints.length - 1], action: 'elevator', waitMinY: 450 };
+      waypoints[waypoints.length - 1] = { ...waypoints[waypoints.length - 1], action: 'jump' };
+      waypoints.push(routeWaypoint(
+        { x: lift.xRaw, y: lift.yStart, z: lift.zRaw },
+        { landedByJump: true, action: 'elevator', waitMinY: 350 }
+      ));
       const route = {
         name, kind: 'redCoin', coinIndex: idx, coinNumber: number,
         waypoints,
         target: { x: cx, y: cy, z: cz },
-        targetFloor: 8,
+        targetFloor: lift.yStart,
         reach: { horizontal: 120, vertical: 360 },
         requiredProp: 'checkerboard_lift',
         scale: { xRaw: cx, yRaw: cy, zRaw: cz },
@@ -591,7 +645,7 @@ export function buildReachability(assets, sim) {
       datasetId: null,
       runtimePlatform: 0,
       required: true,
-      reason: 'red_coin_5 is 490 raw above the area1 floor with no static support at its XZ; the shared lift platform reaches the coin height.',
+      reason: 'red_coin_5 is 490 raw above the area1 floor with no static support at its XZ; the shared lift starts at the decomp checkerboard child-0 deck height (raw y=170) and rises to 370, within jump reach of the coin.',
       redCoins: [34],
     },
     cannon_launcher: {
@@ -631,7 +685,7 @@ export function buildReachability(assets, sim) {
     propRequirements,
     selectedProps: {
       seesaw_platform: { datasetId: 4, model: 'seesaw_platform', slot: 19, geometry: true, collision: true },
-      checkerboard_lift: { meshSlot: ELEVATOR_SLOT, xRaw: -806, zRaw: 2233, halfX: 120, halfZ: 80, yMin: 8, yMax: 520, speed: 4, geometry: true, collision: 'runtime-platform' },
+      checkerboard_lift: { meshSlot: ELEVATOR_SLOT, xRaw: -806, zRaw: 2233, halfX: 90, halfZ: 54, yMin: 170, yMax: 370, yStart: 170, speed: 5, geometry: true, collision: 'runtime-platform' },
       cannon_launcher: { meshSlot: CANNON_MARKER_SLOT, xRaw: 2900, yRaw: 64, zRaw: 2800, radius: 150, targetRaw: [-2050, 1536, 815], geometry: true, collision: 'trigger-box' },
       excluded: ['grate_door', 'chain_chomp_gate', 'scripted_warp_nodes'],
     },
@@ -674,14 +728,407 @@ function placementToRaw(placement) {
   };
 }
 
-async function compilePlay(assets, options) {
+function buildStage7PropGroups(propAssets) {
+  const props = propAssets.props;
+  const gate = props.chainChompGate.placement;
+  const halves = props.grateDoor.halves;
+  const signScale = props.signposts.scale16;
+  const u8Wrap = (v) => ((Math.round(v) % 256) + 256) % 256;
+  return [
+    {
+      name: 'gate_grate',
+      kind: 'mesh',
+      draws: [
+        {
+          slot: PROP_SLOTS.chainChompGate,
+          xRaw: gate.xRaw, yRaw: gate.yRaw, zRaw: gate.zRaw,
+          yaw: u8Wrap(gate.yawByte), pitch: 0, roll: 0, scale: 256,
+        },
+        ...halves.map((h) => ({
+          slot: PROP_SLOTS.grateDoor,
+          xRaw: h.xRaw, yRaw: h.yRaw, zRaw: h.zRaw,
+          yaw: u8Wrap(h.yawByte), pitch: 0, roll: 0, scale: 256,
+        })),
+      ],
+    },
+    {
+      name: 'signposts',
+      kind: 'mesh',
+      draws: props.signposts.placements.flatMap((p) => [
+        {
+          slot: PROP_SLOTS.signBack,
+          xRaw: p.xRaw, yRaw: p.yRaw, zRaw: p.zRaw,
+          yaw: u8Wrap(p.yawByte), pitch: 0, roll: 0, scale: signScale,
+        },
+        {
+          slot: PROP_SLOTS.signFront,
+          xRaw: p.xRaw, yRaw: p.yRaw, zRaw: p.zRaw,
+          yaw: u8Wrap(p.yawByte), pitch: 0, roll: 0, scale: signScale,
+        },
+      ]),
+    },
+    {
+      name: 'trees',
+      kind: 'billb',
+      draws: props.bubbleTrees.placements.flatMap((p) => [
+        {
+          slot: PROP_SLOTS.treeLeft,
+          xRaw: p.xRaw, yRaw: p.yRaw, zRaw: p.zRaw,
+          yaw: 0, pitch: 0, roll: 0, scale: 256,
+        },
+        {
+          slot: PROP_SLOTS.treeRight,
+          xRaw: p.xRaw, yRaw: p.yRaw, zRaw: p.zRaw,
+          yaw: 0, pitch: 0, roll: 0, scale: 256,
+        },
+      ]),
+    },
+    {
+      name: 'warp_nodes',
+      kind: 'billb',
+      draws: props.warps.placements.map((p) => ({
+        slot: PROP_SLOTS.warpMarker,
+        xRaw: p.xRaw, yRaw: p.yRaw, zRaw: p.zRaw,
+        yaw: 0, pitch: 0, roll: 0, scale: 256,
+      })),
+    },
+  ];
+}
+
+function buildStage7TexMeshSlots(assets, propAssets, propBase) {
+  const manifest = assets.manifest;
+  const mapSlots = manifest.slots.filter((s) => s.model === 'bob_omb_battlefield_area1');
+  const seesawSlot = manifest.slots.find((s) => s.model === 'seesaw_platform');
+  const gateSlot = manifest.slots.find((s) => s.model === 'chain_chomp_gate');
+  const grateSlot = manifest.slots.find((s) => s.model === 'grate_door');
+  if (!seesawSlot || !gateSlot || !grateSlot) {
+    throw new Error('Missing frozen map prop slot definitions (seesaw/gate/grate)');
+  }
+  const propSlots = ['treeLeft', 'treeRight', 'signBack', 'signFront'].map((key) => {
+    const s = propAssets.slots[key];
+    if (!s) throw new Error(`Missing extracted prop slot definition: ${key}`);
+    return {
+      slot: s.runtimeSlot,
+      addresses: { ...s.addresses },
+      vertexCount: s.vertexCount,
+      triangleCount: s.triangleCount,
+      texture: { bank: PROP_TEXTURE_BANK, offset: s.texture.offset },
+      ramBase: propBase + PROP_PACKAGE_HEADER_BYTES,
+    };
+  });
+  return {
+    mapSlots,
+    seesawSlot,
+    gateSlot: { ...gateSlot, slot: PROP_SLOTS.chainChompGate },
+    grateSlot: { ...grateSlot, slot: PROP_SLOTS.grateDoor },
+    texMeshSlots: [
+      ...mapSlots.map((s) => ({ ...s })),
+      { ...seesawSlot },
+      { ...gateSlot, slot: PROP_SLOTS.chainChompGate },
+      { ...grateSlot, slot: PROP_SLOTS.grateDoor },
+      ...propSlots,
+    ],
+  };
+}
+
+function propGroupDrawLines(group) {
+  const lines = [`; --- prop group: ${group.name} (${group.kind}, ${group.draws.length} draws) ---`];
+  const u16w = (v) => ((Math.round(v) % 65536) + 65536) % 65536;
+  for (const d of group.draws) {
+    lines.push(`rawX = ${u16w(d.xRaw)}u16`);
+    lines.push(`rawY = ${u16w(d.yRaw)}u16`);
+    lines.push(`rawZ = ${u16w(d.zRaw)}u16`);
+    lines.push(`bslot = ${d.slot}`);
+    if (group.kind === 'mesh') {
+      lines.push(`sgn = ${((d.yaw || 0) % 256 + 256) % 256}`);
+      lines.push(`flag = ${((d.pitch || 0) % 256 + 256) % 256}`);
+      lines.push(`tmp8 = ${((d.roll || 0) % 256 + 256) % 256}`);
+      if (d.scale == null || d.scale === 256) {
+        lines.push('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
+      } else {
+        lines.push(`wx = ${u16w(d.scale)}u16`);
+        lines.push('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, wx)');
+      }
+    } else if (d.scale == null || d.scale === 256) {
+      lines.push('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+    } else {
+      lines.push(`wx = ${u16w(d.scale)}u16`);
+      lines.push('billb(bslot, rawX, rawY, rawZ, wx)');
+    }
+  }
+  return lines;
+}
+
+function buildStage7PropsViewScript(stage7Base) {
+  const { payloadBase, payloadBytes, propBase, propBytes, texMeshSlots, seesawRaw, propGroups } = stage7Base;
+  const u16w = (v) => ((Math.round(v) % 65536) + 65536) % 65536;
+  const lines = [];
+  lines.push('; Bob-omb Battlefield Stage 7 Tier 1 props overview render (generated; do not edit by hand)');
+  lines.push('; Static verified-prop camera: scene(0,3072,6144,128,238,65); regenerate with: node tools/build-bobomb-play.mjs');
+  lines.push('var ZERO:u16 = 0u16');
+  lines.push('var rawX:u16 = 0u16');
+  lines.push('var rawY:u16 = 0u16');
+  lines.push('var rawZ:u16 = 0u16');
+  lines.push('var wx:u16 = 0u16');
+  lines.push('var wz:u16 = 0u16');
+  lines.push('var tmp:u16 = 0u16');
+  lines.push('var SCALE256:u16 = 256u16');
+  lines.push('var bslot = 0');
+  lines.push('var sgn = 0');
+  lines.push('var flag = 0');
+  lines.push('var tmp8 = 0');
+  lines.push('');
+  lines.push('ramh16(2048)');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('');
+  lines.push('; --- load frozen geometry payload bank 1 + Stage 7 package bank 5 ---');
+  lines.push('romb(1)');
+  lines.push(`rawY = ${u16w(payloadBase)}u16`);
+  lines.push(`rawZ = ${u16w(payloadBytes)}u16`);
+  lines.push('ipt16(ZERO, rawY, rawZ)');
+  lines.push(`romb(${PROP_PACKAGE_BANK})`);
+  lines.push(`rawY = ${u16w(propBase)}u16`);
+  lines.push(`rawZ = ${u16w(propBytes)}u16`);
+  lines.push('ipt16(ZERO, rawY, rawZ)');
+  lines.push('');
+  lines.push('; --- textured mesh slot definitions ---');
+  for (const s of texMeshSlots) {
+    const a = s.addresses || {};
+    const base = s.ramBase == null ? payloadBase : s.ramBase;
+    const tex = s.texture || {};
+    lines.push(`rawX = ${u16w(base + (a.vertexOffset || 0))}u16`);
+    lines.push(`rawY = ${u16w(s.vertexCount || 0)}u16`);
+    lines.push(`rawZ = ${u16w(base + (a.triangleOffset || 0))}u16`);
+    lines.push(`wx = ${u16w(s.triangleCount || 0)}u16`);
+    lines.push(`wz = ${u16w(base + (a.uvOffset || 0))}u16`);
+    lines.push(`tmp = ${u16w(tex.offset == null ? 0 : tex.offset)}u16`);
+    lines.push(`bslot = ${s.slot}`);
+    lines.push(`texmeshdef(bslot, rawX, rawY, rawZ, wx, wz, ${tex.bank == null ? 0 : tex.bank}, tmp)`);
+  }
+  lines.push('');
+  lines.push('; --- textured prop draws (no embedded meshes; warp markers use the close-up view) ---');
+  lines.push('loc:frame');
+  lines.push(`rgb(${PROPS_VIEW_CAMERA_SKY[0]}, ${PROPS_VIEW_CAMERA_SKY[1]}, ${PROPS_VIEW_CAMERA_SKY[2]})`);
+  lines.push(`scene(${PROPS_VIEW_CAMERA.xRaw}, ${PROPS_VIEW_CAMERA.yRaw}, ${PROPS_VIEW_CAMERA.zRaw}, ${PROPS_VIEW_CAMERA.yaw}, ${PROPS_VIEW_CAMERA.pitch}, ${PROPS_VIEW_CAMERA.fov})`);
+  lines.push('fog(160, 160, 160, 2149, 15000)');
+  lines.push('; --- draw map slots 0..16 ---');
+  lines.push('bslot = 0');
+  lines.push('tmp8 = 17');
+  lines.push('loc:draw_map_loop');
+  lines.push('mesh(bslot, ZERO, ZERO, ZERO, 0, 0, 0, SCALE256)');
+  lines.push('inc(bslot)');
+  lines.push('lth(bslot, tmp8, to:draw_map_loop)');
+  lines.push('; --- static seesaw placement ---');
+  lines.push(`rawX = ${u16w(seesawRaw.xRaw)}u16`);
+  lines.push(`rawY = ${u16w(seesawRaw.yRaw)}u16`);
+  lines.push(`rawZ = ${u16w(seesawRaw.zRaw)}u16`);
+  lines.push('bslot = 19');
+  lines.push(`sgn = ${seesawRaw.yawByte}`);
+  lines.push('flag = 0');
+  lines.push('tmp8 = 0');
+  lines.push('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
+  for (const group of propGroups) {
+    // Warp markers use the embedded runtime mesh (slot 27); they are verified
+    // in the close-up warp view so this overview remains blob-free and its
+    // prop groups can be stripped for clean pixel-diff checks.
+    if (group.name === 'warp_nodes') continue;
+    lines.push(...propGroupDrawLines(group));
+  }
+  lines.push('mshow()');
+  lines.push('syn()');
+  lines.push('jmp(to:frame)');
+  lines.push('ext()');
+  return lines.join('\n') + '\n';
+}
+
+function buildStage7WarpViewScript(propGroups, meshBase) {
+  const u16w = (v) => ((Math.round(v) % 65536) + 65536) % 65536;
+  const warpGroup = propGroups.find((g) => g.name === 'warp_nodes');
+  if (!warpGroup) throw new Error('Missing warp_nodes prop group');
+  const lines = [];
+  lines.push('; Bob-omb Battlefield Stage 7 Tier 1 warp node marker close-up (generated; do not edit by hand)');
+  lines.push('; Static close-up of warp node 0A marker; regenerate with: node tools/build-bobomb-play.mjs');
+  lines.push('var rawX:u16 = 0u16');
+  lines.push('var rawY:u16 = 0u16');
+  lines.push('var rawZ:u16 = 0u16');
+  lines.push('var wx:u16 = 0u16');
+  lines.push('var SCALE256:u16 = 256u16');
+  lines.push('var bslot = 0');
+  lines.push('var sgn = 0');
+  lines.push('var flag = 0');
+  lines.push('var tmp8 = 0');
+  lines.push('');
+  lines.push('ramh16(2048)');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('');
+  lines.push('; --- embedded runtime warp marker mesh (slot 27) ---');
+  lines.push(`rawX = ${u16w(meshBase)}u16`);
+  lines.push('rawY = 4u16');
+  lines.push(`rawZ = ${u16w(meshBase + 24)}u16`);
+  lines.push('wx = 2u16');
+  lines.push(`bslot = ${PROP_SLOTS.warpMarker}`);
+  lines.push('meshdef(bslot, rawX, rawY, rawZ, wx)');
+  lines.push('');
+  lines.push('loc:frame');
+  lines.push(`rgb(${PROPS_VIEW_CAMERA_SKY[0]}, ${PROPS_VIEW_CAMERA_SKY[1]}, ${PROPS_VIEW_CAMERA_SKY[2]})`);
+  lines.push(`scene(${PROPS_WARP_VIEW_CAMERA.xRaw}, ${PROPS_WARP_VIEW_CAMERA.yRaw}, ${PROPS_WARP_VIEW_CAMERA.zRaw}, ${PROPS_WARP_VIEW_CAMERA.yaw}, ${PROPS_WARP_VIEW_CAMERA.pitch}, ${PROPS_WARP_VIEW_CAMERA.fov})`);
+  lines.push('fog(160, 160, 160, 2149, 15000)');
+  lines.push(...propGroupDrawLines(warpGroup));
+  lines.push('mshow()');
+  lines.push('syn()');
+  lines.push('jmp(to:frame)');
+  lines.push('ext()');
+  const warpMesh = buildMarkerMesh(PROP_SLOTS.warpMarker, WARP_MARKER.color, WARP_MARKER.widthRaw, WARP_MARKER.heightRaw);
+  lines.push('bmp(1, 8, ' + Array.from(warpMesh.bytes).join(', ') + ')');
+  return lines.join('\n') + '\n';
+}
+
+const PROPS_VIEW_CAMERA_SKY = Object.freeze([119, 158, 253]);
+
+export const ENTITIES_VIEW_CAMERA = Object.freeze({ xRaw: 0, yRaw: 112, zRaw: 860, yaw: 128, pitch: 0, fov: 65 });
+export const ENTITIES_VIEW_SHOWCASE = Object.freeze([
+  Object.freeze({ key: 'yellowCoin', slot: 0, xRaw: -240, yRaw: 24, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'redCoin', slot: 1, xRaw: -150, yRaw: 24, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'bobomb', slot: 2, xRaw: -40, yRaw: 10, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'goomba', slot: 3, xRaw: 80, yRaw: 10, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'breakableBox', slot: 4, xRaw: 210, yRaw: 0, zRaw: 0, mode: 'mesh' }),
+  Object.freeze({ key: 'oneUp', slot: 5, xRaw: -210, yRaw: 130, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'heart', slot: 6, xRaw: -80, yRaw: 130, zRaw: 0, mode: 'billb' }),
+  Object.freeze({ key: 'star', slot: 7, xRaw: 80, yRaw: 125, zRaw: 0, mode: 'billb' }),
+]);
+
+function buildStage7EntitiesViewScript(play, entityAssets, entityTables) {
+  const u16w = (v) => ((Math.round(v) % 65536) + 65536) % 65536;
+  const lines = [];
+  lines.push('; Bob-omb Battlefield Stage 7 Tier 2 entity showcase render (generated; do not edit by hand)');
+  lines.push('; Fixed sky backdrop + one representative draw per entity type; regenerate with: node tools/build-bobomb-play.mjs');
+  lines.push('var ZERO:u16 = 0u16');
+  lines.push('var rawX:u16 = 0u16');
+  lines.push('var rawY:u16 = 0u16');
+  lines.push('var rawZ:u16 = 0u16');
+  lines.push('var wx:u16 = 0u16');
+  lines.push('var wz:u16 = 0u16');
+  lines.push('var tmp:u16 = 0u16');
+  lines.push('var SCALE256:u16 = 256u16');
+  lines.push('var bslot = 0');
+  lines.push('var sgn = 0');
+  lines.push('var flag = 0');
+  lines.push('var tmp8 = 0');
+  lines.push('');
+  lines.push('ramh16(2048)');
+  lines.push('oclk(1)');
+  lines.push('fps16(30)');
+  lines.push('');
+  lines.push('; --- load entity geometry/table bank 9 ---');
+  lines.push(`romb(${ENTITY_GEOMETRY_BANK})`);
+  lines.push(`rawY = ${u16w(play.entityDataBase)}u16`);
+  lines.push(`rawZ = ${u16w(play.entityDataBytes)}u16`);
+  lines.push('ipt16(ZERO, rawY, rawZ)');
+  lines.push('');
+  lines.push('; --- textured mesh slot definitions (slots 0..7, bank 8 textures) ---');
+  for (const item of ENTITIES_VIEW_SHOWCASE) {
+    const meta = entityAssets.entityTypes[item.key];
+    const g = entityAssets.geometryLayout[item.key];
+    lines.push(`rawX = ${u16w(play.entityDataBase + g.vertexOffset)}u16`);
+    lines.push(`rawY = ${u16w(g.vertexCount)}u16`);
+    lines.push(`rawZ = ${u16w(play.entityDataBase + g.triangleOffset)}u16`);
+    lines.push(`wx = ${u16w(g.triangleCount)}u16`);
+    lines.push(`wz = ${u16w(play.entityDataBase + g.uvOffset)}u16`);
+    lines.push(`tmp = ${u16w(meta.texture.offset)}u16`);
+    lines.push(`bslot = ${item.slot}`);
+    lines.push(`texmeshdef(bslot, rawX, rawY, rawZ, wx, wz, ${ENTITY_TEXTURE_BANK}, tmp)`);
+  }
+  lines.push('');
+  lines.push('loc:frame');
+  lines.push(`rgb(${PROPS_VIEW_CAMERA_SKY[0]}, ${PROPS_VIEW_CAMERA_SKY[1]}, ${PROPS_VIEW_CAMERA_SKY[2]})`);
+  lines.push(`scene(${ENTITIES_VIEW_CAMERA.xRaw}, ${ENTITIES_VIEW_CAMERA.yRaw}, ${ENTITIES_VIEW_CAMERA.zRaw}, ${ENTITIES_VIEW_CAMERA.yaw}, ${ENTITIES_VIEW_CAMERA.pitch}, ${ENTITIES_VIEW_CAMERA.fov})`);
+  lines.push('fog(160, 160, 160, 2149, 15000)');
+  for (const item of ENTITIES_VIEW_SHOWCASE) {
+    lines.push(`; --- ${item.key} ---`);
+    lines.push(`rawX = ${u16w(item.xRaw)}u16`);
+    lines.push(`rawY = ${u16w(item.yRaw)}u16`);
+    lines.push(`rawZ = ${u16w(item.zRaw)}u16`);
+    lines.push(`bslot = ${item.slot}`);
+    if (item.mode === 'mesh') {
+      lines.push('sgn = 0');
+      lines.push('flag = 0');
+      lines.push('tmp8 = 0');
+      lines.push('mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)');
+    } else {
+      lines.push('billb(bslot, rawX, rawY, rawZ, SCALE256)');
+    }
+  }
+  lines.push('mshow()');
+  lines.push('syn()');
+  lines.push('jmp(to:frame)');
+  lines.push('ext()');
+  return lines.join('\n') + '\n';
+}
+
+function buildStage7Bsrom(assets, propAssets, playerAssets, entityAssets, entityBank9) {
+  const manifest = assets.manifest;
+  const declaredLengths = {
+    0: manifest.bsrom.bank0Bytes,
+    1: manifest.payload.bytes,
+    2: manifest.collision.package.bytes,
+    3: manifest.spawnTable.package.bytes,
+  };
+  const banks = new Map();
+  for (const id of [0, 1, 2, 3]) {
+    const stored = assets.banks.get(id);
+    if (!stored) throw new Error(`Frozen map BSROM bank ${id} missing`);
+    const len = declaredLengths[id];
+    if (!len) throw new Error(`Frozen map manifest missing declared length for bank ${id}`);
+    const padded = Buffer.alloc(len);
+    stored.copy(padded, 0, 0, Math.min(stored.length, len));
+    banks.set(id, padded);
+  }
+  banks.set(PROP_TEXTURE_BANK, Buffer.from(propAssets.textureBank));
+  banks.set(PROP_PACKAGE_BANK, Buffer.from(propAssets.packageBank));
+  banks.set(PLAYER_TEXTURE_BANK, Buffer.from(playerAssets.textureBank));
+  banks.set(PLAYER_GEOMETRY_BANK, Buffer.from(playerAssets.geometryPayload));
+  banks.set(ENTITY_TEXTURE_BANK, Buffer.from(entityAssets.textureBank));
+  banks.set(ENTITY_GEOMETRY_BANK, Buffer.from(entityBank9));
+  const text = writeBsrom(banks, {
+    comment: 'Bssembler banked ROM image (Stage 7 Bob-omb Battlefield play: frozen map banks 0-3 + prop textures/package 4-5 + Mario atlas/geometry 6-7 + Tier 2 entity textures/geometry+tables 8-9)',
+  });
+  const parsed = parseBsromText(text);
+  const bankInfo = {};
+  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    const full = banks.get(id);
+    const stored = parsed.get(id) || Buffer.alloc(0);
+    bankInfo[id] = {
+      declaredBytes: full.length,
+      storedBytes: stored.length,
+      sha256: sha256(full),
+    };
+  }
+  return {
+    file: DEFAULT_BSROM_FILE,
+    format: 'BSROM 1',
+    text,
+    bytes: Buffer.byteLength(text, 'utf8'),
+    sha256: sha256(Buffer.from(text, 'utf8')),
+    bankCount: banks.size,
+    bankBytes: Object.fromEntries(Object.entries(bankInfo).map(([id, b]) => [id, b.declaredBytes])),
+    bankHashes: Object.fromEntries(Object.entries(bankInfo).map(([id, b]) => [id, b.sha256])),
+    bankInfo,
+  };
+}
+
+async function compilePlay(assets, propAssets, playerAssets, entityAssets, entityTables, entityBank9, options) {
   const manifest = assets.manifest;
   const payloadBytes = manifest.payload.bytes;
   const collisionBytes = manifest.collision.package.bytes;
   const spawnBytes = manifest.spawnTable.package.bytes;
-  const mapSlots = manifest.slots.filter((s) => s.model === 'bob_omb_battlefield_area1');
-  const seesawSlot = manifest.slots.find((s) => s.model === 'seesaw_platform');
-  if (!seesawSlot) throw new Error('Missing seesaw_platform slot in map manifest');
+  const propBytes = propAssets.packageBank.length;
+  const playerGeomBytes = playerAssets.geometryPayload.length;
+  const entityDataBytes = entityBank9.length;
+  if (propBytes <= 0 || propBytes > 65536) throw new Error(`Invalid Stage 7 prop package size: ${propBytes}`);
+  if (playerGeomBytes <= 0 || playerGeomBytes > 65536) throw new Error(`Invalid player geometry payload size: ${playerGeomBytes}`);
+  if (entityDataBytes <= 0 || entityDataBytes > 65536) throw new Error(`Invalid entity geometry/table payload size: ${entityDataBytes}`);
   const seesawDataset = manifest.collision.datasets.find((d) => d.id === 4);
   if (!seesawDataset || !seesawDataset.placement) throw new Error('Missing seesaw_placed dataset placement');
   const seesawRaw = placementToRaw(seesawDataset.placement);
@@ -690,25 +1137,94 @@ async function compilePlay(assets, options) {
     if (!ds) throw new Error(`Missing collision dataset ${datasetId}`);
     return { slot: datasetId === 0 ? 0 : 1, dataset: ds };
   });
-  const texMeshSlots = [
-    ...mapSlots.map((s) => ({ ...s })),
-    { ...seesawSlot },
-  ];
+  const propGroups = buildStage7PropGroups(propAssets);
 
   let playPayloadBase = 4096;
   let built = null;
   let compiled = null;
-  let collisionBase = 0, spawnBase = 0, meshDataBase = 0;
+  let collisionBase = 0, spawnBase = 0, propBase = 0, playerGeomBase = 0, entityDataBase = 0, entityStateBase = 0, meshDataBase = 0;
+  let slotInfo = null;
+  let texMeshSlots = null;
+  let playTexMeshSlots = null;
+  let atlasSlot = null;
+  let flatMeshSlots = null;
+  let entitySystem = null;
   for (let attempt = 0; attempt < 16; attempt++) {
     collisionBase = align256(playPayloadBase + payloadBytes);
     spawnBase = align256(collisionBase + collisionBytes);
+    propBase = align256(spawnBase + spawnBytes);
+    playerGeomBase = align256(propBase + propBytes);
+    entityDataBase = align256(playerGeomBase + playerGeomBytes);
+    entityStateBase = entityDataBase + entityDataBytes;
+    const entityTableRamBase = entityDataBase + entityAssets.geometryPayload.length;
+    const behaviorForEntity = {
+      yellowCoin: 'yellowCoin', redCoin: 'redCoin', bobomb: 'bobomb', goomba: 'goomba',
+      breakableBox: 'box', oneUp: 'oneUp', heart: 'heart', star: 'star',
+    };
+    entitySystem = {
+      slot: ENTITY_RUNTIME_SLOT,
+      dataBase: entityDataBase,
+      stateBase: entityStateBase,
+      stateBytes: entityTables.stateBytes,
+      types: ENTITY_TABLE_KEYS.map((key) => {
+        const meta = entityAssets.entityTypes[key];
+        const table = entityTables.tables[key];
+        const layout = entityAssets.geometryLayout[key];
+        return {
+          key,
+          behavior: behaviorForEntity[key],
+          drawMode: meta.drawMode,
+          geometry: {
+            vertexOffset: layout.vertexOffset,
+            triangleOffset: layout.triangleOffset,
+            uvOffset: layout.uvOffset,
+            vertexCount: layout.vertexCount,
+            triangleCount: layout.triangleCount,
+          },
+          texture: { bank: ENTITY_TEXTURE_BANK, offset: meta.texture.offset },
+          tableAddress: entityTableRamBase + table.offset,
+          stateAddress: entityStateBase + table.stateOffset,
+          count: table.count,
+          pickRadiusRaw: meta.pickRadiusRaw,
+          pickHeightRaw: meta.pickHeightRaw,
+        };
+      }),
+      hiddenRedCoinStar: entityTables.hiddenRedCoinStar ? {
+        positionRawQ88: entityTables.hiddenRedCoinStar.positionRawQ88,
+        pickRadiusRaw: ENTITY_TYPES.star.pickRadiusRaw,
+        pickHeightRaw: ENTITY_TYPES.star.pickHeightRaw,
+      } : null,
+    };
+    slotInfo = buildStage7TexMeshSlots(assets, propAssets, propBase);
+    texMeshSlots = slotInfo.texMeshSlots;
+    atlasSlot = {
+      slot: PLAYER_ATLAS_SLOT,
+      addresses: { ...playerAssets.geometryLayout.atlas },
+      vertexCount: playerAssets.slots.atlas.vertexCount,
+      triangleCount: playerAssets.slots.atlas.triangleCount,
+      texture: { bank: PLAYER_TEXTURE_BANK, offset: playerAssets.textureManifest[0].offset },
+      ramBase: playerGeomBase,
+    };
+    playTexMeshSlots = [...texMeshSlots, atlasSlot];
+    flatMeshSlots = [{
+      slot: PLAYER_FLAT_SLOT,
+      addresses: { ...playerAssets.geometryLayout.flat },
+      vertexCount: playerAssets.slots.flat.vertexCount,
+      triangleCount: playerAssets.slots.flat.triangleCount,
+      ramBase: playerGeomBase,
+    }];
+    const mapSlots = slotInfo.mapSlots;
+    const seesawSlot = slotInfo.seesawSlot;
     const buildAtMeshBase = async (meshBaseGuess) => {
       const builtCandidate = buildGameplayProgram({
-        title: 'Bob-omb Battlefield Stage 6 playable vertical slice (generated; do not edit by hand)',
+        title: STAGE7_TITLE,
         loadBanks: [
           { bank: 1, address: playPayloadBase, bytes: payloadBytes },
           { bank: 2, address: collisionBase, bytes: collisionBytes },
           { bank: 3, address: spawnBase, bytes: spawnBytes },
+          { bank: PROP_PACKAGE_BANK, address: propBase, bytes: propBytes },
+          { bank: PLAYER_GEOMETRY_BANK, address: playerGeomBase, bytes: playerGeomBytes },
+          { bank: ENTITY_GEOMETRY_BANK, address: entityDataBase, bytes: entityDataBytes },
         ],
         payloadBase: playPayloadBase,
         payloadBytes,
@@ -720,7 +1236,10 @@ async function compilePlay(assets, options) {
         skyColor: manifest.skyColor,
         fog: manifest.fog,
         spawn: { recordIndex: 0 },
-        texMeshSlots,
+        texMeshSlots: playTexMeshSlots,
+        flatMeshSlots,
+        playerModel: { slots: [PLAYER_FLAT_SLOT, PLAYER_ATLAS_SLOT] },
+        entitySystem,
         mapDrawSlots: mapSlots.map((s) => s.slot),
         staticMeshDraws: [{
           slot: seesawSlot.slot,
@@ -732,14 +1251,11 @@ async function compilePlay(assets, options) {
           roll: 0,
           scale: 256,
         }],
+        propDrawGroups: propGroups,
+        extraMeshes: [
+          buildMarkerMesh(PROP_SLOTS.warpMarker, WARP_MARKER.color, WARP_MARKER.widthRaw, WARP_MARKER.heightRaw),
+        ],
         collisionSlots: collisionSpecs,
-        player: {
-          slot: PLAYER_PLACEHOLDER_SLOT,
-          widthRaw: 48,
-          heightRaw: 80,
-          zOffsetRaw: 8,
-          color: [230, 48, 48],
-        },
         platforms: PLAY_PLATFORMS.map((p) => ({ ...p })),
         launchers: PLAY_LAUNCHERS.map((l) => ({ ...l })),
         physics: GAMEPLAY_PHYSICS_DEFAULTS,
@@ -773,7 +1289,7 @@ async function compilePlay(assets, options) {
     built = pass.built;
     compiled = pass.compiled;
     meshDataBase = meshBaseGuess;
-    const required = spawnBase + spawnBytes + RUNTIME_RESERVE_BYTES;
+    const required = entityDataBase + entityDataBytes + RUNTIME_RESERVE_BYTES;
     if (compiled.bytes.length <= playPayloadBase - PLAY_BUMP_BYTES && required <= 65536) break;
     const nextPayloadBase = align256(Math.max(compiled.bytes.length + PLAY_BUMP_BYTES, playPayloadBase + 256));
     if (nextPayloadBase === playPayloadBase) throw new Error('Could not place play program below its payload base');
@@ -784,38 +1300,149 @@ async function compilePlay(assets, options) {
   }
   const blobLen = built.meshBlob.length;
   if (meshDataBase + blobLen > compiled.bytes.length) throw new Error('Mesh data blob extends past program image');
-  const requiredBytes = spawnBase + spawnBytes + RUNTIME_RESERVE_BYTES;
+  const requiredBytes = entityDataBase + entityDataBytes + RUNTIME_RESERVE_BYTES;
   if (requiredBytes > 65536) throw new Error(`Play RAM budget exceeded: ${requiredBytes} > 65536`);
+  const stage7Base = {
+    payloadBase: playPayloadBase, payloadBytes,
+    propBase, propBytes, texMeshSlots, seesawRaw, propGroups,
+  };
+  const propsViewScript = buildStage7PropsViewScript(stage7Base);
+  let propsViewCompiled;
+  try {
+    propsViewCompiled = await assembleBscript(propsViewScript);
+  } catch (err) {
+    throw new Error('props view script compile failed: ' + err.message);
+  }
+  const warpMeshBlob = buildMarkerMesh(PROP_SLOTS.warpMarker, WARP_MARKER.color, WARP_MARKER.widthRaw, WARP_MARKER.heightRaw).bytes;
+  let propsWarpViewScript = null;
+  let propsWarpViewCompiled = null;
+  let warpViewMeshBaseGuess = 1;
+  for (let inner = 0; inner < 6; inner++) {
+    propsWarpViewScript = buildStage7WarpViewScript(propGroups, warpViewMeshBaseGuess);
+    try {
+      propsWarpViewCompiled = await assembleBscript(propsWarpViewScript);
+    } catch (err) {
+      throw new Error('props warp view script compile failed: ' + err.message);
+    }
+    const dataStart = propsWarpViewCompiled.bytes.length - warpMeshBlob.length;
+    if (dataStart < 0) throw new Error('Could not locate props warp view embedded mesh blob');
+    const actual = propsWarpViewCompiled.bytes.subarray(dataStart);
+    if (actual.length !== warpMeshBlob.length || !Buffer.from(actual).equals(Buffer.from(warpMeshBlob))) {
+      throw new Error(`Props warp view embedded mesh blob mismatch after compile (blobLen=${warpMeshBlob.length} dataStart=${dataStart} compiledLen=${propsWarpViewCompiled.bytes.length} actual=${Buffer.from(actual).toString('hex').slice(0, 80)} expected=${Buffer.from(warpMeshBlob).toString('hex').slice(0, 80)})`);
+    }
+    if (dataStart === warpViewMeshBaseGuess) break;
+    warpViewMeshBaseGuess = dataStart;
+  }
+  const entitiesViewScript = buildStage7EntitiesViewScript(
+    { entityDataBase, entityDataBytes }, entityAssets, entityTables,
+  );
+  let entitiesViewCompiled;
+  try {
+    entitiesViewCompiled = await assembleBscript(entitiesViewScript);
+  } catch (err) {
+    throw new Error('entities view script compile failed: ' + err.message);
+  }
   return {
     built, compiled, script: built.source,
+    entitiesViewScript, entitiesViewCompiled,
     payloadBase: playPayloadBase, payloadBytes,
     collisionBase, collisionBytes,
     spawnBase, spawnBytes,
+    propBase, propBytes,
+    playerGeomBase, playerGeomBytes,
+    entityDataBase, entityDataBytes, entityStateBase,
+    entitySystem, entityBank9,
     meshDataBase, meshBytes: built.meshes.totalBytes,
     requiredBytes, headroomBytes: 65536 - requiredBytes,
-    texMeshSlots, collisionSpecs, mapSlots, seesawSlot, seesawRaw,
+    texMeshSlots, playTexMeshSlots, atlasSlot, flatMeshSlots, collisionSpecs,
+    mapSlots: slotInfo.mapSlots, seesawSlot: slotInfo.seesawSlot, seesawRaw,
+    gateSlot: slotInfo.gateSlot, grateSlot: slotInfo.grateSlot,
+    propGroups, propsViewScript, propsViewCompiled,
+    propsWarpViewScript, propsWarpViewCompiled,
   };
 }
 
 export async function generateBobombPlay(options = {}) {
   const assetsDir = path.resolve(options.assetsDir || DEFAULT_ASSETS_DIR);
   const outDir = path.resolve(options.outDir || assetsDir);
+  const decompDir = path.resolve(options.decompDir || DEFAULT_DECOMP);
+  const romPath = path.resolve(options.romPath || (options.decompDir ? path.join(decompDir, 'Super Mario 64 (USA).z64') : DEFAULT_ROM));
   const assets = loadBobombAssets(assetsDir);
+  const propAssets = await loadPropAssets({ decompDir, romPath, mapManifest: assets.manifest });
+  const playerAssets = await loadPlayerModelAssets({ decompDir, romPath });
+  const entityAssets = loadEntityAssets({ mapManifest: assets.manifest, decompDir, romPath });
+  const entityTables = buildEntityPlacementTables(assets.manifest);
+  const entityBank9 = Buffer.concat([
+    Buffer.from(entityAssets.geometryPayload),
+    Buffer.from(entityTables.bytes),
+  ]);
   const sim = createPlaySim(assets);
   const reachability = buildReachability(assets, sim);
   if (!reachability.validation.allOk) {
     throw new Error('Reachability route validation failed: ' + JSON.stringify(reachability.validation.results));
   }
-  const play = await compilePlay(assets, options);
+  const play = await compilePlay(assets, propAssets, playerAssets, entityAssets, entityTables, entityBank9, options);
+  const bsrom = buildStage7Bsrom(assets, propAssets, playerAssets, entityAssets, entityBank9);
   const manifest = assets.manifest;
   const playScriptPath = path.join(outDir, 'bobomb_play.bs');
   const playManifestPath = path.join(outDir, DEFAULT_PLAY_MANIFEST);
   const reachabilityPath = path.join(outDir, DEFAULT_REACHABILITY_FILE);
+  const bsromPath = path.join(outDir, DEFAULT_BSROM_FILE);
+  const propsViewPath = path.join(outDir, DEFAULT_PROPS_VIEW_FILE);
+  const propsWarpViewPath = path.join(outDir, DEFAULT_PROPS_WARP_VIEW_FILE);
+  const entitiesViewPath = path.join(outDir, DEFAULT_ENTITIES_VIEW_FILE);
   const scriptSha = sha256(play.script);
   const compiledSha = sha256(play.compiled.bytes);
+  const propsViewSha = sha256(play.propsViewScript);
+  const propsWarpViewSha = sha256(play.propsWarpViewScript);
+  const entitiesViewSha = sha256(play.entitiesViewScript);
+  const propSlotsByKey = Object.fromEntries(['treeLeft', 'treeRight', 'signBack', 'signFront'].map((key) => {
+    const s = propAssets.slots[key];
+    return [key, {
+      runtimeSlot: s.runtimeSlot,
+      geometryOffsets: {
+        vertexOffset: s.addresses.vertexOffset,
+        triangleOffset: s.addresses.triangleOffset,
+        uvOffset: s.addresses.uvOffset,
+      },
+      vertexCount: s.vertexCount,
+      triangleCount: s.triangleCount,
+    }];
+  }));
+  const treeVertexCount = propAssets.slots.treeLeft.vertexCount + propAssets.slots.treeRight.vertexCount;
+  const treeTriangleCount = propAssets.slots.treeLeft.triangleCount + propAssets.slots.treeRight.triangleCount;
+  const treeSourceTriangles = propAssets.slots.treeLeft.sourceTriangles + propAssets.slots.treeRight.sourceTriangles;
+  const signVertexCount = propAssets.slots.signBack.vertexCount + propAssets.slots.signFront.vertexCount;
+  const signTriangleCount = propAssets.slots.signBack.triangleCount + propAssets.slots.signFront.triangleCount;
+  const signSourceTriangles = propAssets.slots.signBack.sourceTriangles + propAssets.slots.signFront.sourceTriangles;
+  const playerFlat = playerAssets.slots.flat;
+  const playerAtlas = playerAssets.slots.atlas;
+  const playerFlatGeom = playerAssets.geometryLayout.flat;
+  const playerAtlasGeom = playerAssets.geometryLayout.atlas;
+  const slotEntries = [
+    ...play.mapSlots.map((s) => ({
+      runtimeSlot: s.slot,
+      kind: 'map',
+      source: 'frozen map area1 (bank 1 payload + bank 0 texture)',
+      model: s.model,
+    })),
+    { runtimeSlot: PLAYER_FLAT_SLOT, kind: 'player-model-flat-mesh', source: 'bank 7 player geometry payload (untextured flat body)', model: 'mario_medium_poly_flat' },
+    { runtimeSlot: PLAYER_ATLAS_SLOT, kind: 'player-model-textured-mesh', source: 'bank 7 player geometry payload + bank 6 Mario atlas', model: 'mario_medium_poly_atlas' },
+    { runtimeSlot: PROP_SLOTS.grateDoor, kind: 'prop-mesh', source: 'frozen map payload bank 1 (map slot 18) + bank 0 texture', model: 'grate_door' },
+    { runtimeSlot: play.seesawSlot.slot, kind: 'prop-mesh', source: 'frozen map payload bank 1 (map slot 19) + bank 0 texture', model: 'seesaw_platform' },
+    { runtimeSlot: ELEVATOR_SLOT, kind: 'platform-mesh', source: 'embedded runtime mesh (checkerboard lift)', model: 'checkerboard_lift' },
+    { runtimeSlot: CANNON_MARKER_SLOT, kind: 'marker-mesh', source: 'embedded runtime mesh (launcher marker)', model: 'cannon_launcher_marker' },
+    { runtimeSlot: PROP_SLOTS.chainChompGate, kind: 'prop-mesh', source: 'frozen map payload bank 1 (map slot 17) + bank 0 texture', model: 'chain_chomp_gate' },
+    { runtimeSlot: PROP_SLOTS.treeLeft, kind: 'prop-textured-billboard', source: 'bank 5 prop package + bank 4 textures', model: 'bubbly_tree_geo' },
+    { runtimeSlot: PROP_SLOTS.treeRight, kind: 'prop-textured-billboard', source: 'bank 5 prop package + bank 4 textures', model: 'bubbly_tree_geo' },
+    { runtimeSlot: PROP_SLOTS.signBack, kind: 'prop-textured-mesh', source: 'bank 5 prop package + bank 4 textures', model: 'wooden_signpost_geo' },
+    { runtimeSlot: PROP_SLOTS.signFront, kind: 'prop-textured-mesh', source: 'bank 5 prop package + bank 4 textures', model: 'wooden_signpost_geo' },
+    { runtimeSlot: PROP_SLOTS.warpMarker, kind: 'marker-mesh', source: 'embedded runtime mesh (warp node marker)', model: 'warp_node_marker' },
+    { runtimeSlot: ENTITY_RUNTIME_SLOT, kind: 'entity-dynamic-slot', source: 'bank 9 entity geometry+tables + bank 8 entity textures (per-type TEXMESHDEF rebind)', model: 'tier2_core_entities' },
+  ].sort((a, b) => a.runtimeSlot - b.runtimeSlot);
   const playManifest = {
     schema: 'bssembler-bobomb-play-manifest',
-    version: 2,
+    version: 5,
     generator: 'tools/build-bobomb-play.mjs',
     source: {
       mapManifest: 'bobomb_map.manifest.json',
@@ -825,7 +1452,36 @@ export async function generateBobombPlay(options = {}) {
       reachabilitySha256: null,
       frozenStage0To5Preserved: true,
       handednessCorrection: manifest.coordinateSystem?.handednessCorrection || null,
-      note: 'bobomb_map.manifest.json and bobomb_map.bsrom are not rewritten by the Stage 6 play builder; they carry the v2 handedness correction from the map importer.',
+      note: 'bobomb_map.manifest.json and bobomb_map.bsrom are not rewritten by the Stage 7 play builder; they carry the v2 handedness correction from the map importer.',
+      propSource: {
+        module: 'tools/sm64/actor-props.mjs',
+        schema: propAssets.schema,
+        version: propAssets.version,
+        romSha1: propAssets.sources.romSha1,
+        assetsFile: propAssets.sources.assetsFile,
+        tree: propAssets.sources.tree,
+        signpost: propAssets.sources.signpost,
+      },
+      playerSource: {
+        module: 'tools/sm64/player-model.mjs',
+        schema: playerAssets.schema,
+        version: playerAssets.version,
+        romSha1: playerAssets.sources.romSha1,
+        assetsFile: playerAssets.sources.assetsFile,
+        modelFile: playerAssets.sources.modelFile,
+        geoFile: playerAssets.sources.geoFile,
+        animFile: playerAssets.sources.animFile,
+        pose: playerAssets.sources.pose,
+      },
+      entitySource: {
+        module: 'tools/sm64/entity-props.mjs',
+        tablesModule: 'tools/sm64/entity-tables.mjs',
+        schema: entityAssets.schema,
+        version: entityAssets.version,
+        romSha1: entityAssets.sources.romSha1,
+        assetsFile: entityAssets.sources.assetsFile,
+        entityAssets: entityAssets.sources.entityAssets,
+      },
     },
     script: {
       file: 'bobomb_play.bs',
@@ -840,7 +1496,49 @@ export async function generateBobombPlay(options = {}) {
       payloadBase: play.payloadBase,
       collisionBase: play.collisionBase,
       spawnBase: play.spawnBase,
+      propBase: play.propBase,
+      playerGeomBase: play.playerGeomBase,
+      entityDataBase: play.entityDataBase,
+      entityStateBase: play.entityStateBase,
       meshDataBase: play.meshDataBase,
+    },
+    bsrom: {
+      file: bsrom.file,
+      format: bsrom.format,
+      bytes: bsrom.bytes,
+      sha256: bsrom.sha256,
+      banks: bsrom.bankCount,
+      bankBytes: bsrom.bankBytes,
+      bankHashes: bsrom.bankHashes,
+      frozenBanksPreserved: [0, 1, 2, 3],
+      propTextureBank: PROP_TEXTURE_BANK,
+      propPackageBank: PROP_PACKAGE_BANK,
+      playerTextureBank: PLAYER_TEXTURE_BANK,
+      playerGeometryBank: PLAYER_GEOMETRY_BANK,
+      entityTextureBank: ENTITY_TEXTURE_BANK,
+      entityGeometryBank: ENTITY_GEOMETRY_BANK,
+    },
+    propsView: {
+      file: DEFAULT_PROPS_VIEW_FILE,
+      sha256: propsViewSha,
+      bytes: Buffer.byteLength(play.propsViewScript, 'utf8'),
+      camera: { ...PROPS_VIEW_CAMERA },
+    },
+    propsWarpView: {
+      file: DEFAULT_PROPS_WARP_VIEW_FILE,
+      sha256: propsWarpViewSha,
+      bytes: Buffer.byteLength(play.propsWarpViewScript, 'utf8'),
+      camera: { ...PROPS_WARP_VIEW_CAMERA },
+      markerSlot: PROP_SLOTS.warpMarker,
+      markerMeshBytes: play.built.meshes.bySlot?.[PROP_SLOTS.warpMarker]?.bytes ?? null,
+    },
+    entitiesView: {
+      file: DEFAULT_ENTITIES_VIEW_FILE,
+      sha256: entitiesViewSha,
+      bytes: Buffer.byteLength(play.entitiesViewScript, 'utf8'),
+      compiledBytes: play.entitiesViewCompiled.bytes.length,
+      camera: { ...ENTITIES_VIEW_CAMERA },
+      showcase: ENTITIES_VIEW_SHOWCASE.map((s) => ({ ...s })),
     },
     collisionSlots: play.collisionSpecs.map(({ slot, dataset }) => ({
       slot,
@@ -853,10 +1551,44 @@ export async function generateBobombPlay(options = {}) {
     })),
     collisionDatasetsUsed: PLAY_COLLISION_DATASET_IDS,
     player: {
-      placeholder: true,
-      slot: play.built.meshes.player.slot,
-      ...play.built.meshes.player.meta,
-      bytes: play.built.meshes.player.bytes.length,
+      placeholder: false,
+      kind: 'mario-player-model',
+      model: 'mario_medium_poly',
+      lod: 'medium_poly_body',
+      pose: playerAssets.sources.pose,
+      facing: 'yaw',
+      slots: [PLAYER_FLAT_SLOT, PLAYER_ATLAS_SLOT],
+      flatSlot: PLAYER_FLAT_SLOT,
+      atlasSlot: PLAYER_ATLAS_SLOT,
+      flat: {
+        vertexCount: playerFlat.vertexCount,
+        triangleCount: playerFlat.triangleCount,
+        sourceTriangles: playerFlat.sourceTriangles ?? 466,
+        addresses: { ...playerFlatGeom },
+      },
+      atlas: {
+        vertexCount: playerAtlas.vertexCount,
+        triangleCount: playerAtlas.triangleCount,
+        sourceTriangles: playerAtlas.sourceTriangles ?? 48,
+        addresses: { ...playerAtlasGeom },
+        texture: {
+          bank: PLAYER_TEXTURE_BANK,
+          offset: playerAssets.textureManifest[0].offset,
+          length: playerAssets.textureManifest[0].length,
+          width: playerAssets.atlas.width,
+          height: playerAssets.atlas.height,
+          headerByte0: playerAssets.atlas.headerByte0,
+          colorKey: playerAssets.atlas.colorKey,
+        },
+      },
+      atlasTiles: playerAssets.atlas.tiles.map((t) => ({ ...t })),
+      counts: { ...playerAssets.counts },
+      boundsRaw: { min: [...playerAssets.boundsRaw.min], max: [...playerAssets.boundsRaw.max] },
+      textureBankBytes: playerAssets.textureBank.length,
+      geometryBankBytes: playerAssets.geometryPayload.length,
+      geometryBase: play.playerGeomBase,
+      geometrySha256: playerAssets.geometrySha256,
+      textureSha256: playerAssets.textureSha256,
       meshDataBase: play.meshDataBase,
     },
     spawn: {
@@ -866,12 +1598,17 @@ export async function generateBobombPlay(options = {}) {
       positionRawQ88: manifest.play?.spawn?.positionRawQ88 ?? [3279, 0, 3232],
       source: 'BSPN record 0 (MARIO_POS) in mirrored bank 3',
     },
-    controls: { ...GAMEPLAY_KEY_CODES },
+    controls: { ...GAMEPLAY_KEY_CODES, entityTelemetry: ENTITY_TELEMETRY_KEY },
     controlsDoc: GAMEPLAY_CONTROLS,
     telemetry: {
       key: GAMEPLAY_KEY_CODES.telemetry,
       count: GAMEPLAY_TELEMETRY_FIELDS.length,
       fields: [...GAMEPLAY_TELEMETRY_FIELDS],
+    },
+    entityTelemetry: {
+      key: ENTITY_TELEMETRY_KEY,
+      count: GAMEPLAY_ENTITY_TELEMETRY_FIELDS.length,
+      fields: [...GAMEPLAY_ENTITY_TELEMETRY_FIELDS],
     },
     physics: { ...GAMEPLAY_PHYSICS_DEFAULTS },
     meshes: {
@@ -880,6 +1617,114 @@ export async function generateBobombPlay(options = {}) {
         slot: e.slot, address: e.address, byteOffset: e.byteOffset, bytes: e.bytes,
         vertexCount: e.vertexCount, triangleCount: e.triangleCount,
       })),
+    },
+    slots: {
+      limit: STAGE7_SLOT_SUMMARY.limit,
+      used: STAGE7_SLOT_SUMMARY.used,
+      free: [...STAGE7_SLOT_SUMMARY.free],
+      map: [...STAGE7_SLOT_SUMMARY.map],
+      playerModel: [...STAGE7_SLOT_SUMMARY.playerModel],
+      entityRuntime: [...STAGE7_SLOT_SUMMARY.entityRuntime],
+      stage6Runtime: [...STAGE7_SLOT_SUMMARY.stage6Runtime],
+      newProps: [...STAGE7_SLOT_SUMMARY.newProps],
+      entries: slotEntries,
+    },
+    propTextures: {
+      bank: PROP_TEXTURE_BANK,
+      bytes: propAssets.textureBank.length,
+      count: propAssets.textureManifest.length,
+      blocks: propAssets.textureManifest,
+    },
+    propPackage: {
+      bank: PROP_PACKAGE_BANK,
+      bytes: propAssets.packageBank.length,
+      sha256: sha256(propAssets.packageBank),
+      magic: 'BPRP',
+      version: 1,
+      headerBytes: PROP_PACKAGE_HEADER_BYTES,
+      geometry: {
+        offset: propAssets.packageLayout.geometry.offset,
+        bytes: propAssets.packageLayout.geometry.bytes,
+        endOffset: propAssets.packageLayout.geometry.endOffset,
+        sha256: propAssets.packageLayout.geometry.sha256,
+      },
+      tables: propAssets.packageLayout.tables,
+      slots: propSlotsByKey,
+    },
+    entityTextures: {
+      bank: ENTITY_TEXTURE_BANK,
+      bytes: entityAssets.textureBank.length,
+      count: entityAssets.textureManifest.length,
+      blocks: entityAssets.textureManifest,
+    },
+    entityGeometry: {
+      bank: ENTITY_GEOMETRY_BANK,
+      bytes: entityAssets.geometryPayload.length,
+      sha256: entityAssets.geometrySha256,
+      layout: entityAssets.geometryLayout,
+      tableOffset: entityAssets.geometryPayload.length,
+      tableBytes: entityTables.bytes.length,
+      packageBytes: entityBank9.length,
+      packageSha256: sha256(entityBank9),
+    },
+    entityTables: {
+      recordBytes: entityTables.recordBytes,
+      stateBase: play.entityStateBase,
+      stateBytes: entityTables.stateBytes,
+      bytes: entityTables.bytes.length,
+      sha256: entityTables.bytesSha256,
+      list: entityTables.tableList,
+    },
+    entities: {
+      selectedFromPlacements: entityAssets.counts.selectedByType,
+      expansion: {
+        yellowCoins: { sourceRecords: entityAssets.counts.selectedByType.yellowCoin, expandedRecords: entityTables.tables.yellowCoin.count, formations: entityAssets.counts.yellowCoinFormations, singles: entityAssets.counts.yellowCoinSingles },
+        goombas: { sourceRecords: entityAssets.counts.selectedByType.goomba, expandedRecords: entityTables.tables.goomba.count, tripletSpawners: entityAssets.counts.goombaTripletSpawners, singles: entityAssets.counts.goombaSingles },
+      },
+      tables: Object.fromEntries(ENTITY_TABLE_KEYS.map((key) => {
+        const t = entityTables.tables[key];
+        return [key, {
+          sourceTypeKey: entityAssets.entityTypes[key].typeKey,
+          typeId: entityAssets.entityTypes[key].typeId,
+          textureKey: entityAssets.entityTypes[key].textureKey,
+          drawMode: entityAssets.entityTypes[key].drawMode,
+          widthRaw: entityAssets.entityTypes[key].widthRaw,
+          heightRaw: entityAssets.entityTypes[key].heightRaw,
+          pickRadiusRaw: entityAssets.entityTypes[key].pickRadiusRaw,
+          pickHeightRaw: entityAssets.entityTypes[key].pickHeightRaw,
+          tableOffset: t.offset,
+          stateOffset: t.stateOffset,
+          recordBytes: t.recordBytes,
+          count: t.count,
+          sha256: entityTables.tableList.find((x) => x.key === key).sha256,
+          records: t.records.map((r) => ({ ...r })),
+        }];
+      })),
+      hiddenRedCoinStar: entityTables.hiddenRedCoinStar,
+      hiddenStar: entityTables.hiddenStar,
+      hiddenOneUps: entityTables.hiddenOneUps,
+      runtimeSlot: ENTITY_RUNTIME_SLOT,
+      dynamicSlotRebind: true,
+      rules: {
+        yellowCoin: { pickup: 'player overlap; coins += 1; state cleared' },
+        redCoin: { pickup: 'player overlap; redCoins += 1; state cleared; 8 triggers hidden red-coin star' },
+        bobomb: { stomp: 'falling player above base defeats -> +1 coin; side contact damages health with 30-frame invulnerability' },
+        goomba: { stomp: 'falling player above base defeats -> +1 coin; side contact damages health with 30-frame invulnerability' },
+        breakableBox: { break: 'falling player above base; small or param 1 -> +3 coins, param 2 -> +5; state cleared' },
+        oneUp: { pickup: 'lives += 1; state cleared' },
+        heart: { pickup: 'health = min(8, health + 4); state cleared' },
+        star: { pickup: 'stars += 1; state cleared' },
+        hiddenRedCoinStar: { pickup: 'visible/collectible when 8 red coins collected; +1 star' },
+      },
+      deferred: [
+        'yellow_coin_spin_animation',
+        'bobomb_fuse_chase_explosion',
+        'goomba_walk_animation',
+        'hidden_star_trigger_puzzle',
+        'hidden_1up_triggers',
+        'item_spawn_from_boxes',
+        'particles',
+      ],
     },
     props: {
       seesaw_platform: {
@@ -897,7 +1742,113 @@ export async function generateBobombPlay(options = {}) {
         ...PLAY_LAUNCHERS[0],
         meshSlot: CANNON_MARKER_SLOT,
       },
-      excluded: ['grate_door', 'chain_chomp_gate', 'scripted_warp_nodes'],
+      bubble_trees: {
+        selected: true,
+        count: propAssets.props.bubbleTrees.count,
+        typeKey: propAssets.props.bubbleTrees.typeKey,
+        runtimeSlots: [...propAssets.props.bubbleTrees.runtimeSlots],
+        model: 'bubbly_tree_geo',
+        billboard: true,
+        sourceTriangles: treeSourceTriangles,
+        triangleCount: treeTriangleCount,
+        vertexCount: treeVertexCount,
+        placements: propAssets.props.bubbleTrees.placements.map((p) => ({
+          placementIndex: p.placementIndex,
+          xRaw: p.xRaw,
+          yRaw: p.yRaw,
+          zRaw: p.zRaw,
+        })),
+      },
+      signposts: {
+        selected: true,
+        count: propAssets.props.signposts.count,
+        typeKey: propAssets.props.signposts.typeKey,
+        runtimeSlots: [...propAssets.props.signposts.runtimeSlots],
+        model: 'wooden_signpost_geo',
+        billboard: false,
+        geoScaleSource: propAssets.props.signposts.geoScaleSource,
+        geoScaleFactor: propAssets.props.signposts.geoScaleFactor,
+        scale16: propAssets.props.signposts.scale16,
+        sourceTriangles: signSourceTriangles,
+        triangleCount: signTriangleCount,
+        vertexCount: signVertexCount,
+        placements: propAssets.props.signposts.placements.map((p) => ({
+          placementIndex: p.placementIndex,
+          xRaw: p.xRaw,
+          yRaw: p.yRaw,
+          zRaw: p.zRaw,
+          yawByte: p.yawByte,
+        })),
+      },
+      warp_nodes: {
+        selected: true,
+        count: propAssets.props.warps.count,
+        typeKey: propAssets.props.warps.typeKey,
+        runtimeSlot: propAssets.props.warps.runtimeSlot,
+        visualOnly: true,
+        behaviorDeferred: true,
+        marker: {
+          meshSlot: PROP_SLOTS.warpMarker,
+          color: [...WARP_MARKER.color],
+          widthRaw: WARP_MARKER.widthRaw,
+          heightRaw: WARP_MARKER.heightRaw,
+          shape: WARP_MARKER.shape,
+        },
+        placements: propAssets.props.warps.placements.map((p) => ({
+          placementIndex: p.placementIndex,
+          param: p.param,
+          nodeName: p.nodeName,
+          xRaw: p.xRaw,
+          yRaw: p.yRaw,
+          zRaw: p.zRaw,
+          yawByte: p.yawByte,
+        })),
+      },
+      chain_chomp_gate: {
+        selected: true,
+        visualOnly: true,
+        collision: false,
+        runtimeSlot: PROP_SLOTS.chainChompGate,
+        mapSlot: 17,
+        placement: {
+          placementIndex: propAssets.props.chainChompGate.placement.placementIndex,
+          xRaw: propAssets.props.chainChompGate.placement.xRaw,
+          yRaw: propAssets.props.chainChompGate.placement.yRaw,
+          zRaw: propAssets.props.chainChompGate.placement.zRaw,
+          yawByte: propAssets.props.chainChompGate.placement.yawByte,
+        },
+      },
+      grate_door: {
+        selected: true,
+        visualOnly: true,
+        collision: false,
+        runtimeSlot: PROP_SLOTS.grateDoor,
+        mapSlot: 18,
+        halfWidthSm64: 320,
+        parent: {
+          placementIndex: propAssets.props.grateDoor.parent.placementIndex,
+          xRaw: propAssets.props.grateDoor.parent.xRaw,
+          yRaw: propAssets.props.grateDoor.parent.yRaw,
+          zRaw: propAssets.props.grateDoor.parent.zRaw,
+          yawByte: propAssets.props.grateDoor.parent.yawByte,
+        },
+        halves: propAssets.props.grateDoor.halves.map((h) => ({
+          xRaw: h.xRaw,
+          yRaw: h.yRaw,
+          zRaw: h.zRaw,
+          yawByte: h.yawByte,
+        })),
+      },
+      excluded: [],
+      deferred: [
+        'signpost_dialogs',
+        'tree_pole_collision',
+        'warp_teleport',
+        'grate_opening',
+        'chain_chomp_gate_break',
+        'seesaw_tilt',
+        'particles',
+      ],
     },
     routes: {
       source: DEFAULT_REACHABILITY_FILE,
@@ -916,6 +1867,17 @@ export async function generateBobombPlay(options = {}) {
       collisionBytes: play.collisionBytes,
       spawnBase: play.spawnBase,
       spawnBytes: play.spawnBytes,
+      propBase: play.propBase,
+      propBytes: play.propBytes,
+      propTextureBytes: propAssets.textureBank.length,
+      playerGeomBase: play.playerGeomBase,
+      playerGeomBytes: play.playerGeomBytes,
+      playerTextureBytes: playerAssets.textureBank.length,
+      entityDataBase: play.entityDataBase,
+      entityDataBytes: play.entityDataBytes,
+      entityTextureBytes: entityAssets.textureBank.length,
+      entityStateBase: play.entityStateBase,
+      entityStateBytes: entityTables.stateBytes,
       meshDataBase: play.meshDataBase,
       meshBytes: play.meshBytes,
       meshDataNote: 'mesh tables are embedded inside the compiled program image after EXT (not a separate RAM allocation)',
@@ -929,6 +1891,10 @@ export async function generateBobombPlay(options = {}) {
       play: 'bobomb_play.bs',
       manifest: DEFAULT_PLAY_MANIFEST,
       reachability: DEFAULT_REACHABILITY_FILE,
+      bsrom: DEFAULT_BSROM_FILE,
+      propsView: DEFAULT_PROPS_VIEW_FILE,
+      propsWarpView: DEFAULT_PROPS_WARP_VIEW_FILE,
+      entitiesView: DEFAULT_ENTITIES_VIEW_FILE,
     },
   };
   const reachabilityJson = JSON.stringify(reachability, null, 2) + '\n';
@@ -939,6 +1905,10 @@ export async function generateBobombPlay(options = {}) {
   fs.writeFileSync(playScriptPath, play.script, 'utf8');
   fs.writeFileSync(playManifestPath, playManifestJson, 'utf8');
   fs.writeFileSync(reachabilityPath, reachabilityJson, 'utf8');
+  fs.writeFileSync(bsromPath, bsrom.text, 'utf8');
+  fs.writeFileSync(propsViewPath, play.propsViewScript, 'utf8');
+  fs.writeFileSync(propsWarpViewPath, play.propsWarpViewScript, 'utf8');
+  fs.writeFileSync(entitiesViewPath, play.entitiesViewScript, 'utf8');
 
   return {
     playManifest,
@@ -946,7 +1916,18 @@ export async function generateBobombPlay(options = {}) {
     reachability,
     reachabilityJson,
     playScript: play.script,
+    propsViewScript: play.propsViewScript,
+    propsWarpViewScript: play.propsWarpViewScript,
+    entitiesViewScript: play.entitiesViewScript,
+    bsromText: bsrom.text,
     compiledBytes: play.compiled.bytes,
+    propsViewCompiledBytes: play.propsViewCompiled.bytes,
+    propsWarpViewCompiledBytes: play.propsWarpViewCompiled.bytes,
+    entitiesViewCompiledBytes: play.entitiesViewCompiled.bytes,
+    propAssets,
+    entityAssets,
+    entityTables,
+    entityBank9,
     play: {
       payloadBase: play.payloadBase,
       payloadBytes: play.payloadBytes,
@@ -954,6 +1935,11 @@ export async function generateBobombPlay(options = {}) {
       collisionBytes: play.collisionBytes,
       spawnBase: play.spawnBase,
       spawnBytes: play.spawnBytes,
+      propBase: play.propBase,
+      propBytes: play.propBytes,
+      playerGeomBase: play.playerGeomBase,
+      entityDataBase: play.entityDataBase,
+      entityStateBase: play.entityStateBase,
       meshDataBase: play.meshDataBase,
       meshBytes: play.meshBytes,
       requiredBytes: play.requiredBytes,
@@ -964,6 +1950,10 @@ export async function generateBobombPlay(options = {}) {
       play: playScriptPath,
       manifest: playManifestPath,
       reachability: reachabilityPath,
+      bsrom: bsromPath,
+      propsView: propsViewPath,
+      propsWarpView: propsWarpViewPath,
+      entitiesView: entitiesViewPath,
     },
   };
 }

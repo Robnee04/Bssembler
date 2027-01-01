@@ -31,9 +31,9 @@ references to the old path.
 
 | Document | Description |
 | --- | --- |
-| [`BOBOMB_BATTLEFIELD_PLAN.md`](game/BOBOMB_BATTLEFIELD_PLAN.md) | Bob-omb Battlefield implementation plan (Stages 0-9) with progress checklist. Status: Slice 0-2 complete; Stages 0-5 regenerated under the approved v2 handedness correction (+ signed-UV decode fix); Stage 6 complete under the revised gate; Stage 7 Tier 1 next. |
-| [`BOBOMB_DATA_FORMAT.md`](game/BOBOMB_DATA_FORMAT.md) | Bob-omb Battlefield data format and ID specification (coordinate/angle conventions, texture/material slots, ROM layout, Stage 4 collision package and runtime query formats, Stage 5 `BSPN` spawn table, object IDs, probe/marker specs). |
-| [`SM64_COURSE_SLICES.md`](game/SM64_COURSE_SLICES.md) | Delivery tracker: Slice 0-2 complete (shared live harness, SM64 course toolkit + Castle lobby profile, shared gameplay runtime + Stage 6); v2 handedness correction and signed-UV fix applied with rebaselined hashes/checks; Stage 7 Tier 1 next, Slice 3 audio reproducibility later. |
+| [`BOBOMB_BATTLEFIELD_PLAN.md`](game/BOBOMB_BATTLEFIELD_PLAN.md) | Bob-omb Battlefield implementation plan (Stages 0-9) with progress checklist. Status: Slice 0-2 complete; Stages 0-5 regenerated under the approved v2 handedness correction (+ signed-UV decode fix); Stage 6, Stage 7 Tier 1, medium-poly Mario player model, and Stage 7 Tier 2 core-loop entities complete; Tiers 3-4 next. |
+| [`BOBOMB_DATA_FORMAT.md`](game/BOBOMB_DATA_FORMAT.md) | Bob-omb Battlefield data format and ID specification (coordinate/angle conventions, texture/material slots, ROM layout, Stage 4 collision package and runtime query formats, Stage 5 `BSPN` spawn table, Stage 7 Tier 1 `BPRP` prop package/banks 4-5, play manifest v4-v5 Mario/entity banks 6-9, Tier 2 entity tables/rules, object IDs, probe/marker specs). |
+| [`SM64_COURSE_SLICES.md`](game/SM64_COURSE_SLICES.md) | Delivery tracker: Slice 0-2 complete (shared live harness, SM64 course toolkit + Castle lobby profile, shared gameplay runtime + Stage 6); v2 handedness correction and signed-UV fix applied; Stage 7 Tier 1 complete (trees, signs, warps, gate, grate), medium-poly Mario player model complete (slots 17/28, banks 6/7), and Stage 7 Tier 2 core-loop entities complete (banks 8/9, dynamic slot 29; 30/32 slots); Stage 7 Tiers 3-4 next, Slice 3 audio reproducibility later. |
 
 ### Tooling
 

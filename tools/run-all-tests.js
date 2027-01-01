@@ -33,6 +33,8 @@ const SUITES = [
   { name: 'Bob-omb spawn', script: 'tests/bobomb-spawn-test.mjs' },
   { name: 'SM64 course toolkit', script: 'tests/sm64-toolkit-test.mjs' },
   { name: 'Bob-omb play', script: 'tests/bobomb-play-test.mjs' },
+  { name: 'Bob-omb Stage 7 props', script: 'tests/bobomb-stage7-test.mjs' },
+  { name: 'Bob-omb Stage 7 entities', script: 'tests/bobomb-entities-test.mjs' },
   { name: 'Bob-omb handedness', script: 'tests/bobomb-handedness-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'tests/editor-intelligence-test.js' },

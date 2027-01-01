@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-/* Slice 2 regression test: shared gameplay runtime + Bob-omb Stage 6 play artifacts.
+/* Slice 2 regression test: shared gameplay runtime + Bob-omb Stage 7 play artifacts.
  *
  * Deterministic, headless (no browser, no network):
  * - pure-JS gameplay simulator: grounded spawn, walk speed/direction, jump/landing
  *   without tunneling, wall collision, fall-out respawn, checkerboard lift, launcher
  * - shared runtime generation: compiled size/hash, fixed 30 fps, script options,
- *   manifest/artifact consistency, mesh blob embedded inside compiled program
+ *   manifest/artifact consistency, embedded mesh blob (lift/cannon/warp) inside
+ *   compiled program while medium-poly Mario geometry lives in BSROM bank 7 and
+ *   Tier 2 entity geometry/tables live in BSROM bank 9 (textures in bank 8)
  * - RAM budget against manifest, 64 KB limit and 256-byte payload gap
  * - all 11 reachability routes replayed with the pure-JS simulator; bridge crosses
  *   seesaw collision dataset 4; gate/warp nodes are not required
  * - frozen Stage 0-5 map artifacts preserved byte-identically; isolated play build
- *   deterministically regenerates the three play artifacts without touching legacy files
+ *   deterministically regenerates the seven play artifacts without touching legacy files
  */
 'use strict';
 
@@ -58,6 +60,19 @@ import {
   PLAY_SIM_DATASET_BUFFER_RAW,
   PLAY_SIM_KILL_Y_RAW_DEFAULT,
 } from '../tools/sm64/play-sim.mjs';
+import {
+  ENTITY_TELEMETRY_KEY,
+  GAMEPLAY_ENTITY_TELEMETRY_FIELDS,
+} from '../tools/sm64/gameplay-runtime.mjs';
+import {
+  loadPlayerModelAssets,
+  PLAYER_FLAT_SLOT,
+  PLAYER_ATLAS_SLOT,
+  PLAYER_TEXTURE_BANK,
+  PLAYER_GEOMETRY_BANK,
+  PLAYER_ATLAS_WIDTH,
+  PLAYER_ATLAS_HEIGHT,
+} from '../tools/sm64/player-model.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASSETS_DIR = DEFAULT_ASSETS_DIR;
@@ -70,12 +85,18 @@ const EXPECTED = Object.freeze({
   bank1Sha256: '21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0',
   bank2Sha256: '892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73',
   bank3Sha256: '0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a',
-  playScriptSha256: 'fe39c0f08325d2643a07fcc64a88d549001f44bf7939479e029b86bd934fd9ae',
-  playScriptBytes: 18838,
-  playCompiledBytes: 2960,
-  playCompiledSha256: 'c0e9f0a23d9ab98049486806f2a11915b79c0940a663131689f289680b0af7a9',
-  playManifestSha256: '519b20b2fd323db8e1ee741a1d977722914f4dd6207ff49637f9e2db684f58a2',
-  reachabilitySha256: '2641a91cb2730cb1ac339e845a1f560281d1652e39883c3413a8dbef5e72bd99',
+  playScriptSha256: '51c035dbe9030f27ef8937b50026049a9473dc1feadbd6b8669708397964737b',
+  playScriptBytes: 39328,
+  playCompiledBytes: 6732,
+  playCompiledSha256: '3d194e3dd1c9e9c4c776a70d8495703c8d84ebfb030cae9247049aaa12edad66',
+  playManifestSha256: '5cb99aa723329d621fc58ea06a2523643d0ebaf6260f0c84bfb16d80a69f76d8',
+  playBsromSha256: '30209d5825982f10badd4140ebe400c25c43d3933d57c10ded8fe114e2ced1fd',
+  playerAtlasSha256: '2ccd7bfbab226348021bd254b0291ea75324db55d0a702dde2306f75bb0a57c1',
+  playerGeometrySha256: '5db4bef5fb7b04b894683e92c19b7cd76d7446564a13281596af50862e709a7b',
+  propsViewSha256: '4be5d0172e96e43067117b469be80b21e1ffb8276047295333108dff2071ded6',
+  propsWarpViewSha256: '7436f4c69ce0ae03d6d09bf0f1d0301dc398e88c77b80a7a725e688d71b29381',
+  entitiesViewSha256: 'f4bfc603b389fe214195a25b4c35363c094f0a22811dbd897e7ab2127cf6c699',
+  reachabilitySha256: '0099f93a7b72b9e5b878ff240b7610d763d0403b3a53ec72e80ce9c1512637b0',
   legacyFiles: Object.freeze({
     'bobomb_map.bsrom': 'd25db535eb778697eff2cfefba31e06d4fe61655e6e25736744e998dc64e14ef',
     'bobomb_map.manifest.json': 'f4c4749edaefe559aabdb4edacc35ebca8675dca3f5685b705a55061523d2bcb',
@@ -245,14 +266,16 @@ async function main() {
   throws(() => parseBsromText('NOT A BSROM'), /Invalid BSROM header/, 'parseBsromText rejects bad header');
   throws(() => parseBsromText('; only comments\n'), /Missing BSROM 1 header/, 'parseBsromText rejects missing header');
 
-  // ================================================= Stage 6 play artifacts/manifest
+  // ================================================= Stage 7 play artifacts/manifest
   const playScriptPath = path.join(ASSETS_DIR, 'bobomb_play.bs');
   const playManifestPath = path.join(ASSETS_DIR, DEFAULT_PLAY_MANIFEST);
   const reachabilityPath = path.join(ASSETS_DIR, DEFAULT_REACHABILITY_FILE);
+  const entitiesViewPath = path.join(ASSETS_DIR, 'bobomb_entities_view.bs');
   ok(fs.existsSync(playScriptPath), 'play script exists');
   ok(fs.existsSync(playManifestPath), 'play manifest exists');
   ok(fs.existsSync(reachabilityPath), 'reachability JSON exists');
-  if (!fs.existsSync(playScriptPath) || !fs.existsSync(playManifestPath) || !fs.existsSync(reachabilityPath)) {
+  ok(fs.existsSync(entitiesViewPath), 'entities view script exists');
+  if (!fs.existsSync(playScriptPath) || !fs.existsSync(playManifestPath) || !fs.existsSync(reachabilityPath) || !fs.existsSync(entitiesViewPath)) {
     console.error('FAIL bobomb play');
     for (const f of failures) console.error('  - ' + f);
     process.exit(1);
@@ -260,10 +283,24 @@ async function main() {
   const playScript = fs.readFileSync(playScriptPath, 'utf8');
   const playManifestText = fs.readFileSync(playManifestPath, 'utf8');
   const reachabilityText = fs.readFileSync(reachabilityPath, 'utf8');
+  const playBsromText = fs.readFileSync(path.join(ASSETS_DIR, 'bobomb_play.bsrom'), 'utf8');
+  const entitiesViewText = fs.readFileSync(entitiesViewPath, 'utf8');
   const playManifest = JSON.parse(playManifestText);
   const reachability = JSON.parse(reachabilityText);
   const playScriptSha = sha256(Buffer.from(playScript, 'utf8'));
   const reachabilitySha = sha256(Buffer.from(reachabilityText, 'utf8'));
+  const playBsromSha = sha256(Buffer.from(playBsromText, 'utf8'));
+  const entitiesViewSha = sha256(Buffer.from(entitiesViewText, 'utf8'));
+  eq(playBsromSha, EXPECTED.playBsromSha256, 'play BSROM file SHA-256');
+  eq(playManifest.bsrom.sha256, EXPECTED.playBsromSha256, 'play manifest BSROM hash matches file');
+  eq(playManifest.bsrom.bytes, Buffer.byteLength(playBsromText, 'utf8'), 'play manifest BSROM bytes match file');
+  eq(playManifest.bsrom.banks, 10, 'play manifest BSROM bank count');
+  eq(playManifest.bsrom.entityTextureBank, 8, 'play manifest entity texture bank id');
+  eq(playManifest.bsrom.entityGeometryBank, 9, 'play manifest entity geometry bank id');
+  eq(entitiesViewSha, EXPECTED.entitiesViewSha256, 'entities view script SHA-256');
+  eq(playManifest.entitiesView.file, 'bobomb_entities_view.bs', 'entities view manifest file');
+  eq(playManifest.entitiesView.sha256, entitiesViewSha, 'entities view manifest hash matches file');
+  eq(playManifest.entitiesView.bytes, Buffer.byteLength(entitiesViewText, 'utf8'), 'entities view manifest bytes match file');
   eq(DEFAULT_ASSETS_DIR, path.join(ROOT, 'bobomb-assets'), 'DEFAULT_ASSETS_DIR points at repo bobomb-assets');
   eq(DEFAULT_PLAY_MANIFEST, 'bobomb_play.manifest.json', 'default play manifest filename');
   eq(DEFAULT_REACHABILITY_FILE, 'bobomb_reachability.json', 'default reachability filename');
@@ -283,7 +320,7 @@ async function main() {
   eq(CANNON_METHOD, 'edge-key-warp-to-target-floor', 'cannon method text');
 
   eq(playManifest.schema, 'bssembler-bobomb-play-manifest', 'play manifest schema');
-  eq(playManifest.version, 2, 'play manifest version');
+  eq(playManifest.version, 5, 'play manifest version');
   eq(playManifest.generator, 'tools/build-bobomb-play.mjs', 'play manifest generator');
 
   eq(playManifest.source.mapManifest, 'bobomb_map.manifest.json', 'play manifest source map manifest name');
@@ -297,6 +334,20 @@ async function main() {
   eq(playManifest.source.reachabilitySha256, reachabilitySha, 'play manifest source reachability hash matches file');
   eq(playManifest.source.frozenStage0To5Preserved, true, 'play manifest records frozen Stage 0-5 preservation');
   ok(typeof playManifest.source.note === 'string' && /not rewritten/.test(playManifest.source.note), 'play manifest source preservation note');
+  ok(playManifest.source.playerSource && typeof playManifest.source.playerSource === 'object', 'play manifest records player source metadata');
+  eq(playManifest.source.playerSource.module, 'tools/sm64/player-model.mjs', 'play manifest player source module');
+  eq(playManifest.source.playerSource.schema, 'bssembler-bobomb-player-model', 'play manifest player source schema');
+  eq(playManifest.source.playerSource.version, 1, 'play manifest player source version');
+  eq(playManifest.source.playerSource.romSha1, '9bef1128717f958171a4afac3ed78ee2bb4e86ce', 'play manifest player source ROM SHA-1');
+  eq(playManifest.source.playerSource.pose.name, 'MARIO_ANIM_A_POSE', 'play manifest player source pose name');
+  ok(playManifest.source.entitySource && typeof playManifest.source.entitySource === 'object', 'play manifest records entity source metadata');
+  eq(playManifest.source.entitySource.module, 'tools/sm64/entity-props.mjs', 'play manifest entity source module');
+  eq(playManifest.source.entitySource.tablesModule, 'tools/sm64/entity-tables.mjs', 'play manifest entity tables module');
+  eq(playManifest.source.entitySource.schema, 'bssembler-bobomb-actor-entities', 'play manifest entity source schema');
+  eq(playManifest.source.entitySource.version, 1, 'play manifest entity source version');
+  eq(playManifest.source.entitySource.romSha1, '9bef1128717f958171a4afac3ed78ee2bb4e86ce', 'play manifest entity source ROM SHA-1');
+  ok(Array.isArray(playManifest.source.entitySource.entityAssets) && playManifest.source.entitySource.entityAssets.length === 8,
+    'play manifest records eight entity asset descriptors');
 
   eq(playManifest.script.file, 'bobomb_play.bs', 'play manifest script file');
   eq(playManifest.script.sha256, playScriptSha, 'play manifest script hash matches file');
@@ -317,17 +368,36 @@ async function main() {
 
   // Bases, ordering, collision slots and RAM budget.
   eqJson(playManifest.bases, {
-    payloadBase: 4096,
-    collisionBase: 33280,
-    spawnBase: 46080,
-    meshDataBase: 2678,
+    payloadBase: 7168,
+    collisionBase: 36352,
+    spawnBase: 49152,
+    propBase: 50688,
+    playerGeomBase: 51712,
+    entityDataBase: 58880,
+    entityStateBase: 60594,
+    meshDataBase: 6450,
   }, 'play manifest bases');
   ok(playManifest.bases.payloadBase > playManifest.bases.meshDataBase, 'mesh data blob sits inside program image below payload base');
   ok(playManifest.bases.payloadBase < playManifest.bases.collisionBase, 'payload base precedes collision base');
   ok(playManifest.bases.collisionBase < playManifest.bases.spawnBase, 'collision base precedes spawn base');
+  ok(playManifest.bases.spawnBase < playManifest.bases.propBase, 'spawn base precedes prop base');
+  ok(playManifest.bases.propBase < playManifest.bases.playerGeomBase, 'prop base precedes player geometry base');
+  ok(playManifest.bases.playerGeomBase < playManifest.bases.entityDataBase, 'player geometry base precedes entity data base');
+  ok(playManifest.bases.entityDataBase < playManifest.bases.entityStateBase, 'entity data base precedes entity state base');
   eq(playManifest.bases.payloadBase % 256, 0, 'payload base 256-aligned');
   eq(playManifest.bases.collisionBase % 256, 0, 'collision base 256-aligned');
   eq(playManifest.bases.spawnBase % 256, 0, 'spawn base 256-aligned');
+  eq(playManifest.bases.propBase % 256, 0, 'prop base 256-aligned');
+  eq(playManifest.bases.playerGeomBase % 256, 0, 'player geometry base 256-aligned');
+  eq(playManifest.bases.entityDataBase % 256, 0, 'entity data base 256-aligned');
+  eq(playManifest.bases.entityStateBase, playManifest.bases.entityDataBase + playManifest.budget.entityDataBytes,
+    'entity state base follows entity data bank');
+  eq(PLAYER_TEXTURE_BANK, 6, 'player texture bank id');
+  eq(PLAYER_GEOMETRY_BANK, 7, 'player geometry bank id');
+  eq(PLAYER_FLAT_SLOT, 17, 'player flat mesh slot id');
+  eq(PLAYER_ATLAS_SLOT, 28, 'player atlas mesh slot id');
+  eq(PLAYER_ATLAS_WIDTH, 128, 'player atlas width');
+  eq(PLAYER_ATLAS_HEIGHT, 64, 'player atlas height');
   eq(playManifest.collisionDatasetsUsed.join(','), '0,4', 'play manifest collision datasets used');
   eqJson(playManifest.collisionSlots, [
     {
@@ -355,24 +425,43 @@ async function main() {
   eq(budget.limitBytes, 65536, 'budget 64 KB limit');
   eq(budget.runtimeReserveBytes, RUNTIME_RESERVE_BYTES, 'budget runtime reserve');
   eq(budget.programBytes, compiled.bytes.length, 'budget program bytes matches compiled program');
+  eq(budget.programBytes, 6732, 'budget program bytes value');
   eq(budget.payloadBase, playManifest.bases.payloadBase, 'budget payload base matches bases');
   eq(budget.payloadBytes, mapManifest.payload.bytes, 'budget payload bytes matches frozen map payload');
   eq(budget.collisionBase, playManifest.bases.collisionBase, 'budget collision base matches bases');
   eq(budget.collisionBytes, mapManifest.collision.package.bytes, 'budget collision bytes matches frozen collision package');
   eq(budget.spawnBase, playManifest.bases.spawnBase, 'budget spawn base matches bases');
   eq(budget.spawnBytes, mapManifest.spawnTable.package.bytes, 'budget spawn bytes matches frozen spawn package');
+  eq(budget.propBase, playManifest.bases.propBase, 'budget prop base matches bases');
+  eq(budget.propBytes, 904, 'budget prop package bytes');
+  eq(budget.propTextureBytes, 9248, 'budget prop texture bytes');
+  eq(budget.playerGeomBase, playManifest.bases.playerGeomBase, 'budget player geometry base matches bases');
+  eq(budget.playerGeomBytes, 7122, 'budget player geometry bytes');
+  eq(budget.playerTextureBytes, 8968, 'budget player texture bytes');
+  eq(budget.entityDataBase, playManifest.bases.entityDataBase, 'budget entity data base matches bases');
+  eq(budget.entityDataBytes, 1714, 'budget entity data bytes');
+  eq(budget.entityTextureBytes, 21568, 'budget entity texture bytes');
+  eq(budget.entityStateBase, playManifest.bases.entityStateBase, 'budget entity state base matches bases');
+  eq(budget.entityStateBytes, 107, 'budget entity state bytes');
   eq(budget.meshDataBase, playManifest.bases.meshDataBase, 'budget mesh data base matches bases');
   eq(budget.meshBytes, playManifest.meshes.totalBytes, 'budget mesh bytes matches mesh layout');
   eq(budget.collisionBase, Math.ceil((budget.payloadBase + budget.payloadBytes) / 256) * 256, 'collision base aligned after payload');
   eq(budget.spawnBase, Math.ceil((budget.collisionBase + budget.collisionBytes) / 256) * 256, 'spawn base aligned after collision bank');
-  eq(budget.requiredBytes, budget.spawnBase + budget.spawnBytes + budget.runtimeReserveBytes, 'required RAM is spawn end + runtime reserve');
-  eq(budget.requiredBytes, 51548, 'play required RAM bytes');
+  eq(budget.propBase, Math.ceil((budget.spawnBase + budget.spawnBytes) / 256) * 256, 'prop base aligned after spawn bank');
+  eq(budget.playerGeomBase, Math.ceil((budget.propBase + budget.propBytes) / 256) * 256, 'player geometry base aligned after prop bank');
+  eq(budget.entityDataBase, Math.ceil((budget.playerGeomBase + budget.playerGeomBytes) / 256) * 256, 'entity data base aligned after player geometry bank');
+  eq(budget.requiredBytes, budget.entityStateBase + budget.runtimeReserveBytes,
+    'required RAM is entity data end + runtime reserve');
+  eq(budget.requiredBytes, 64690, 'play required RAM bytes');
   eq(budget.headroomBytes, budget.limitBytes - budget.requiredBytes, 'budget headroom = limit - required');
-  eq(budget.headroomBytes, 13988, 'play RAM headroom bytes');
+  eq(budget.headroomBytes, 846, 'play RAM headroom bytes');
   eq(budget.ok, true, 'play RAM budget gate ok');
   ok(budget.requiredBytes <= 65536, 'play required RAM <= 64 KB');
+  ok(budget.playerGeomBase + budget.playerGeomBytes <= budget.limitBytes, 'player geometry fits in 64 KB RAM');
   ok(budget.collisionBase + budget.collisionBytes <= budget.limitBytes, 'collision bank fits in 64 KB RAM');
   ok(budget.spawnBase + budget.spawnBytes <= budget.limitBytes, 'spawn bank fits in 64 KB RAM');
+  ok(budget.entityDataBase + budget.entityDataBytes <= budget.limitBytes, 'entity data bank fits in 64 KB RAM');
+  ok(budget.entityStateBase + budget.entityStateBytes <= budget.requiredBytes, 'entity state bytes fit before runtime reserve');
   ok(budget.programBytes + PLAY_BUMP_BYTES <= budget.payloadBase, 'compiled program leaves 256-byte gap before payload base');
   ok(budget.meshDataBase + budget.meshBytes === budget.programBytes, 'mesh blob ends exactly at compiled program end');
   ok(budget.meshDataBase <= budget.payloadBase - PLAY_BUMP_BYTES, 'mesh blob is inside the embedded program image, not separate RAM');
@@ -382,9 +471,11 @@ async function main() {
     forward: 87, back: 83, strafeLeft: 65, strafeRight: 68,
     orbitLeft: 37, orbitRight: 39, jump: 32, respawn: 82, telemetry: 80, use: 69,
   }, 'shared gameplay key codes');
-  eqJson(playManifest.controls, GAMEPLAY_KEY_CODES, 'play manifest controls match shared key codes');
+  eqJson(playManifest.controls, { ...GAMEPLAY_KEY_CODES, entityTelemetry: ENTITY_TELEMETRY_KEY },
+    'play manifest controls match shared key codes plus entity telemetry key');
   eqJson(playManifest.controlsDoc, GAMEPLAY_CONTROLS, 'play manifest controls doc matches shared doc');
-  eq(playManifest.controlsDoc.length, 10, 'controls doc entries');
+  eq(playManifest.controlsDoc.length, 11, 'controls doc entries');
+  eq(ENTITY_TELEMETRY_KEY, 73, 'shared entity telemetry key constant');
   eqJson(playManifest.telemetry, {
     key: 80,
     count: 8,
@@ -392,6 +483,17 @@ async function main() {
   }, 'play manifest telemetry contract');
   eqJson(playManifest.telemetry.fields, GAMEPLAY_TELEMETRY_FIELDS, 'telemetry fields match shared runtime');
   eq(GAMEPLAY_TELEMETRY_FIELDS.length, 8, 'telemetry field count');
+  eqJson(playManifest.entityTelemetry, {
+    key: 73,
+    count: 8,
+    fields: ['coins', 'redCoins', 'health', 'lives', 'invuln', 'stars', 'redStarCollected', 'redStarActive'],
+  }, 'play manifest entity telemetry contract');
+  eqJson(playManifest.entityTelemetry.fields, GAMEPLAY_ENTITY_TELEMETRY_FIELDS, 'entity telemetry fields match shared runtime');
+  eq(GAMEPLAY_ENTITY_TELEMETRY_FIELDS.length, 8, 'entity telemetry field count');
+  const entityControlsDoc = playManifest.controlsDoc.find((c) => c.keys === 'I');
+  eqJson(entityControlsDoc, {
+    keys: 'I', codes: [73], action: 'OUT16 entity interaction telemetry (8 values, Tier 2)', mode: 'edge',
+  }, 'play manifest documents I entity telemetry control');
   eqJson(GAMEPLAY_PHYSICS_DEFAULTS, {
     walkSpeed: 24, jumpVelocity: 64, gravity: 8, radius: 18, bodyHeight: 80,
     wallOffset: 40, floorMinNy: 128, stepMax: 32, snapDown: 52,
@@ -402,45 +504,146 @@ async function main() {
   eq(PLAY_SIM_DATASET_BUFFER_RAW, 39, 'pure-JS simulator floor buffer mirrors COLFLOOR 78 SM64 units');
   eq(PLAY_SIM_KILL_Y_RAW_DEFAULT, GAMEPLAY_PHYSICS_DEFAULTS.killYRaw, 'pure-JS simulator kill Y default matches runtime');
 
-  // Player, mesh layout and embedded blob.
+  // Player, mesh layout and embedded blob. The default runtime placeholder builder
+  // remains available for unit callers, but the game manifest uses the medium-poly
+  // Mario model loaded from BSROM banks 6/7.
   const expectedPlayerMesh = buildPlayerMesh(PLAYER_MESH_DEFAULT);
   eq(PLAYER_MESH_DEFAULT.slot, PLAYER_PLACEHOLDER_SLOT, 'default player mesh slot');
   eq(expectedPlayerMesh.slot, PLAYER_PLACEHOLDER_SLOT, 'built player mesh slot');
-  eq(expectedPlayerMesh.bytes.length, 42, 'player mesh byte size');
-  eq(expectedPlayerMesh.vertices.length, 4, 'player mesh vertex count');
-  eq(expectedPlayerMesh.triangles.length, 2, 'player mesh triangle count');
-  eqJson(expectedPlayerMesh.meta.color, [230, 48, 48], 'player mesh color');
-  eq(playManifest.player.placeholder, true, 'play manifest player is placeholder');
-  eq(playManifest.player.slot, PLAYER_PLACEHOLDER_SLOT, 'play manifest player slot');
-  eq(playManifest.player.kind, expectedPlayerMesh.meta.kind, 'play manifest player kind');
-  eq(playManifest.player.widthRaw, expectedPlayerMesh.meta.widthRaw, 'play manifest player width');
-  eq(playManifest.player.heightRaw, expectedPlayerMesh.meta.heightRaw, 'play manifest player height');
-  eqJson(playManifest.player.color, expectedPlayerMesh.meta.color, 'play manifest player color');
-  eqJson(playManifest.player.verticesRaw, expectedPlayerMesh.meta.verticesRaw, 'play manifest player vertices');
-  eqJson(playManifest.player.triangles, expectedPlayerMesh.meta.triangles, 'play manifest player triangles');
-  eq(playManifest.player.bytes, expectedPlayerMesh.bytes.length, 'play manifest player bytes');
-  eq(playManifest.player.meshDataBase, playManifest.bases.meshDataBase, 'play manifest player mesh base');
+  eq(expectedPlayerMesh.bytes.length, 42, 'default placeholder player mesh byte size');
+  eq(expectedPlayerMesh.vertices.length, 4, 'default placeholder player mesh vertex count');
+  eq(expectedPlayerMesh.triangles.length, 2, 'default placeholder player mesh triangle count');
+  eqJson(expectedPlayerMesh.meta.color, [230, 48, 48], 'default placeholder player mesh color');
+
+  const playerAssets = await loadPlayerModelAssets();
+  ok(!!playerAssets && typeof playerAssets === 'object', 'loadPlayerModelAssets returns player asset object');
+  eq(playerAssets.schema, 'bssembler-bobomb-player-model', 'loadPlayerModelAssets schema');
+  eq(playerAssets.version, 1, 'loadPlayerModelAssets version');
+  eq(playerAssets.sources.pose.name, 'MARIO_ANIM_A_POSE', 'loadPlayerModelAssets pose name');
+
+  const player = playManifest.player;
+  eq(player.placeholder, false, 'play manifest player is medium-poly model, not placeholder');
+  eq(player.kind, 'mario-player-model', 'play manifest player kind');
+  eq(player.model, 'mario_medium_poly', 'play manifest player model');
+  eq(player.lod, 'medium_poly_body', 'play manifest player LOD');
+  eq(player.facing, 'yaw', 'play manifest player facing mode');
+  eq(player.pose.name, 'MARIO_ANIM_A_POSE', 'play manifest player pose name');
+  eq(player.pose.symbol, 'anim_0E', 'play manifest player pose symbol');
+  eq(player.pose.frame, 0, 'play manifest player pose frame');
+  eq(player.pose.flags, 1, 'play manifest player pose flags');
+  eq(player.pose.boneCount, 20, 'play manifest player pose bone count');
+  eqJson(player.pose.translation, [0, 189, 0], 'play manifest player pose translation');
+  eq(player.pose.rotations.length, 20, 'play manifest player pose rotation count');
+  eqJson(player.pose, playerAssets.sources.pose, 'play manifest player pose matches loaded asset source');
+  eqJson(player.slots, [PLAYER_FLAT_SLOT, PLAYER_ATLAS_SLOT], 'play manifest player model slots match constants');
+  eqJson(player.slots, [17, 28], 'play manifest player model slots [17,28]');
+  eq(player.flatSlot, 17, 'play manifest player flat slot');
+  eq(player.atlasSlot, 28, 'play manifest player atlas slot');
+  eqJson(player.flat, {
+    vertexCount: 270,
+    triangleCount: 466,
+    sourceTriangles: 466,
+    addresses: {
+      vertexOffset: 0,
+      triangleOffset: 1620,
+      uvOffset: null,
+      vertexBytes: 1620,
+      triangleBytes: 4194,
+      uvBytes: 0,
+      endOffset: 5814,
+      vertexCount: 270,
+      triangleCount: 466,
+    },
+  }, 'play manifest player flat mesh layout');
+  eqJson(player.atlas, {
+    vertexCount: 50,
+    triangleCount: 48,
+    sourceTriangles: 48,
+    addresses: {
+      vertexOffset: 5814,
+      triangleOffset: 6114,
+      uvOffset: 6546,
+      vertexBytes: 300,
+      triangleBytes: 432,
+      uvBytes: 576,
+      endOffset: 7122,
+      vertexCount: 50,
+      triangleCount: 48,
+    },
+    texture: {
+      bank: 6,
+      offset: 0,
+      length: 8968,
+      width: 128,
+      height: 64,
+      headerByte0: 131,
+      colorKey: 255,
+    },
+  }, 'play manifest player atlas mesh layout and texture');
+  eqJson(player.atlasTiles, [
+    { symbol: 'mario_texture_m_logo', x: 0, y: 0, width: 32, height: 32 },
+    { symbol: 'mario_texture_eyes_front', x: 32, y: 0, width: 32, height: 32 },
+    { symbol: 'mario_texture_hair_sideburn', x: 64, y: 0, width: 32, height: 32 },
+    { symbol: 'mario_texture_mustache', x: 96, y: 0, width: 32, height: 32 },
+    { symbol: 'mario_texture_yellow_button', x: 0, y: 32, width: 32, height: 32 },
+  ], 'play manifest player atlas tiles');
+  eqJson(player.counts, {
+    untextured: 466,
+    textured: 48,
+    totalSourceTriangles: 514,
+    byLightGroup: {
+      mario_blue_lights_group: 139,
+      mario_red_lights_group: 108,
+      mario_beige_lights_group: 80,
+      mario_white_lights_group: 68,
+      mario_brown1_lights_group: 44,
+      mario_brown2_lights_group: 27,
+    },
+    byTexture: {
+      mario_texture_m_logo: 5,
+      mario_texture_eyes_front: 11,
+      mario_texture_hair_sideburn: 8,
+      mario_texture_mustache: 16,
+      mario_texture_yellow_button: 8,
+    },
+  }, 'play manifest player triangle counts');
+  eqJson(player.boundsRaw, { min: [-32, 0, -17], max: [32, 77, 23] }, 'play manifest player raw bounds');
+  eq(player.textureBankBytes, 8968, 'play manifest player texture bank bytes');
+  eq(player.geometryBankBytes, 7122, 'play manifest player geometry bank bytes');
+  eq(player.geometryBase, playManifest.bases.playerGeomBase, 'play manifest player geometry base matches bases');
+  eq(player.geometrySha256, EXPECTED.playerGeometrySha256, 'play manifest player geometry SHA-256');
+  eq(player.textureSha256, EXPECTED.playerAtlasSha256, 'play manifest player texture SHA-256');
+  eq(player.meshDataBase, playManifest.bases.meshDataBase, 'play manifest player mesh data base matches bases');
+  eqJson(player.flat.addresses, playerAssets.geometryLayout.flat, 'play manifest flat layout matches loaded player assets');
+  eqJson(player.atlas.addresses, playerAssets.geometryLayout.atlas, 'play manifest atlas layout matches loaded player assets');
+  eq(player.geometrySha256, playerAssets.geometrySha256, 'play manifest geometry hash matches loaded player assets');
+  eq(player.textureSha256, playerAssets.textureSha256, 'play manifest texture hash matches loaded player assets');
 
   const expectedPlatformMesh = buildPlatformMesh(ELEVATOR_SLOT, PLAY_PLATFORMS[0].halfX, PLAY_PLATFORMS[0].halfZ, PLAY_PLATFORMS[0].colors);
   const expectedMarkerMesh = buildMarkerMesh(CANNON_MARKER_SLOT, PLAY_LAUNCHERS[0].color);
+  const expectedWarpMarkerMesh = buildMarkerMesh(27, [0, 220, 255], 32, 48);
   eq(expectedPlatformMesh.bytes.length, 198, 'lift mesh byte size');
   eq(expectedPlatformMesh.vertexCount, 9, 'lift mesh vertex count');
   eq(expectedPlatformMesh.triangleCount, 16, 'lift mesh double-sided checker triangle count');
   eq(expectedMarkerMesh.bytes.length, 42, 'marker mesh byte size');
   eq(expectedMarkerMesh.vertexCount, 4, 'marker mesh vertex count');
   eq(expectedMarkerMesh.triangleCount, 2, 'marker mesh triangle count');
+  eq(expectedWarpMarkerMesh.bytes.length, 42, 'warp marker mesh byte size');
   const expectedMeshBlob = Buffer.concat([
-    Buffer.from(expectedPlayerMesh.bytes),
     Buffer.from(expectedPlatformMesh.bytes),
     Buffer.from(expectedMarkerMesh.bytes),
+    Buffer.from(expectedWarpMarkerMesh.bytes),
   ]);
-  eq(expectedMeshBlob.length, 282, 'expected combined mesh blob size');
-  eq(playManifest.meshes.totalBytes, expectedMeshBlob.length, 'play manifest mesh total bytes');
+  eq(expectedMeshBlob.length, 282, 'expected combined embedded mesh blob size (no player placeholder)');
+  eq(playManifest.meshes.totalBytes, 282, 'play manifest mesh total bytes');
+  eq(playManifest.meshes.totalBytes, expectedMeshBlob.length, 'play manifest mesh total bytes match blob');
   eqJson(playManifest.meshes.layout, [
-    { slot: PLAYER_PLACEHOLDER_SLOT, address: 2678, byteOffset: 0, bytes: 42, vertexCount: 4, triangleCount: 2 },
-    { slot: ELEVATOR_SLOT, address: 2720, byteOffset: 42, bytes: 198, vertexCount: 9, triangleCount: 16 },
-    { slot: CANNON_MARKER_SLOT, address: 2918, byteOffset: 240, bytes: 42, vertexCount: 4, triangleCount: 2 },
-  ], 'play manifest mesh layout');
+    { slot: ELEVATOR_SLOT, address: 6450, byteOffset: 0, bytes: 198, vertexCount: 9, triangleCount: 16 },
+    { slot: CANNON_MARKER_SLOT, address: 6648, byteOffset: 198, bytes: 42, vertexCount: 4, triangleCount: 2 },
+    { slot: 27, address: 6690, byteOffset: 240, bytes: 42, vertexCount: 4, triangleCount: 2 },
+  ], 'play manifest mesh layout excludes player model and contains lift/cannon/warp marker');
+  ok(!playManifest.meshes.layout.some((e) => e.slot === PLAYER_FLAT_SLOT || e.slot === PLAYER_ATLAS_SLOT),
+    'player model slots are not in the embedded mesh blob layout');
   for (const entry of playManifest.meshes.layout) {
     eq(entry.address, playManifest.bases.meshDataBase + entry.byteOffset, `mesh slot ${entry.slot} address = meshDataBase + byteOffset`);
     ok(entry.address + entry.bytes <= compiled.bytes.length, `mesh slot ${entry.slot} lies inside compiled program image`);
@@ -453,16 +656,16 @@ async function main() {
     liftDef.id, liftDef.name, liftDef.meshSlot, liftDef.xRaw, liftDef.zRaw,
     liftDef.halfX, liftDef.halfZ, liftDef.yMin, liftDef.yMax, liftDef.yStart,
     liftDef.speed, liftDef.attachToleranceRaw,
-  ], [0, 'checkerboard_lift', 20, -806, 2233, 120, 80, 8, 520, 8, 4, 52], 'shared checkerboard lift definition');
+  ], [0, 'checkerboard_lift', 20, -806, 2233, 90, 54, 170, 370, 170, 5, 52], 'shared checkerboard lift definition');
   eq(PLAY_LAUNCHERS.length, 1, 'minimum launcher prop count');
   const launcherDef = PLAY_LAUNCHERS[0];
   eqJson([
     launcherDef.id, launcherDef.name, launcherDef.meshSlot, launcherDef.xRaw, launcherDef.yRaw,
     launcherDef.zRaw, launcherDef.radius, launcherDef.verticalToleranceRaw,
     launcherDef.targetX, launcherDef.targetY, launcherDef.targetZ, launcherDef.drawTargetMarker,
-  ], [0, 'bobomb_cannon_launcher', 21, 2900, 64, 2800, 150, 128, -2050, 1536, 815, true], 'shared cannon launcher definition');
-  eqJson(playManifest.props.excluded, ['grate_door', 'chain_chomp_gate', 'scripted_warp_nodes'], 'play manifest excluded props');
-  eqJson(Object.keys(playManifest.props).filter((k) => k !== 'excluded'), ['seesaw_platform', 'checkerboard_lift', 'cannon_launcher'], 'play manifest selected prop keys');
+  ], [0, 'bobomb_cannon_launcher', 21, 2900, 64, 2800, 150, 128, -2050, 1536, 815, false], 'shared cannon launcher definition');
+  eqJson(playManifest.props.excluded, [], 'play manifest excluded props');
+  eqJson(Object.keys(playManifest.props).filter((k) => k !== 'excluded' && k !== 'deferred'), ['seesaw_platform', 'checkerboard_lift', 'cannon_launcher', 'bubble_trees', 'signposts', 'warp_nodes', 'chain_chomp_gate', 'grate_door'], 'play manifest selected prop keys');
   eq(playManifest.props.seesaw_platform.selected, true, 'seesaw prop selected');
   const seesawPlacement = mapManifest.collision.datasets.find((d) => d.id === 4).placement;
   const seesawSourceRawX = Math.round(seesawPlacement.x / 2);
@@ -483,7 +686,7 @@ async function main() {
     playManifest.props.checkerboard_lift.halfX, playManifest.props.checkerboard_lift.halfZ,
     playManifest.props.checkerboard_lift.yMin, playManifest.props.checkerboard_lift.yMax,
     playManifest.props.checkerboard_lift.speed,
-  ], [-806, 2233, 120, 80, 8, 520, 4], 'play manifest checkerboard lift geometry');
+  ], [-806, 2233, 90, 54, 170, 370, 5], 'play manifest checkerboard lift geometry');
   eq(playManifest.props.cannon_launcher.selected, true, 'cannon launcher selected');
   eq(playManifest.props.cannon_launcher.meshSlot, CANNON_MARKER_SLOT, 'cannon launcher mesh slot');
   eqJson([
@@ -492,6 +695,7 @@ async function main() {
     playManifest.props.cannon_launcher.targetX, playManifest.props.cannon_launcher.targetY,
     playManifest.props.cannon_launcher.targetZ,
   ], [2900, 64, 2800, 150, -2050, 1536, 815], 'play manifest cannon launcher geometry');
+  eq(playManifest.props.cannon_launcher.drawTargetMarker, false, 'play manifest disables floating cannon target marker');
 
   // Spawn record.
   const spawnPlacement = mapManifest.placements.find((p) => p.typeKey === 'SPAWN');
@@ -505,7 +709,7 @@ async function main() {
   // ================================================= generated play Bscript contents
   const scriptLines = playScript.split(/\r?\n/);
   const hasLine = (line) => scriptLines.includes(line);
-  ok(playScript.startsWith('; Bob-omb Battlefield Stage 6 playable vertical slice (generated; do not edit by hand)\n'), 'play script title header');
+  ok(playScript.startsWith('; Bob-omb Battlefield Stage 7 Tier 2 + medium-poly Mario playable slice (generated; do not edit by hand)\n'), 'play script title header');
   ok(playScript.includes('; 30 Hz fixed step: FPS16(30) + one SYN per frame.'), 'play script documents fixed 30 Hz step');
   ok(playScript.includes('ramh16(2048)\noclk(1)\nfps16(30)\n'), 'play script RAM/clock/fixed 30 fps header');
   ok(hasLine('fps16(30)'), 'play script contains fixed 30 fps instruction');
@@ -523,6 +727,21 @@ async function main() {
   ok(playScript.includes([
     'romb(3)', `rawY = ${u16(budget.spawnBase)}u16`, `rawZ = ${u16(budget.spawnBytes)}u16`, 'ipt16(ZERO, rawY, rawZ)',
   ].join('\n')), 'play script loads frozen spawn bank at manifest base');
+  ok(playScript.includes([
+    'romb(5)', `rawY = ${u16(budget.propBase)}u16`, `rawZ = ${u16(budget.propBytes)}u16`, 'ipt16(ZERO, rawY, rawZ)',
+  ].join('\n')), 'play script loads prop package bank 5 at propBase');
+  ok(playScript.includes([
+    'romb(7)', `rawY = ${u16(budget.playerGeomBase)}u16`, `rawZ = ${u16(budget.playerGeomBytes)}u16`, 'ipt16(ZERO, rawY, rawZ)',
+  ].join('\n')), 'play script loads Mario geometry bank 7 at playerGeomBase');
+  ok(playScript.includes([
+    'romb(9)', `rawY = ${u16(budget.entityDataBase)}u16`, `rawZ = ${u16(budget.entityDataBytes)}u16`, 'ipt16(ZERO, rawY, rawZ)',
+  ].join('\n')), 'play script loads entity geometry/table bank 9 at entityDataBase');
+  eq((playScript.match(/^romb\(/gm) || []).length, 6, 'play script loads exactly six ROM banks (1,2,3,5,7,9)');
+  ok(!playScript.includes('romb(6)'), 'play script does not copy texture-only bank 6 into RAM');
+  ok(!playScript.includes('romb(8)'), 'play script does not copy texture-only bank 8 into RAM');
+  ok(hasLine('var faceYaw = 0'), 'play script declares faceYaw player facing variable');
+  ok(playScript.includes('cpy(camYaw, faceYaw)'), 'play script updates faceYaw from camera yaw when moving');
+  ok(playScript.includes('cpy(spawnYaw, faceYaw)'), 'play script resets faceYaw with spawn yaw in reset_player');
   ok(playScript.includes(`; record 0 at spawnBase+8+0*10 = ${playManifest.spawn.recordBase}`), 'play script documents spawn record address');
 
   for (const [label, value] of [
@@ -565,21 +784,25 @@ async function main() {
     ok(hasLine(`var ${label}:u16 = ${u16(value)}u16`), `play script cannon launcher constant ${label}`);
   }
 
-  for (const [key, code] of Object.entries(GAMEPLAY_KEY_CODES)) {
+  for (const [key, code] of Object.entries(playManifest.controls)) {
     const varName = {
       forward: 'kf', back: 'kb', strafeLeft: 'ka', strafeRight: 'kd',
       orbitLeft: 'kleft', orbitRight: 'kright', jump: 'ksp',
-      respawn: 'krst', telemetry: 'kp', use: 'kuse',
+      respawn: 'krst', telemetry: 'kp', use: 'kuse', entityTelemetry: 'kent',
     }[key];
     ok(hasLine(`btn(${code}, ${varName})`), `play script binds ${key} key code ${code}`);
   }
-  eq((playScript.match(/^btn\(/gm) || []).length, 10, 'play script has 10 key polling instructions');
+  eq((playScript.match(/^btn\(/gm) || []).length, 11, 'play script has 11 key polling instructions');
   const telemetryBlock = playScript.slice(playScript.indexOf('; --- P edge telemetry'), playScript.indexOf('loc:no_p_log'));
   ok(telemetryBlock.includes('; --- P edge telemetry: exactly 8 OUT16 values ---'), 'play script telemetry comment present');
   ok(telemetryBlock.includes('; order: px, py, pz raw bits, camYaw, onGround, vy raw bits, respawns, groundH raw bits'), 'play script telemetry field order comment');
   eq((telemetryBlock.match(/^out16\(/gm) || []).length, 8, 'play script telemetry emits exactly 8 OUT16 values');
   ok(telemetryBlock.includes('out16(vy)'), 'play script telemetry includes raw vy');
-  eq((playScript.match(/^out16\(/gm) || []).length, 8, 'play script total OUT16 count is telemetry only');
+  const entityTelemetryBlock = playScript.slice(playScript.indexOf('; --- I edge entity telemetry'), playScript.indexOf('loc:no_ent_log'));
+  ok(entityTelemetryBlock.includes('; --- I edge entity telemetry: exactly 8 OUT16 values ---'), 'play script entity telemetry comment present');
+  ok(entityTelemetryBlock.includes('; order: coins, redCoins, health, lives, invuln, stars, redStarCollected, redStarActive'), 'play script entity telemetry field order comment');
+  eq((entityTelemetryBlock.match(/^out16\(/gm) || []).length, 8, 'play script entity telemetry emits exactly 8 OUT16 values');
+  eq((playScript.match(/^out16\(/gm) || []).length, 16, 'play script total OUT16 count is 8 P + 8 I telemetry values');
 
   const texMeshRecords = [...playScript.matchAll(
     /rawX = (\d+)u16\r?\nrawY = (\d+)u16\r?\nrawZ = (\d+)u16\r?\nwx = (\d+)u16\r?\nwz = (\d+)u16\r?\ntmp = (\d+)u16\r?\nbslot = (\d+)\r?\ntexmeshdef\(bslot, rawX, rawY, rawZ, wx, wz, (\d+), tmp\)/g
@@ -588,11 +811,8 @@ async function main() {
     tAddr: Number(m[3]), triangleCount: Number(m[4]), uvAddr: Number(m[5]),
     texOffset: Number(m[6]), bank: Number(m[8]),
   }));
-  const expectedTexMeshes = [
-    ...mapManifest.slots.filter((s) => s.model === 'bob_omb_battlefield_area1'),
-    mapManifest.slots.find((s) => s.model === 'seesaw_platform'),
-  ].map((s) => ({
-    slot: s.slot,
+  const mapTexMesh = (s, slotOverride) => ({
+    slot: slotOverride == null ? s.slot : slotOverride,
     vAddr: budget.payloadBase + s.addresses.vertexOffset,
     vertexCount: s.vertexCount,
     tAddr: budget.payloadBase + s.addresses.triangleOffset,
@@ -600,11 +820,65 @@ async function main() {
     uvAddr: budget.payloadBase + s.addresses.uvOffset,
     texOffset: s.texture.offset,
     bank: s.texture.bank,
-  }));
-  eq(expectedTexMeshes.length, 18, 'expected play textured mesh slot count (17 map + seesaw)');
-  eq(texMeshRecords.length, 18, 'play script texmeshdef record count');
-  eqJson(texMeshRecords, expectedTexMeshes, 'play script texmeshdef descriptors match frozen map slots');
-  eq((playScript.match(/^texmeshdef\(/gm) || []).length, 18, 'play script texmeshdef instruction count');
+  });
+  const propTexMesh = (key, textureOffset) => {
+    const s = playManifest.propPackage.slots[key];
+    return {
+      slot: s.runtimeSlot,
+      vAddr: budget.propBase + 8 + s.geometryOffsets.vertexOffset,
+      vertexCount: s.vertexCount,
+      tAddr: budget.propBase + 8 + s.geometryOffsets.triangleOffset,
+      triangleCount: s.triangleCount,
+      uvAddr: budget.propBase + 8 + s.geometryOffsets.uvOffset,
+      texOffset: textureOffset,
+      bank: 4,
+    };
+  };
+  const expectedPropMapTexMeshes = [
+    ...mapManifest.slots.filter((s) => s.model === 'bob_omb_battlefield_area1').map((s) => mapTexMesh(s)),
+    mapTexMesh(mapManifest.slots.find((s) => s.model === 'seesaw_platform')),
+    mapTexMesh(mapManifest.slots.find((s) => s.model === 'chain_chomp_gate'), 22),
+    mapTexMesh(mapManifest.slots.find((s) => s.model === 'grate_door'), 18),
+    propTexMesh('treeLeft', 0),
+    propTexMesh('treeRight', 2824),
+    propTexMesh('signBack', 5648),
+    propTexMesh('signFront', 7448),
+  ];
+  eq(expectedPropMapTexMeshes.length, 24, 'expected map + prop textured mesh slot count (17 map + seesaw + gate + grate + 2 tree + 2 sign)');
+  const expectedPlayerAtlasTexMesh = {
+    slot: player.atlasSlot,
+    vAddr: budget.playerGeomBase + player.atlas.addresses.vertexOffset,
+    vertexCount: player.atlas.vertexCount,
+    tAddr: budget.playerGeomBase + player.atlas.addresses.triangleOffset,
+    triangleCount: player.atlas.triangleCount,
+    uvAddr: budget.playerGeomBase + player.atlas.addresses.uvOffset,
+    texOffset: player.atlas.texture.offset,
+    bank: player.atlas.texture.bank,
+  };
+  eqJson(expectedPlayerAtlasTexMesh, {
+    slot: 28, vAddr: 57526, vertexCount: 50, tAddr: 57826, triangleCount: 48, uvAddr: 58258, texOffset: 0, bank: 6,
+  }, 'expected player atlas texmeshdef descriptor');
+  const entityTextureByKey = new Map(playManifest.entityTextures.blocks.map((b) => [b.key, b]));
+  const expectedEntityTexMeshes = playManifest.entityTables.list.map((table) => {
+    const layout = playManifest.entityGeometry.layout[table.key];
+    const tex = entityTextureByKey.get(table.key);
+    return {
+      slot: playManifest.entities.runtimeSlot,
+      vAddr: budget.entityDataBase + layout.vertexOffset,
+      vertexCount: layout.vertexCount,
+      tAddr: budget.entityDataBase + layout.triangleOffset,
+      triangleCount: layout.triangleCount,
+      uvAddr: budget.entityDataBase + layout.uvOffset,
+      texOffset: tex.offset,
+      bank: playManifest.entityTextures.bank,
+    };
+  });
+  eqJson(expectedEntityTexMeshes.map((e) => e.slot), Array(8).fill(29), 'expected entity TEXMESHDEF bindings use dynamic runtime slot 29');
+  const expectedTexMeshes = [...expectedPropMapTexMeshes, expectedPlayerAtlasTexMesh, ...expectedEntityTexMeshes];
+  eq(expectedTexMeshes.length, 33, 'expected play textured mesh slot count (24 map/props + player atlas slot 28 + 8 entity slot-29 bindings)');
+  eq(texMeshRecords.length, 33, 'play script texmeshdef record count');
+  eqJson(texMeshRecords, expectedTexMeshes, 'play script texmeshdef descriptors match frozen map, prop package, player atlas and entity bindings');
+  eq((playScript.match(/^texmeshdef\(/gm) || []).length, 33, 'play script texmeshdef instruction count');
 
   const colDefRecords = [...playScript.matchAll(
     /rawX = (\d+)u16\r?\nrawY = (\d+)u16\r?\nrawZ = (\d+)u16\r?\nwx = (\d+)u16\r?\nbslot = (\d+)\r?\ncoldef\(bslot, rawX, rawY, rawZ, wx\)/g
@@ -622,21 +896,43 @@ async function main() {
   })), 'play script COLDEF descriptors match manifest collision slots');
   eq((playScript.match(/^coldef\(/gm) || []).length, 2, 'play script coldef instruction count');
 
+  const expectedFlatMeshDef = {
+    slot: player.flatSlot,
+    address: budget.playerGeomBase + player.flat.addresses.vertexOffset,
+    vertexCount: player.flat.vertexCount,
+    triangleAddr: budget.playerGeomBase + player.flat.addresses.triangleOffset,
+    triangleCount: player.flat.triangleCount,
+  };
+  eqJson(expectedFlatMeshDef, {
+    slot: 17, address: 51712, vertexCount: 270, triangleAddr: 53332, triangleCount: 466,
+  }, 'expected flat player meshdef descriptor');
+  const expectedMeshDefs = [
+    expectedFlatMeshDef,
+    ...playManifest.meshes.layout.map((e) => ({
+      slot: e.slot,
+      address: e.address,
+      vertexCount: e.vertexCount,
+      triangleAddr: e.address + e.vertexCount * 6,
+      triangleCount: e.triangleCount,
+    })),
+  ];
   const meshDefRecords = [...playScript.matchAll(
     /rawX = (\d+)u16\r?\nrawY = (\d+)u16\r?\nrawZ = (\d+)u16\r?\nwx = (\d+)u16\r?\nbslot = (\d+)\r?\nmeshdef\(bslot, rawX, rawY, rawZ, wx\)/g
   )].map((m) => ({
     slot: Number(m[5]), address: Number(m[1]), vertexCount: Number(m[2]),
     triangleAddr: Number(m[3]), triangleCount: Number(m[4]),
   }));
-  eq(meshDefRecords.length, 3, 'play script meshdef record count');
-  eqJson(meshDefRecords, playManifest.meshes.layout.map((e) => ({
-    slot: e.slot,
-    address: e.address,
-    vertexCount: e.vertexCount,
-    triangleAddr: e.address + e.vertexCount * 6,
-    triangleCount: e.triangleCount,
-  })), 'play script meshdef descriptors match manifest mesh layout');
-  eq((playScript.match(/^meshdef\(/gm) || []).length, 3, 'play script meshdef instruction count');
+  eq(meshDefRecords.length, 4, 'play script meshdef record count');
+  eqJson(meshDefRecords, expectedMeshDefs, 'play script meshdef descriptors match player flat mesh + embedded mesh layout');
+  eq((playScript.match(/^meshdef\(/gm) || []).length, 4, 'play script meshdef instruction count');
+  const colDefMarkerIndex = playScript.indexOf('; --- collision dataset COLDEFs ---');
+  const flatMeshDefBlock = [
+    'rawX = 51712u16', 'rawY = 270u16', 'rawZ = 53332u16', 'wx = 466u16', 'bslot = 17',
+    'meshdef(bslot, rawX, rawY, rawZ, wx)',
+  ].join('\n');
+  const flatMeshDefIndex = playScript.indexOf(flatMeshDefBlock);
+  ok(flatMeshDefIndex >= 0 && flatMeshDefIndex < colDefMarkerIndex,
+    'flat player meshdef slot 17 is emitted before COLDEF definitions');
 
   ok(playScript.includes([
     `rawX = ${u16(seesawRaw.xRaw)}u16`,
@@ -649,9 +945,28 @@ async function main() {
     'mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)',
   ].join('\n')), 'play script draws seesaw prop at frozen placement');
   ok(playScript.includes('bslot = 0\ntmp8 = 17\nloc:draw_map_loop\nmesh(bslot, ZERO, ZERO, ZERO, 0, 0, 0, SCALE256)\ninc(bslot)\nlth(bslot, tmp8, to:draw_map_loop)'), 'play script draws all 17 frozen map slots');
-  eq((playScript.match(/^mesh\(/gm) || []).length, 3, 'play script draw mesh instruction count');
-  eq((playScript.match(/^billb\(/gm) || []).length, 3, 'play script billboard instruction count (launcher + target + player)');
-  ok(playScript.includes('bslot = 17\nbillb(bslot, rawX, rawY, rawZ, SCALE256)'), 'play script draws placeholder player billboard');
+  const expectedPlayerDrawBlock = [
+    'sgn = faceYaw',
+    'flag = 0',
+    'tmp8 = 0',
+    'bslot = 17',
+    'mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)',
+    'sgn = faceYaw',
+    'flag = 0',
+    'tmp8 = 0',
+    'bslot = 28',
+    'mesh(bslot, rawX, rawY, rawZ, sgn, flag, tmp8, SCALE256)',
+  ].join('\n');
+  ok(playScript.includes(expectedPlayerDrawBlock),
+    'play script draws medium-poly player flat slot 17 and atlas slot 28 meshes with faceYaw');
+  ok(!playScript.includes('bslot = 17\nbillb('), 'play script no longer draws placeholder player billboard');
+  ok(playScript.includes('; --- Tier 2 entity interaction + render loop ---'), 'play script includes Tier 2 entity interaction/render loop');
+  for (const key of playManifest.entityTables.list.map((t) => t.key)) {
+    ok(playScript.includes(`loc:ent_${key}_loop`), `play script has entity loop for ${key}`);
+  }
+  ok(playScript.includes('; --- hidden red-coin star (appears after 8 red coins) ---'), 'play script includes hidden red-coin star draw path');
+  eq((playScript.match(/^mesh\(/gm) || []).length, 35, 'play script draw mesh instruction count (map loop + seesaw + gate/grate + signs + lift + 2 player model meshes + entity box loop)');
+  eq((playScript.match(/^billb\(/gm) || []).length, 48, 'play script billboard instruction count (launcher + 34 tree halves + 5 warp markers + 8 entity billboards)');
   ok(playScript.includes('rgb(sgn, flag, tmp8)') && playScript.includes('scene(rawX, rawY, rawZ, camYaw, sgn, flag)') && playScript.includes('fog(sgn, flag, tmp8, FOGSTART, FOGEND)'), 'play script render sky/camera/fog');
   ok(playScript.indexOf('loc:frame') < playScript.indexOf('mshow()') && playScript.indexOf('mshow()') < playScript.indexOf('syn()') && playScript.indexOf('syn()') < playScript.indexOf('loc:reset_player'), 'play script frame render loop precedes reset subroutine');
 
@@ -659,8 +974,9 @@ async function main() {
   const bmpMatch = /^bmp\(1, 8, ([\d, ]+)\)$/m.exec(playScript);
   ok(!!bmpMatch, 'play script embeds mesh table blob in BMP data line');
   const bmpBytes = bmpMatch ? Buffer.from(bmpMatch[1].split(',').map((v) => Number(v.trim()))) : Buffer.alloc(0);
+  eq(bmpBytes.length, 282, 'embedded BMP mesh blob length');
   eq(bmpBytes.length, expectedMeshBlob.length, 'embedded BMP mesh blob length equals manifest mesh total');
-  ok(bmpBytes.equals(expectedMeshBlob), 'embedded BMP mesh blob bytes match generated player/platform/marker meshes');
+  ok(bmpBytes.equals(expectedMeshBlob), 'embedded BMP mesh blob bytes match generated lift/cannon/warp marker meshes only');
   ok(playScript.indexOf('ext()') < playScript.indexOf('bmp(1, 8, '), 'mesh blob data follows EXT terminator');
   eq(budget.meshDataBase, compiled.bytes.length - bmpBytes.length, 'meshDataBase equals compiled end minus mesh blob length');
   const compiledTail = Buffer.from(compiled.bytes.subarray(budget.meshDataBase));
@@ -680,6 +996,10 @@ async function main() {
     play: 'bobomb_play.bs',
     manifest: DEFAULT_PLAY_MANIFEST,
     reachability: DEFAULT_REACHABILITY_FILE,
+    bsrom: 'bobomb_play.bsrom',
+    propsView: 'bobomb_props_view.bs',
+    propsWarpView: 'bobomb_props_warp_view.bs',
+    entitiesView: 'bobomb_entities_view.bs',
   }, 'play manifest file table');
 
   // ================================================= shared runtime generator unit checks
@@ -865,23 +1185,23 @@ async function main() {
     eqJson([
       platform.id, platform.xRaw, platform.zRaw, platform.halfX, platform.halfZ,
       platform.yMin, platform.yMax, platform.yStart, platform.speed, platform.attachToleranceRaw,
-    ], [0, -806, 2233, 120, 80, 8, 520, 8, 4, 52], 'simulator lift mirrors play layout');
+    ], [0, -806, 2233, 90, 54, 170, 370, 170, 5, 52], 'simulator lift mirrors play layout');
     sim.reset();
-    eq(platform.y, 8, 'simulator lift starts at yStart');
+    eq(platform.y, 170, 'simulator lift starts at yStart');
     const st = sim.reset();
     st.x = liftDef.xRaw;
     st.z = liftDef.zRaw;
-    st.y = 8;
+    st.y = 170;
     st.onGround = 1;
-    st.groundH = 8;
+    st.groundH = 170;
     st.vy = 0;
     for (let i = 0; i < 10; i++) sim.step(st, {});
-    eq(platform.y, 48, 'simulator lift rises 4 per occupied frame');
-    eq(st.y, 48, 'simulator player rides the rising lift');
+    eq(platform.y, 220, 'simulator lift rises 5 per occupied frame');
+    eq(st.y, 220, 'simulator player rides the rising lift');
     eq(st.onGround, 1, 'simulator player stays grounded on rising lift');
     for (let i = 0; i < 130; i++) sim.step(st, {});
-    eq(platform.y, 520, 'simulator lift clamps at yMax');
-    eq(st.y, 520, 'simulator player reaches lift yMax');
+    eq(platform.y, 370, 'simulator lift clamps at yMax');
+    eq(st.y, 370, 'simulator player reaches lift yMax');
     ok(platform.y <= liftDef.yMax, 'simulator lift never exceeds yMax');
 
     // Move off the lift; it must descend while empty and clamp at yMin.
@@ -892,15 +1212,15 @@ async function main() {
     st.onGround = 1;
     st.vy = 0;
     for (let i = 0; i < 10; i++) sim.step(st, {});
-    eq(platform.y, 480, 'simulator lift descends 4 per empty frame');
+    eq(platform.y, 320, 'simulator lift descends 5 per empty frame');
     eq(st.y, 0, 'simulator player on spawn floor unaffected by lift descent');
     eq(st.onGround, 1, 'simulator player remains grounded off lift');
     for (let i = 0; i < 130; i++) sim.step(st, {});
-    eq(platform.y, 8, 'simulator lift clamps at yMin when empty');
+    eq(platform.y, 170, 'simulator lift clamps at yMin when empty');
     ok(platform.y >= liftDef.yMin, 'simulator lift never falls below yMin');
-    platform.y = 100;
+    platform.y = 250;
     sim.reset();
-    eq(platform.y, 8, 'simulator reset restores lift start height');
+    eq(platform.y, 170, 'simulator reset restores lift start height');
   }
 
   // Cannon launcher: proximity activation warps to target floor; outside no-op.
@@ -955,12 +1275,12 @@ async function main() {
     let st = sim.reset();
     st.x = liftDef.xRaw;
     st.z = liftDef.zRaw;
-    st.y = 8;
-    st.groundH = 8;
+    st.y = 170;
+    st.groundH = 170;
     st.onGround = 1;
     st.vy = 0;
     for (let i = 0; i < 5; i++) sim.step(st, {});
-    eq(sim.platforms[0].y, 28, 'fall-out setup raises lift before respawn');
+    eq(sim.platforms[0].y, 195, 'fall-out setup raises lift before respawn');
     // Place the player in open void outside collision and drop below killY.
     st.x = 4200;
     st.z = 4200;
@@ -980,7 +1300,7 @@ async function main() {
     eq(st.vy, 0, 'simulator fall-out respawn clears vertical velocity');
     eq(st.groundH, 0, 'simulator fall-out respawn sets spawn ground height');
     eq(st.camYaw, 160, 'simulator fall-out respawn restores spawn camera yaw');
-    eq(sim.platforms[0].y, 8, 'simulator fall-out respawn resets lift to yStart');
+    eq(sim.platforms[0].y, 170, 'simulator fall-out respawn resets lift to yStart');
   }
 
   // ================================================= reachability routes replay
@@ -1155,14 +1475,17 @@ async function main() {
       ok(Math.abs(verticalDiff) <= storedRoute.reach.vertical, `${storedRoute.name} replay within vertical reach`);
       if (storedRoute.name === 'red_coin_5') {
         eq(storedRoute.requiredProp, 'checkerboard_lift', 'red coin 5 requires checkerboard lift');
-        eq(storedRoute.targetFloor, 8, 'red coin 5 target floor');
+        eq(storedRoute.targetFloor, 170, 'red coin 5 target floor is decomp lift deck height');
+        const jumpWps = route.waypoints.filter((w) => w.action === 'jump');
+        eq(jumpWps.length, 1, 'red coin 5 has one jump-to-lift action');
+        eq(jumpWps[0].jumpFrames >= 1, true, 'red coin 5 jump-to-lift replay records positive jumpFrames');
         const elevatorWps = route.waypoints.filter((w) => w.action === 'elevator');
         eq(elevatorWps.length, 1, 'red coin 5 has one elevator action');
-        eq(elevatorWps[0].waitMinY, 450, 'red coin 5 elevator waits to lift height 450');
+        eq(elevatorWps[0].waitMinY, 350, 'red coin 5 elevator waits to lift height 350');
         eq(route.waypoints[route.waypoints.length - 1].action, 'elevator', 'red coin 5 elevator action is final waypoint');
         ok(sim.platforms[0].y >= elevatorWps[0].waitMinY, 'red coin 5 replay lift rises past waitMinY');
         eq(sim.platforms[0].y, final.y, 'red coin 5 replay player stands on raised lift');
-        ok(final.y >= 450, 'red coin 5 replay final height above 450');
+        ok(final.y >= 350, 'red coin 5 replay final height above 350');
         postPlatformY = sim.platforms[0].y;
       } else if (storedRoute.name === 'red_coin_8') {
         eq(storedRoute.requiredProp, 'cannon_launcher', 'red coin 8 requires cannon launcher');
@@ -1184,7 +1507,7 @@ async function main() {
       }
     }
   }
-  eq(postPlatformY, 452, 'red coin 5 replay lift reaches y=452');
+  eq(postPlatformY, 350, 'red coin 5 replay lift reaches y=350');
   eq(postLastLauncher, 0, 'red coin 8 replay launcher id recorded');
 
   // Reachability validator rejects malformed routes/actions.
@@ -1222,16 +1545,21 @@ async function main() {
     ]));
     const regenerated = await generateBobombPlay({ assetsDir: tmpAssets, outDir: tmpAssets });
     const emittedListing = fs.readdirSync(tmpAssets).sort();
+    const playArtifacts = [
+      'bobomb_play.bs', 'bobomb_play.manifest.json', 'bobomb_reachability.json',
+      'bobomb_play.bsrom', 'bobomb_props_view.bs', 'bobomb_props_warp_view.bs',
+      'bobomb_entities_view.bs',
+    ];
     eqJson(emittedListing, [
       ...legacyNames,
-      'bobomb_play.bs', 'bobomb_play.manifest.json', 'bobomb_reachability.json',
-    ].sort(), 'isolated play build emits only three play artifacts alongside untouched legacy files');
+      ...playArtifacts,
+    ].sort(), 'isolated play build emits only Stage 7 play artifacts alongside untouched legacy files');
     for (const name of legacyNames) {
       const buf = fs.readFileSync(path.join(tmpAssets, name));
       eq(sha256(buf), legacyBefore[name], `legacy file unchanged after play build: ${name}`);
       eq(sha256(buf), EXPECTED.legacyFiles[name], `legacy file still matches frozen baseline after play build: ${name}`);
     }
-    for (const name of ['bobomb_play.bs', 'bobomb_play.manifest.json', 'bobomb_reachability.json']) {
+    for (const name of playArtifacts) {
       const emitted = fs.readFileSync(path.join(tmpAssets, name));
       const canonical = fs.readFileSync(path.join(ASSETS_DIR, name));
       ok(emitted.equals(canonical), `isolated play build deterministically matches checked-in ${name}`);
@@ -1239,11 +1567,16 @@ async function main() {
     eq(regenerated.playScript, playScript, 'generator returned play script matches checked-in script');
     eq(regenerated.playManifestJson, playManifestText, 'generator returned play manifest JSON matches checked-in file');
     eq(regenerated.reachabilityJson, reachabilityText, 'generator returned reachability JSON matches checked-in file');
+    eq(regenerated.entitiesViewScript, entitiesViewText, 'generator returned entities view script matches checked-in file');
     eqJson(regenerated.playManifest, playManifest, 'generator returned play manifest object matches checked-in manifest');
     eqJson(regenerated.reachability, reachability, 'generator returned reachability object matches checked-in reachability');
     eq(regenerated.compiledBytes.length, EXPECTED.playCompiledBytes, 'regenerated compiled byte length');
     eq(sha256(Buffer.from(regenerated.compiledBytes)), EXPECTED.playCompiledSha256, 'regenerated compiled program hash');
-    ok(regenerated.paths.play.startsWith(tmpRoot) && regenerated.paths.manifest.startsWith(tmpRoot) && regenerated.paths.reachability.startsWith(tmpRoot), 'play builder writes only inside isolated temp directory');
+    eq(Buffer.from(regenerated.entitiesViewCompiledBytes).length, playManifest.entitiesView.compiledBytes,
+      'regenerated entities view compiled byte length matches manifest');
+    ok(regenerated.paths.play.startsWith(tmpRoot) && regenerated.paths.manifest.startsWith(tmpRoot) &&
+      regenerated.paths.reachability.startsWith(tmpRoot) && regenerated.paths.entitiesView.startsWith(tmpRoot),
+      'play builder writes only inside isolated temp directory');
     eq(regenerated.assets.manifestSha256, EXPECTED.mapManifestSha256, 'regenerated build read frozen map manifest hash');
     eq(regenerated.assets.bsromSha256, EXPECTED.mapBsromSha256, 'regenerated build read frozen map BSROM hash');
   } finally {

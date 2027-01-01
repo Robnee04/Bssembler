@@ -5,9 +5,14 @@ handedness correction** (2027-01-01); the original `d88e6b3` baseline is
 recorded for history but superseded for Bob-omb and castle outputs by that
 versioned visual correction. Stage 6 and Slice 2 are **complete** under the
 revised gate (deterministic regression + live component/subset checks + manual
-play; per-star automated live reachability is a diagnostic, not a gate). Next
-active work: Stage 7 Tier 1 world/visual props and entities. Infrastructure
-delivery order and gates are tracked in
+play; per-star automated live reachability is a diagnostic, not a gate).
+**Stage 7 Tier 1** world/visual props and entities is **complete**, the
+**medium-poly Mario player model** is **complete**, and **Stage 7 Tier 2**
+core-loop entities (coins, red coins/star, bob-ombs, goombas, boxes,
+1-up/heart, star) are **complete** (Tiers 3-4 pending): props are rendered
+from ROM-extracted textures/models and frozen map data, the player is the
+real SM64 second-LOD medium-poly Mario mesh in a static A-pose, and entities
+use real extracted textures/geometry in banks 8-9 on a dynamic slot 29. Infrastructure delivery order and gates are tracked in
 [SM64_COURSE_SLICES.md](SM64_COURSE_SLICES.md). Slice 0 (shared live harness),
 Slice 1 (generic SM64 course toolkit + Inside the Castle lobby static profile),
 and Slice 2 (shared gameplay runtime + Stage 6) are complete.
@@ -22,7 +27,10 @@ and Slice 2 (shared gameplay runtime + Stage 6) are complete.
 - [x] Stage 5 - World data export (placements) (COMPLETE - `BSPN` v1 bank 3 spawn table, 136 placements, 7 warps, 3 trajectories, spawn probe, marker overlay + live verification)
 - [x] v2 handedness correction + signed-UV decode fix (COMPLETE, 2027-01-01 - approved versioned visual correction)
 - [x] Stage 6 - First playable vertical slice (COMPLETE - shared runtime, deterministic verification, live subset + manual play; Slice 2)
-- [ ] Stage 7 — Props and entities in tiers
+- [x] Stage 7 Tier 1 — World/visual props and entities (COMPLETE - 17 trees, 13 signposts, 5 warp-node markers, gate + two-half grate; 28/32 slots)
+- [x] Stage 7 medium-poly Mario player model (COMPLETE - real SM64 LOD2 `mario_geo_medium_poly_body`, `MARIO_ANIM_A_POSE`, 514 tris, banks 6/7, slots 17/28)
+- [x] Stage 7 Tier 2 — Core-loop entities (COMPLETE - 68 yellow coins, 8 red coins + hidden star, 12 bob-ombs, 11 goombas, 5 boxes, 1-up/heart, star; banks 8/9, dynamic slot 29, `I` telemetry)
+- [ ] Stage 7 Tiers 3-4 — Interactive props, cosmetics/audio
 - [ ] Stage 8 — Game loop (red coin star), HUD, audio
 - [ ] Stage 9 — Hardening, docs, packaging
 
@@ -433,28 +441,30 @@ clipping, at 30 fps; measured RAM/frame-time reported.
   orbit the boom right), Space jump, R respawn, P OUT16 telemetry, E use
   launcher.
 - Minimum props: seesaw geometry slot 19 + collision dataset 4 (static fixed
-  floor at raw y=`384`; no tilt/weight physics until Stage 7 Tier 3),
-  checkerboard lift mesh slot 20 (`xRaw -806, zRaw 2233`), cannon launcher mesh
-  slot 21 (`xRaw 2900, zRaw 2800`, target `(-2050, 1536, 815)`). Seesaw draw
-  placement under v2 mirror: `xRaw 1151, yRaw 359, zRaw 512, yawByte 224`.
-  Gate, chain-chomp gate, and scripted warps excluded.
-- Build: `bobomb_play.bs` 18,838 B source / 2,960 B compiled (SHA-256
-  `fe39c0f08325d2643a07fcc64a88d549001f44bf7939479e029b86bd934fd9ae`;
+  floor at raw y=`384`; no tilt/weight physics until Stage 7 Tier 3;
+  checkerboard lift mesh slot 20 (decomp child 0 deck top `yMin/yStart=170`,
+  `yMax=370`, `halfX=90`, `halfZ=54`, speed 5, `xRaw -806, zRaw 2233`),
+  cannon launcher mesh slot 21 (`xRaw 2900, zRaw 2800`, target
+  `(-2050, 1536, 815)`, `drawTargetMarker:false`). Seesaw draw placement under
+  v2 mirror: `xRaw 1151, yRaw 359, zRaw 512, yawByte 224`. Gate, chain-chomp
+  gate, and scripted warps excluded.
+- Build: `bobomb_play.bs` 18,718 B source / 2,942 B compiled (SHA-256
+  `5421618a3a363e3e16b2174260da2a63e2038166c7bb5f4681a5be1bbcc402fd`;
   compiled SHA-256
-  `c0e9f0a23d9ab98049486806f2a11915b79c0940a663131689f289680b0af7a9`).
+  `c7f302657b1c4258d513978f788db5202e7a9181405ba516712366c2169afba7`).
   Payload base 4,096, collision base 33,280, spawn base 46,080, mesh data base
-  2,678 (282 B mesh tables embedded in the compiled program image after `EXT`).
+  2,660 (282 B mesh tables embedded in the compiled program image after `EXT`).
   Required RAM 51,548 / 65,536 B with 13,988 B headroom. Spawn record 0 raw
   `(3279, 0, 3232)`, yaw 160 (source MARIO_POS `(-6558, 0, 6464)`, yaw 135;
   mirrored by the v2 correction).
 - Reachability: all 11 routes headlessly valid — 8 red-coin routes plus
   mountain (38 waypoints), bridge (22), and fall (8); pure-JS validation
   `allOk: true`, zero route respawns except the intentional fall-respawn route.
-- Deterministic suites: `tests/bobomb-play-test.mjs` (**817 checks**) and
+- Deterministic suites: `tests/bobomb-play-test.mjs` (**820 checks**) and
   `tests/bobomb-handedness-test.mjs` (**59 checks**), registered as **Bob-omb
   play** and **Bob-omb handedness** in `tools/run-all-tests.js`. Legacy suite
   counts unchanged: map 3,515 / collision 3,547 / spawn 3,967 / toolkit 176.
-  Full regression: **20 groups (17 suites + 3 asset checks), 15,562 suite
+  Full regression: **20 groups (17 suites + 3 asset checks), 15,565 suite
   assertions**; `node tools/check-links.js` passes **578 checks**.
 - Live verification (v2-corrected artifacts): play component checks
   `--skip-routes` **70 checks pass, 1 skipped**; mountain/bridge/fall route
@@ -464,6 +474,10 @@ clipping, at 30 fps; measured RAM/frame-time reported.
   `bobomb-assets/reference/play-verification.json` regenerated. Per-star live
   red-coin routes are intentionally not an automated gate; deterministic
   reachability is used as a diagnostic when manual play reports an issue.
+- Post-live-play fixes (2027-01-01): `--skip-routes` **70 checks pass, 1
+  skipped**; subset `red_coin_5,bridge` **77 checks pass** (112 grounded
+  samples, 0 clips, 0 floor mismatches) exercising jump-to-deck + lift ride and
+  seesaw bridge crossing.
 
 ### v2 handedness correction and signed-UV fix (2027-01-01) - COMPLETE
 
@@ -504,8 +518,8 @@ coverage lives in `tests/bobomb-handedness-test.mjs` (59 checks).
   (101,221 B); geometry bank `21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0`;
   collision bank `892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73`;
   spawn bank `0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a`;
-  play manifest `519b20b2fd323db8e1ee741a1d977722914f4dd6207ff49637f9e2db684f58a2`;
-  reachability `2641a91cb2730cb1ac339e845a1f560281d1652e39883c3413a8dbef5e72bd99`.
+  play manifest `3c0081894d53d9e67eaf65bfe60b8f8b26bfb0f155b051d258ddf8dd5b20fcfb`;
+  reachability `0099f93a7b72b9e5b878ff240b7610d763d0403b3a53ec72e80ce9c1512637b0`.
   Castle lobby static outputs also regenerated: script
   `8f0226103d3b29ee14ce634c65ce01bedc0547b76f1d42bb547da2a044182552` (1,307 B,
   compiled 465 B `b97c960c...`), BSROM
@@ -525,7 +539,7 @@ coverage lives in `tests/bobomb-handedness-test.mjs` (59 checks).
   state remains with the user's open demo tab; reload the page to pick up the
   new engine/util files.
 
-### Stage 7 — Props and entities in tiers — NOT STARTED
+### Stage 7 — Props and entities in tiers — TIER 1 COMPLETE (Tiers 2-4 NOT STARTED)
 Port simplified state machines from decomp behaviors (not 1:1), in priority order:
 1. Tier 1 (world/visual): trees (alpha billboards using ROM-extracted tree textures),
    signs, warp nodes, bubble trees, bridge/seesaw/gate/cage meshes from decomp prop
@@ -547,6 +561,127 @@ Runtime notes: small entities as 2D sprites/billboards where possible to conserv
 ~25–30 actors used in Bob-omb Battlefield, many trivial.
 
 Exit: each tier live-verified; hitboxes work; 30 fps and RAM budgets hold.
+
+#### Stage 7 Tier 1 result (COMPLETE, 2027-01-01)
+
+- **Scope delivered (world/visual only, no new collision slots or routes):**
+  - **Bubble trees:** all 17 `BUBBLE_TREE` placements (records 119-135) drawn
+    as two camera-facing alpha billboard halves using ROM-extracted
+    `actors/tree/tree_left_side` / `tree_right_side` 32x64 RGBA16 textures
+    (`bubbly_tree_geo`, 2 triangles, binary color-key index 255). 34 `billb`
+    draws at frozen v2-mirrored positions; tree winding reversed once for
+    Bssembler's BILLB front face.
+  - **Wooden signposts:** all 13 `SIGNPOST` placements drawn with ROM-extracted
+    `actors/wooden_signpost` back/front 32x32 textures (`wooden_signpost_geo`,
+    21 source triangles, 2 material slots) at decomp `GEO_SCALE` 0.25
+    (`scale16 = 64`) and frozen mirrored yaw/positions. 26 `mesh` draws.
+  - **Gate + grate/cage meshes:** frozen map slot 17 (`chain_chomp_gate`, raw
+    `(-728, 384, 223)` yaw 24) drawn at runtime slot 22; frozen map slot 18
+    (`grate_door` / bars grill) drawn as **two derived half-doors** matching
+    `bhvOpenableGrill` (`halfWidth = 320`: raw `(880, 0, -1602)` yaw 110 and
+    `(1170, 0, -1467)` yaw 238) at runtime slot 18. Zero new geometry/texture
+    bytes (frozen bank 1 payload + bank 0 `generic_09008800`). Static only;
+    no collision datasets 5/6 enabled yet.
+  - **Warp nodes:** 5 scripted `WARP_NODE` placements (records 114-118) shown
+    as generated cyan `(0,220,255)` 32x48 upright marker billboards (slot 27)
+    so warp spots are visible; teleport/fade behavior is deferred/documented.
+  - **Bridge/seesaw:** Stage 6 seesaw platform (slot 19, dataset 4) retained
+    unchanged.
+  - **Deferred:** signpost dialogs, tree pole hitboxes, warp teleport/fade,
+    gate/grate opening or breaking, seesaw tilt, particles/audio; Tier 2-4
+    entities remain pending.
+- **Artifacts and format:** frozen Stage 0-5 `bobomb_map.*` bytes are
+  unchanged. Play build evolves `bobomb_play.bs` (28,027 B source / 5,125 B
+  compiled) and `bobomb_play.manifest.json` (schema version 3) plus new
+  `bobomb_play.bsrom` (6 banks: frozen banks 0-3 byte-identical + bank 4
+  textures 9,248 B + bank 5 prop package 904 B; 115,027 B total) and static
+  verification views `bobomb_props_view.bs` / `bobomb_props_warp_view.bs`.
+  Bank 4/5 layout, prop tables, `BPRP` header and slot allocation are
+  documented in [BOBOMB_DATA_FORMAT.md](BOBOMB_DATA_FORMAT.md).
+- **Budgets:** 28/32 mesh slots used (free 28-31); RAM required 54,152 /
+  65,536 B (headroom 11,384 B); bases payload 5,632 / collision 34,816 /
+  spawn 47,616 / prop 49,152; mesh blob 324 B embedded after `EXT`.
+- **Hashes:** play script `ba9ef8ce…`, compiled program `d4923820…` (5,125 B),
+  play BSROM `a05fb6a7…` (115,027 B), play manifest `94afbe99…`, props view
+  `59731d32…`, warp view `7436f4c6…`; reachability `0099f93a…` unchanged.
+  Legacy frozen map files and legacy suite counts (map 3,515 / collision
+  3,547 / spawn 3,967 / toolkit 176 / handedness 59) remain unchanged.
+- **Verification:** `node tools/run-all-tests.js` passes 21 groups / 16,355
+  suite assertions (new `tests/bobomb-stage7-test.mjs`: 783 checks; play suite
+  now 827 checks). `node tools/check-links.js` passes 580 checks.
+  `node tools/verify-bobomb-props.mjs` passes 113 checks (72 static + 41 live
+  isolated-browser checks): props view baselines/diffs (trees 604 px, signs
+  19 px, gate/grate 92 px), warp close-up 384 cyan px, play spawn 30 fps and
+  telemetry/player pixels, reference shots under
+  `bobomb-assets/reference/stage7-*.png`. `verify-bobomb-play.mjs
+  --skip-routes` passes 72 checks (1 skipped) and `--routes red_coin_5,bridge`
+  passes 79 checks with 0 clips/floor mismatches.
+
+#### Stage 7 Mario player model result (COMPLETE, 2027-01-01)
+
+- **Scope delivered:** replaced the red 48x80 billboard placeholder with the
+  real SM64 second-LOD `mario_geo_medium_poly_body` model (including the
+  high-poly face branch, cap-on/eyes-front default, closed fists) in the
+  static one-frame `MARIO_ANIM_A_POSE` (`anim_0E`) pose, root scale 0.25,
+  grounded to 77 raw height, facing +Z and rotated by runtime `faceYaw`.
+  514 source triangles: 466 untextured `Lights1`-colored + 48 textured across
+  five face/emblem textures packed into one lossless 128x64 8bpp atlas. No
+  skeletal animation is ported; idle/walk motion remains a static mesh.
+- **Build/artifacts:** new `tools/sm64/player-model.mjs` emits bank 6 (atlas
+  8,968 B) and bank 7 (geometry 7,122 B); `bobomb_play.bsrom` is now 8 banks /
+  136,835 B (frozen 0-3 + Tier 1 4-5 byte-identical), with the v4 manifest.
+  Slots used 29/32 (free 29-31): slot 17 flat `MESHDEF`, slot 28 atlas
+  `TEXMESHDEF`; embedded blob drops the 42-byte placeholder (324 -> 282 B,
+  slots 20/21/27). Bases add `playerGeomBase = 50,176`; compiled 5,195 B;
+  required RAM 61,394/65,536 B (headroom 4,142 B). Hashes: script `560e364d...`,
+  compiled `e7ef2c21...`, BSROM `9bcbdfd9...`, manifest `ed2dcc13...`; frozen
+  map/reachability and Tier 1 prop views unchanged.
+- **Verification:** deterministic `node tools/run-all-tests.js` 21 groups /
+  16,531 suite assertions (Stage 7 895, play 891, handedness 59); live
+  `verify-bobomb-props.mjs` 124 checks (player spawn diff 665 px, red 231 /
+  blue 122 / brown 42 signature colors, 30 fps) and
+  `verify-bobomb-play.mjs --skip-routes` 75 checks / 1 skipped. Live demo tab
+  shows Mario on the spawn slope at 30 fps; previous editor/localStorage state
+  backed up under `__bobomb_pre_mario_2027-01-01`.
+
+#### Stage 7 Tier 2 core-loop entities result (COMPLETE, 2027-01-01)
+
+- **Scope delivered:** real-asset core-loop entities rendered and interactive:
+  68 yellow coins (9 frozen coin formations expanded: 1 horizontal ring,
+  3 horizontal lines, 5 vertical flying rings; plus 5 single coins), 8 red coins, 12
+  bob-ombs, 11 goombas (3 triplet spawners expanded x3 + 2 singles), 5
+  breakable boxes (2 small), 1-up, recovery heart, direct star, and the
+  hidden red-coin star at raw `(3000,500,1200)` after 8 red coins. Runtime
+  handles coin/red-coin pickup, star activation/collection, goomba/bob-omb
+  stomp defeat vs side-contact damage with 30-frame invulnerability, box
+  break loot, lives/heart/health caps, and respawn reset. Deferred: hidden
+  star triggers, hidden 1-up triggers, animations, explosion/particles, box
+  item spawns.
+- **Build/assets:** new `tools/sm64/entity-props.mjs` (bank 8 real textures
+  21,568 B; 858 B geometry), `tools/sm64/entity-tables.mjs` (856 B, 107
+  expanded 8-byte records), `tools/sm64/entity-sim.mjs` (pure-JS mirror).
+  Bank 9 (1,714 B) loaded at `entityDataBase = 58,880`; state 107 B at
+  `entityStateBase = 60,594`; single dynamic slot 29 rebound per type with
+  `TEXMESHDEF` (30/32 slots used, free 30-31). New
+  `bobomb_entities_view.bs` live showcase (8 sprites on sky, 30 fps, compiled
+  566 B).
+- **Budgets/hashes:** play script 39,328 B / 6,732 B compiled `51c035db...` /
+  `3d194e3d...`; manifest v5 `5cb99aa7...`; BSROM 10 banks / 168,324 B
+  `30209d58...`; bases payload 7,168 / collision 36,352 / spawn 49,152 /
+  prop 50,688 / playerGeom 51,712 / entityData 58,880; RAM required 64,690 /
+  65,536 B (headroom 846 B including 4,096 reserve). Frozen Stage 0-5,
+  reachability and Tier 1 warp view hashes unchanged.
+- **Verification:** deterministic `node tools/run-all-tests.js` passes 22
+  groups / 18,025 suite assertions (new `tests/bobomb-entities-test.mjs` 1,332;
+  Stage 7 1,002; play 946; handedness 59; frozen map/collision/spawn/toolkit
+  counts unchanged), `node tools/check-links.js` 580. Live
+  `tools/verify-bobomb-entities.mjs` passes 69 checks (entity showcase 1,675
+  non-sky px, 489 unique colors, fps 28-31, per-sprite diffs; view hash
+  `92161aeb...`); `verify-bobomb-props.mjs` 131 checks; `verify-bobomb-play.mjs
+  --skip-routes` 81 checks / 1 skipped (fps 32, I telemetry initial
+  `[0,0,8,3,0,0,0,0]`). Manual live yellow-coin spawn probe returned
+  `[1,0,8,3,0,0,0,0]`, confirming runtime pickup. References under
+  `bobomb-assets/reference/stage7-tier2-*`.
 
 ### Stage 8 — Game loop (red coin star), HUD, audio — NOT STARTED
 - **MVP objective:** single star — the red coin star. Collect 8 red coins, show the
@@ -608,8 +743,12 @@ Exit: all suites green; example project reproducible.
   unit, while steep slopes elsewhere can differ more (up to ~14 units in random checks)
   because vertex quantization rounds odd SM64 coordinates. This is accepted for MVP
   and documented in [BOBOMB_DATA_FORMAT.md](BOBOMB_DATA_FORMAT.md).
-- **Slot pressure:** 20 slots used (map + props), 12 free under the 32-slot cap; use the
-  2D sprite path for small entities so slots go to larger actors.
+- **Slot pressure:** Stage 2 map + props used 20/32 slots; Stage 6 runtime meshes
+  added 3 more and Stage 7 Tier 1 props (gate/grate, tree halves, sign faces, warp
+  marker) bring the play build to **28/32** with 4 free slots (28-31) and 11,384 B RAM
+  headroom. Use the 2D sprite path / texture atlases and shared prop banks for small
+  Tier 2-4 entities so slots go to larger actors; do not overwrite frozen map slots
+  without a versioned correction.
 - **Fidelity vs effort:** simplified behavior ports for v1, not full SM64 AI/physics.
 - **Texture colors:** Stage 2 packed **17 × 8bpp blocks = 31,624 B** (5 bob + 11 generic
   32x32 + one 32x64 `06000`, excluding IA16 `0B000`). Most palettes are lossless; only
@@ -629,19 +768,41 @@ Exit: all suites green; example project reproducible.
     signed two's-complement Q12.4 UVs decoded unsigned in the emulator/preview.
     Fixed in `src/engine/emulator.js` and `meshEditor/renderer.js` with no
     artifact/hash changes.
+- **Post-live-play prop fixes (2027-01-01):**
+  - **Checkerboard elevator placement:** decomp `OBJECT(MODEL_CHECKERBOARD_PLATFORM,
+    1612,300,4611, ...)` spawns a scaled child at `(1612,300,4466)` (raw
+    `(-806,150,2233)`, top surface ~raw y=170, collision scale 0.7/1.5 -> half
+    extents 90/54). The Stage 6 lift had started at raw y=8 with half extents
+    120/80, so it sat on the slope and intersected the nearby decomp map post.
+    Fixed `PLAY_PLATFORMS[0]` to `halfX=90, halfZ=54, yMin=yStart=170, yMax=370,
+    speed=5`; red_coin_5 route now jumps onto the deck then rides to `y=350`.
+  - **Bridge/seesaw:** verified slot 19 placement (`xRaw 1151, yRaw 359, zRaw
+    512, yawByte 224`) and rendered vertices match decomp placement math and
+    collision dataset 4 to <=1.24 raw (0.74 raw XZ). The tall
+    cream-colored plank seen near the elevator is decomp map geometry (slots
+    2/13 post at raw x=-891, z=2279..2330) sharing the seesaw texture; lifting
+    and shrinking the lift removes its overlap with the platform.
+  - **Yellow sky box:** it was the cannon launcher's optional target marker
+    billboard drawn at the floating-island warp target `(-2050,1536,815)`.
+    Disabled with `drawTargetMarker:false` (runtime default now also requires
+    explicit `true`), while keeping the launcher marker at the cannon position
+    and retaining target coordinates for the E-trigger warp. Regenerated play
+    artifacts (script 18,718 B / 2,942 B compiled; manifest/reachability hashes
+    updated in the measured result above).
 
 ## 5. Immediate next step
 
-Stage 6 and Slice 2 are complete under the revised gate; the v2 handedness
-correction and signed-UV fix are verified with full deterministic regression
-(**20 groups, 15,562 suite assertions**), legacy live verifiers (render 46,
-collision 39, spawn 181), castle render 48, and live play component + mountain/
-bridge/fall subset checks (70 component / 81 subset). Start **Stage 7 Tier 1**
-world/visual props and entities (trees, signs, warp nodes, bubble trees,
-bridge/seesaw/gate/cage meshes) using real ROM-extracted textures/models,
-keeping 32-slot and RAM budgets in mind. Use deterministic reachability as a
-diagnostic when manual play reports an issue; do not gate per-star progress on
-long automated red-coin browser runs. Important: do not commit/push unless
-requested, keep the local server on `http://127.0.0.1:8000/`, and preserve the
-user's open demo tab/editor state (reload only when ready to pick up new
-engine utilities).
+Stage 6, Slice 2, **Stage 7 Tier 1**, the **medium-poly Mario player model**,
+and **Stage 7 Tier 2 core-loop entities** are complete with full deterministic
+and live verification (new entity suite/verifier and updated props/play
+verifiers recorded in the measured results above). Next: **Stage 7 Tier 3**
+(interactive props: cannons, seesaw, purple switch + grate, chain chomp
+gate, checkered elevator, metal balls), then Tier 4 cosmetics/audio, Stage 8
+red-coin star/HUD/audio, and Stage 9 hardening. Use deterministic reachability
+as a diagnostic when manual play reports an issue; do not gate per-star
+progress on long automated red-coin browser runs. Keep 30/32 slot accounting
+(free 30-31, dynamic entity slot 29) and the tight RAM budget (846 B headroom
+beyond the 4,096 B reserve) in mind; use real ROM-extracted textures/models
+as the default. Important: do not commit/push unless requested, keep the local
+server on `http://127.0.0.1:8000/`, and preserve the user's open demo
+tab/editor state (reload only when ready to pick up new engine utilities).
