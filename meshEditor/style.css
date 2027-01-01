@@ -1,6 +1,6 @@
 @font-face {
   font-family: slkscr;
-  src: url("../FIXEDSYS.ttf");
+  src: url("../assets/FIXEDSYS.ttf");
 }
 
 * { box-sizing: border-box; }

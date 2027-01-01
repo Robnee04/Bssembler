@@ -3,24 +3,25 @@
   <head>
     <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/p5.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.3.1/addons/p5.sound.min.js"></script> -->
-    <script src="sketch.js" defer></script>
-    <script src="bitmap_font.js" defer></script>
-    <script src="collision.js" defer></script>
-    <script src="emulator.js" defer></script>
-    <script src="bresenham.js" defer></script>
-    <script src="debugger.js" defer></script>
-    <script src="project-workflow-core.js" defer></script>
-    <script src="project-workflow.js" defer></script>
-    <!-- <script src="tokenizer.js" defer></script>
-    <script src="parser.js" defer></script>
-    <script src="codegen.js" defer></script> -->
-    <script src="index.js" type="module" defer></script>
-    <link rel="stylesheet" type="text/css" href="style.css">
-    <link rel="stylesheet" type="text/css" href="editor-intelligence.css">
-    <link rel="stylesheet" type="text/css" href="project-workflow.css">
+    <script src="src/ide/sketch.js" defer></script>
+    <script src="src/engine/bitmap_font.js" defer></script>
+    <script src="src/engine/sample-core.js" defer></script>
+    <script src="src/engine/collision.js" defer></script>
+    <script src="src/engine/emulator.js" defer></script>
+    <script src="src/engine/bresenham.js" defer></script>
+    <script src="src/ide/debugger.js" defer></script>
+    <script src="src/ide/project-workflow-core.js" defer></script>
+    <script src="src/ide/project-workflow.js" defer></script>
+    <!-- <script src="src/compiler/tokenizer.js" defer></script>
+    <script src="src/compiler/parser.js" defer></script>
+    <script src="src/compiler/codegen.js" defer></script> -->
+    <script src="src/compiler/index.js" type="module" defer></script>
+    <link rel="stylesheet" type="text/css" href="src/styles/style.css">
+    <link rel="stylesheet" type="text/css" href="src/styles/editor-intelligence.css">
+    <link rel="stylesheet" type="text/css" href="src/styles/project-workflow.css">
     <meta charset="utf-8" />
     <title>Bssembler</title>
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
+    <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
   </head>
   <body>
     <div id="main">
@@ -32,7 +33,7 @@
           <span id="build-state" class="app-state-pill" data-state="ready">Ready</span>
         </div>
         <div class="app-topbar-actions">
-          <a class="app-btn app-link-btn" href="./documentation.html" target="_blank" rel="noopener">Documentation <span aria-hidden="true">↗</span></a>
+          <a class="app-btn app-link-btn" href="./src/pages/documentation.html" target="_blank" rel="noopener">Documentation <span aria-hidden="true">↗</span></a>
           <button id="debug-open" class="app-btn" type="button" title="Compile and open the source-level debugger">Debug</button>
           <button id="binary-emulate-v2" class="app-btn app-btn-primary" type="button" title="Compile and open the emulator">Emulate</button>
         </div>
@@ -169,7 +170,7 @@
                 <span class="app-badge">Docs</span>
               </div>
               <div class="app-link-list">
-                <a href="./documentation.html" target="_blank" rel="noopener"><span>Documentation <span class="pxl">!</span></span><span aria-hidden="true">↗</span></a>
+                <a href="./src/pages/documentation.html" target="_blank" rel="noopener"><span>Documentation <span class="pxl">!</span></span><span aria-hidden="true">↗</span></a>
                 <a href="./bitmapDrawer/" target="_blank" rel="noopener"><span>Bitmap drawer</span><span aria-hidden="true">↗</span></a>
                 <a href="./romEditor/" target="_blank" rel="noopener"><span>ROM editor</span><span aria-hidden="true">↗</span></a>
                 <a href="./meshEditor/" target="_blank" rel="noopener"><span>Mesh builder</span><span aria-hidden="true">↗</span></a>
@@ -287,6 +288,9 @@ WAVE - set channel waveform &lt;channel 0-4&gt; &lt;wave 0-4&gt;
 PATCH - assign channel sound preset &lt;channel 0-4&gt; &lt;preset 0-255&gt;
 PTAB - set sound preset table address &lt;base16&gt;
 SNDC - play note on channel &lt;channel 0-4&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;
+SMPTAB - select ROM sample directory &lt;bank 0-255&gt; {&lt;offset16&gt;} (BSMP v1, independent of ROMB)
+SMP - play ROM sample &lt;voice 0-3&gt; &lt;sample-id 0-255&gt; &lt;volume 0-255&gt; (loops when entry flag set)
+SMPSTOP - fade out PCM voice &lt;voice 0-3&gt;
 SND - legacy play sound &lt;wave&gt; &lt;tone&gt; &lt;octave&gt; &lt;duration&gt;
 
 16-bit:

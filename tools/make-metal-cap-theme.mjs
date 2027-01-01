@@ -3,11 +3,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-// Builds the Metal Cap (SM64 event jingle / power-up theme) Sound Studio
-// project, standalone song, reusable player and BSROM data from the extracted
-// sequence note table. Source table: examples/metal_cap_seq.json, produced
-// from Super Mario 64 (US) sound/sequences/us/0F_event_metal_cap.m64
-// (assets.json offset 8134848, size 2770) and sound bank 18.
+// Builds a from-scratch five-voice Sound Studio cover of the Metal Cap /
+// Metallic Mario theme, closely following the reference remaster
+// (Super Mario 64 Remastered - Metallic Mario, 147 BPM):
+//
+//   intro bar 1  chromatic chord fanfare (D -> F -> G -> G# blossom)
+//   intro bar 2  F / D power-chord riff following the melody rhythm (quiet)
+//   intro bar 3  E / C chord riff with full kick/bass/crash entrance
+//   loop bars 0-11  full band: organ melody, saw bass, 16th arp, brass stabs
+//                   (bars 0-3 & 8-11) or organ harmony (bars 4-7), full drums
+//   loop bars 12-13 F/D then E/C chord riff breakdown with melody, arp, kick
+//
+// The six-string-like power chords, the organ lead/harmony, the saw bass, the
+// square/sine arpeggio, the brass stabs and the individual drum hits all switch
+// presets on the fly per cell (cell.patch), so one channel covers several
+// instruments as the song moves between sections.
+//
+// Source note table: examples/metal_cap_seq.json, produced from Super Mario 64
+// (US) sound/sequences/us/0F_event_metal_cap.m64 (offset 8134848, size 2770)
+// and sound bank 18. Note data is only used for the source-timed melody, bass,
+// arpeggio, stabs and harmony; intro/breakdown riffs, drums and the whole
+// orchestration are authored here.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const core = require(path.join(ROOT, 'soundEditor', 'sound-core.js'));
@@ -16,317 +32,337 @@ const srcPath = process.argv[2] || path.join(ROOT, 'examples', 'metal_cap_seq.js
 const outDir = process.argv[3] || path.join(ROOT, 'examples');
 fs.mkdirSync(outDir, { recursive: true });
 const source = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
+const introSec = source.sections.find(s => s.name === 'Intro');
+const loopSec = source.sections.find(s => s.name === 'Loop');
+if (!introSec || !loopSec) throw new Error('Missing Intro/Loop sections in source');
 
 // ---------- Tracker grid ----------
-// 147 BPM, 4/4: one source bar is 192 SM64 sequence ticks (1.633 s).
-// 20 ms rows give 81.63 rows per bar; 82 rows is within 0.45% of the source
-// tempo and stays under the 128-row pattern limit. The sequence has a 3-bar
-// intro (first 96 ticks silent, then 2.5 bars of organ/orchestra) followed by
-// a 14-bar main loop, 17 bars total.
 const STEP_TICKS = 2; // 20 ms tracker row
 const ROW_MS = STEP_TICKS * 10;
 const ROWS = 82;
-const BARS = source.totalBars;
+const BARS = 17; // 3 intro bars + 14 loop bars (12 full + 2 breakdown)
 const SOURCE_TICKS_PER_BAR = source.ticksPerBar;
 const ROWS_PER_SOURCE_TICK = ROWS / SOURCE_TICKS_PER_BAR;
-const MAX_NOTE_TICKS = 255; // per-note SND duration limit (2.55 s)
-const MAX_CHUNK_ROWS = Math.floor(MAX_NOTE_TICKS / STEP_TICKS); // 127 rows = 2.54 s
+const MAX_NOTE_TICKS = 255;
+const MAX_CHUNK_ROWS = Math.floor(MAX_NOTE_TICKS / STEP_TICKS);
+const INTRO_BARS = 3;
 
-console.log('Source', source.sequence, 'bank', source.soundBank, 'tempo', source.tempo, 'BPM', 'bars', BARS, '(intro', source.introBars, '+ loop', source.loopBars, ')');
+// 16th-note positions in the 82-row bar grid (147 BPM, one 16th = 102.04 ms).
+const S16 = [];
+for (let s = 0; s < 16; s++) S16.push(Math.round(s * ROWS / 16));
 
-// ---------- Shared sound preset table ----------
-// Timbre / envelope choices follow sound bank 18:
-//   inst0 organ          envelope0/2/1/32700 decay, hang, release 208
-//   inst1 sawtooth synth envelope1, release 208
-//   inst2 square synth   envelope2, release 208
-//   inst3 orchestra hit  envelope3, release 208 (one-shot sample, short stab decay)
-//   inst4 hi-hat         envelope5, release 10
-//   inst5 triangle       envelope6 (closed/open triangle percussive ping)
-//   inst6 snare          envelope7 (fast decay), release 10
-//   inst7 kick/kick-tom  envelope8, release 10
-//   percussion note 33   tambourine, release 10
-// The N64 samples cannot be reproduced by the 5-channel synth, so these are
-// wave/ADSR approximations. Attack stays at 1 tick (10 ms) on melodic voices
-// because the emulator crossfades retriggered voices over ~10 ms; this keeps
-// the fast organ/square/bass retriggers continuous without a buzzy hole.
+console.log('Source sequence', source.sequence, 'bank', source.soundBank, 'tempo', source.tempo, 'BPM');
+
+// ---------- Instrument presets ----------
+// Melodic voices
+//   organLead  25% pulse - reedy lead organ
+//   organBright thinner pulse - intro/chromatic top line
+//   organChord  50% pulse - organ harmony and chord layer
+//   bassSaw     sawtooth - thick low end with harmonics
+//   arpSquare   narrow pluck - 16th arpeggio D5
+//   arpChime    sine bell    - arpeggio D6 answer / pickup top notes
+//   chimePing   brighter sine - pickup chord tops
+//   brassBig    sawtooth long stab - power-chord hits
+//   brassStab   sawtooth short stab - loop orchestra hits
+//   stabSquare  pulse stab - D/C chord contrast (switched per chord)
+// Drums / percussion (ch4 and intro crash)
+//   kickHigh sine 103.8 Hz (G#2) - beats 1 & 3
+//   kickLow  sine 98.0 Hz  (G2)  - beats 2 & 4 (source kick-tom layer)
+//   snare, hat, shaker, crash    - band-passed noise
 const presets = [
-  { id: 'organ', name: 'Gospel Organ', wave: 0, attack: 1, decay: 2, sustain: 225, release: 12, volume: 135, pulseWidth: 128 },
-  { id: 'sawbass', name: 'Saw Synth Bass', wave: 1, attack: 1, decay: 5, sustain: 185, release: 6, volume: 165, pulseWidth: 128 },
-  { id: 'square', name: 'Square Synth', wave: 0, attack: 1, decay: 2, sustain: 190, release: 8, volume: 125, pulseWidth: 64 },
-  { id: 'orchhit', name: 'Orchestra Hit', wave: 1, attack: 1, decay: 14, sustain: 45, release: 10, volume: 180, pulseWidth: 128 },
-  { id: 'triangle', name: 'Triangle Ping', wave: 0, attack: 0, decay: 3, sustain: 0, release: 2, volume: 120, pulseWidth: 32 },
-  { id: 'kick', name: 'Kick', wave: 3, attack: 0, decay: 4, sustain: 100, release: 2, volume: 235, pulseWidth: 128 },
-  { id: 'snare', name: 'Snare', wave: 3, attack: 0, decay: 3, sustain: 70, release: 3, volume: 195, pulseWidth: 128 },
-  { id: 'hat', name: 'Hi-Hat', wave: 3, attack: 0, decay: 1, sustain: 0, release: 1, volume: 105, pulseWidth: 128 },
-  { id: 'openhat', name: 'Open Hi-Hat', wave: 3, attack: 0, decay: 3, sustain: 20, release: 3, volume: 100, pulseWidth: 128 },
-  { id: 'tamb', name: 'Tambourine', wave: 3, attack: 0, decay: 1, sustain: 0, release: 1, volume: 120, pulseWidth: 128 },
-  { id: 'tom', name: 'Kick Tom', wave: 3, attack: 0, decay: 4, sustain: 70, release: 3, volume: 190, pulseWidth: 128 },
+  { id: 'organLead', name: 'Pulse Organ', wave: 0, attack: 2, decay: 6, sustain: 200, release: 9, volume: 98, pulseWidth: 64 },
+  { id: 'organBright', name: 'Bright Organ', wave: 0, attack: 1, decay: 4, sustain: 185, release: 7, volume: 100, pulseWidth: 40 },
+  { id: 'organChord', name: 'Chord Organ', wave: 0, attack: 1, decay: 5, sustain: 185, release: 7, volume: 88, pulseWidth: 128 },
+  { id: 'bassSaw', name: 'Saw Bass', wave: 1, attack: 0, decay: 5, sustain: 215, release: 4, volume: 195, pulseWidth: 128 },
+  { id: 'arpSquare', name: 'Square Arp', wave: 0, attack: 0, decay: 3, sustain: 20, release: 2, volume: 78, pulseWidth: 96 },
+  { id: 'arpChime', name: 'Arp Chime', wave: 4, attack: 0, decay: 7, sustain: 0, release: 3, volume: 82, pulseWidth: 128 },
+  { id: 'chimePing', name: 'Chime Ping', wave: 4, attack: 0, decay: 10, sustain: 0, release: 4, volume: 190, pulseWidth: 128 },
+  { id: 'pickupBrass', name: 'Pickup Warm', wave: 2, attack: 0, decay: 10, sustain: 120, release: 10, volume: 58, pulseWidth: 128 },
+  { id: 'pickupSquare', name: 'Pickup Hollow', wave: 0, attack: 0, decay: 10, sustain: 120, release: 10, volume: 48, pulseWidth: 128 },
+  { id: 'pickupOrgan', name: 'Pickup Reed', wave: 0, attack: 1, decay: 8, sustain: 160, release: 8, volume: 42, pulseWidth: 96 },
+  { id: 'pickupPing', name: 'Pickup Ping', wave: 4, attack: 0, decay: 12, sustain: 0, release: 5, volume: 42, pulseWidth: 128 },
+  { id: 'chromBrass', name: 'Riser Brass', wave: 1, attack: 0, decay: 8, sustain: 110, release: 8, volume: 120, pulseWidth: 128 },
+  { id: 'chromSquare', name: 'Riser Square', wave: 0, attack: 0, decay: 5, sustain: 40, release: 5, volume: 110, pulseWidth: 64 },
+  { id: 'chromLead', name: 'Riser Organ', wave: 0, attack: 2, decay: 6, sustain: 200, release: 9, volume: 135, pulseWidth: 64 },
+  { id: 'chromBright', name: 'Riser Top', wave: 0, attack: 1, decay: 4, sustain: 185, release: 7, volume: 135, pulseWidth: 40 },
+  { id: 'chromRoot', name: 'Riser Bass', wave: 1, attack: 0, decay: 5, sustain: 215, release: 4, volume: 105, pulseWidth: 128 },
+  { id: 'chromCrash', name: 'Riser Crash', wave: 3, attack: 0, decay: 14, sustain: 110, release: 10, volume: 220, pulseWidth: 128 },
+  { id: 'brassBig', name: 'Big Brass', wave: 1, attack: 0, decay: 8, sustain: 110, release: 8, volume: 160, pulseWidth: 128 },
+  { id: 'brassStab', name: 'Brass Stab', wave: 1, attack: 0, decay: 5, sustain: 55, release: 6, volume: 125, pulseWidth: 128 },
+  { id: 'stabSquare', name: 'Square Stab', wave: 0, attack: 0, decay: 5, sustain: 40, release: 5, volume: 138, pulseWidth: 64 },
+  { id: 'kickHigh', name: 'Kick Hi', wave: 4, attack: 0, decay: 12, sustain: 0, release: 3, volume: 255, pulseWidth: 128 },
+  { id: 'kickLow', name: 'Kick Lo', wave: 4, attack: 0, decay: 15, sustain: 0, release: 4, volume: 255, pulseWidth: 128 },
+  { id: 'snare', name: 'Snare', wave: 3, attack: 0, decay: 3, sustain: 0, release: 3, volume: 220, pulseWidth: 128 },
+  { id: 'hat', name: 'Hi-Hat', wave: 3, attack: 0, decay: 1, sustain: 0, release: 1, volume: 130, pulseWidth: 128 },
+  { id: 'shaker', name: 'Shaker', wave: 3, attack: 0, decay: 1, sustain: 0, release: 1, volume: 90, pulseWidth: 128 },
+  { id: 'crash', name: 'Crash', wave: 3, attack: 0, decay: 16, sustain: 70, release: 10, volume: 200, pulseWidth: 128 },
 ];
 const P = {};
 presets.forEach((p, i) => { P[p.id] = i + 1; });
 
-// Project defaults: ch0 organ, ch1 square synth, ch2 organ (saw bass notes
-// carry a patch marker), ch3 orchestra hit, ch4 tambourine (other percussion
-// hits carry a patch marker).
-const channelWaves = [0, 0, 0, 1, 3];
-const channelPatches = [P.organ, P.square, P.organ, P.orchhit, P.tamb];
+const channelWaves = [0, 1, 0, 1, 3];
+const channelPatches = [P.organLead, P.bassSaw, P.arpSquare, P.brassStab, P.hat];
 
-// ---------- Five-channel folding map ----------
-// The N64 sequence runs up to 9 channels with multi-layer polyphony:
-//   Intro: organ (melody + harmony), orchestra hit (4 layers, octave dyads),
-//          triangle, tambourine, hi-hat, snare, kick.
-//   Loop:  organ (melody + harmony), saw bass, square synth trill,
-//          orchestra hit (2 layers), tambourine, hi-hat, snare, kick
-//          (2 layers: kick + kick-tom).
-// Five monophonic channels are used as follows:
-//   Intro: ch0 organ melody, ch1 orchestra low octave, ch2 organ harmony,
-//          ch3 orchestra high octave, ch4 triangle then merged drums.
-//   Loop:  ch0 organ melody, ch1 square trill, ch2 saw bass with organ
-//          harmony filling non-colliding gaps, ch3 orchestra hit lead (with
-//          its second layer filling gaps), ch4 merged 16th-note drums.
-// Drums are folded onto one channel by 16th-note grid: kick/kick-tom on the
-// beats, snare on its syncopations, closed hi-hat on 8ths and tambourine on
-// the remaining 16ths. Lower-priority hits are dropped when they collide
-// with, or land one row next to, a stronger hit.
-const SECTION_MAP = {
-  Intro: {
-    0: [{ ch: 0, layer: 0, prio: 2, patch: 'organ' }],
-    1: [
-      { ch: 3, layer: 0, prio: 2, patch: 'orchhit' },
-      { ch: 3, layer: 2, prio: 1, patch: 'orchhit' },
-    ],
-    2: [{ ch: 0, layer: 1, prio: 2, patch: 'organ' }],
-    3: [
-      { ch: 3, layer: 1, prio: 2, patch: 'orchhit' },
-      { ch: 3, layer: 3, prio: 1, patch: 'orchhit' },
-    ],
-  },
-  Loop: {
-    0: [{ ch: 0, layer: 0, prio: 2, patch: 'organ' }],
-    1: [{ ch: 2, layer: 0, prio: 2, patch: 'square' }],
-    2: [
-      { ch: 1, layer: 0, prio: 3, patch: 'sawbass' },
-      { ch: 0, layer: 1, prio: 1, patch: 'organ' },
-    ],
-    3: [
-      { ch: 3, layer: 0, prio: 2, patch: 'orchhit' },
-      { ch: 3, layer: 1, prio: 1, patch: 'orchhit' },
-    ],
-  },
-};
+// ---------- Tracker builder ----------
+const rowsByBar = Array.from({ length: BARS }, () => Array.from({ length: ROWS }, () => [null, null, null, null, null]));
+const stats = { notes: 0, perCh: [0, 0, 0, 0, 0], perBarCh: [] };
 
-// Drum fold definitions. Note numbers are MIDI-style cells (octave 2 C = 36)
-// chosen so the band-passed noise wave lands on a kick/snare/hat band.
-const DRUMS = {
-  kick: { preset: 'kick', midi: 36, duration: 8, prio: 5 },
-  tom: { preset: 'tom', midi: 45, duration: 6, prio: 6 },
-  snare: { preset: 'snare', midi: 84, duration: 4, prio: 7 },
-  hat: { preset: 'hat', midi: 119, duration: 2, prio: 3 },
-  openhat: { preset: 'openhat', midi: 112, duration: 5, prio: 3 },
-  tamb: { preset: 'tamb', midi: 100, duration: 3, prio: 2 },
-};
-
-function midiToCell(midi, duration) {
-  return { note: midi % 12, octave: Math.floor(midi / 12) - 1, duration, wave: null, patch: null };
+function midiToNoteOct(midi) {
+  return { note: ((midi % 12) + 12) % 12, octave: Math.floor(midi / 12) - 1 };
 }
-function sourceCellFor(midi, duration, patchId) {
-  return { ...midiToCell(midi, duration), patch: patchId };
+// cell kinds: fixedTicks (drums/chords/stabs), durRows (source melody/chime),
+// holdToNext (bass)
+function place(bar, row, ch, midi, patchId, kind, info) {
+  if (bar < 0 || bar >= BARS || row < 0 || row >= ROWS) throw new Error('Out of range: ' + JSON.stringify({ bar, row, ch, midi, info }));
+  if (rowsByBar[bar][row][ch]) throw new Error(`Collision bar ${bar} row ${row} ch ${ch}: ${JSON.stringify(info)} vs ${JSON.stringify(rowsByBar[bar][row][ch]._info)}`);
+  const { note, octave } = midiToNoteOct(midi);
+  const cell = { note, octave, duration: 0, wave: null, patch: patchId, _info: info, ...kind };
+  rowsByBar[bar][row][ch] = cell;
+  stats.notes++;
+  stats.perCh[ch]++;
 }
 
-function emptyBars() {
-  return Array.from({ length: BARS }, () => Array.from({ length: ROWS }, () => [null, null, null, null, null]));
-}
-const rowsByBar = emptyBars();
-const stats = {
-  collisions: [], drumDrops: [], longExtensions: 0, notes: 0, perCh: [0, 0, 0, 0, 0], perSection: {},
-  perChPerSection: {}, dropped: 0,
-};
+// Source stream sources (MIDI = SM64 note + 21).
+const loopEvents = (chNum, layerNum) => loopSec.channels.find(c => c.channel === chNum).layers.find(l => l.layer === layerNum).events;
+const organLoop = loopEvents(0, 0);
+const harmLoop = loopEvents(0, 1);
+const bassLoop = loopEvents(1, 0);
+const arpLoop = loopEvents(2, 0);
+const stabLoop = loopEvents(3, 0);
+const organIntro = introSec.channels.find(c => c.channel === 0).layers.find(l => l.layer === 0).events;
 
-function put(bar, row, ch, cell, info, priority) {
-  const cur = rowsByBar[bar][row][ch];
-  if (cur) {
-    const keepNew = info.start > cur._info.start || (info.start === cur._info.start && priority >= cur._priority);
-    if (keepNew) {
-      stats.collisions.push({ bar, row, ch, dropped: cur._info, kept: info });
-      rowsByBar[bar][row][ch] = { ...cell, _priority: priority, _info: info };
-      return true;
-    }
-    stats.collisions.push({ bar, row, ch, dropped: info, kept: cur._info });
-    stats.dropped++;
-    return false;
+// Place helper for a source loop event into loop bar `lb` (global bar 3+lb).
+function loopLocalRow(t, lb) {
+  // Use global source tick to keep rounding consistent with the 82-row grid.
+  return Math.round((loopSec.startTick + t) * ROWS_PER_SOURCE_TICK) - (INTRO_BARS + lb) * ROWS;
+}
+function loopEventsInBar(events, lb) {
+  const t0 = lb * SOURCE_TICKS_PER_BAR, t1 = t0 + SOURCE_TICKS_PER_BAR;
+  return events.filter(e => e[0] >= t0 && e[0] < t1);
+}
+
+// Event kind helpers
+const fixed = (ticks) => ({ _fixedTicks: ticks });
+const durRows = (rows) => ({ _durRows: rows });
+const hold = () => ({ _holdToNext: true });
+
+// =====================================================================
+// INTRO BAR 0 - chromatic chord fanfare (D, F, G, G#; second pass 8va top)
+// =====================================================================
+{
+  const chordSteps = [
+    // [root midi bass, mid tone ch2, mid tone ch3, top ch0, top8 ch0]
+    [38, 57, 62, 66, 78], // D major: D2 / A3 / D4 / F#4 / F#5
+    [41, 60, 65, 69, 81], // F major: F2 / C4 / F4 / A4 / A5
+    [43, 62, 67, 71, 83], // G major: G2 / D4 / G4 / B4 / B5
+    [44, 63, 68, 72, 84], // G# major: G#2 / D#4 / G#4 / C5 / C6
+  ];
+  for (let i = 0; i < 8; i++) {
+    const c = chordSteps[i % 4];
+    const s = i * 2;
+    const row = S16[s];
+    const second = i >= 4;
+    // 2nd pass switches the inner chord voices from brassBig to stabSquare
+    // and the top line to organBright.
+    const innerPatch = second ? P.chromSquare : P.chromBrass;
+    const topPatch = second ? P.chromBright : P.chromLead;
+    place(0, row, 0, second ? c[4] : c[3], topPatch, fixed(16), { section: 'Intro', part: 'chrom-top', i });
+    place(0, row, 1, c[0], P.chromRoot, fixed(16), { section: 'Intro', part: 'chrom-root', i });
+    place(0, row, 2, c[1], innerPatch, fixed(16), { section: 'Intro', part: 'chrom-mid', i });
+    place(0, row, 3, c[2], innerPatch, fixed(16), { section: 'Intro', part: 'chrom-mid', i });
   }
-  rowsByBar[bar][row][ch] = { ...cell, _priority: priority, _info: info };
-  return true;
+  // Crash cymbal shimmer on both 4-chord passes.
+  place(0, S16[0], 4, 103, P.chromCrash, fixed(40), { section: 'Intro', part: 'crash' });
+  place(0, S16[8], 4, 103, P.chromCrash, fixed(40), { section: 'Intro', part: 'crash' });
 }
 
-function srcChannel(sec, num) {
-  return sec.channels.find(c => c.channel === num);
+// =====================================================================
+// INTRO BAR 1 - pickup F / D power-chord riff (melody rhythm)
+// F hits at 16ths 0,2,4,7,9,12,14; D hits at 6,11,13.
+// Voicings mirror the reference: F3 C4 F4 C5 G5 and D3 D4 A4 D5 D6.
+// =====================================================================
+const RIFF_F = [0, 2, 4, 7, 9, 12, 14];
+const RIFF_D = [6, 11, 13];
+for (const s of RIFF_F) {
+  const row = S16[s];
+  place(1, row, 0, 65, P.pickupOrgan, fixed(14), { section: 'Intro', part: 'pickup-F' }); // F4
+  place(1, row, 1, 53, P.pickupBrass, fixed(14), { section: 'Intro', part: 'pickup-F' });  // F3
+  place(1, row, 2, 60, P.pickupBrass, fixed(14), { section: 'Intro', part: 'pickup-F' });  // C4
+  place(1, row, 3, 72, P.pickupBrass, fixed(14), { section: 'Intro', part: 'pickup-F' });  // C5
+  place(1, row, 4, 79, P.pickupPing, fixed(14), { section: 'Intro', part: 'pickup-F' }); // G5
+}
+for (const s of RIFF_D) {
+  const row = S16[s];
+  place(1, row, 0, 62, P.pickupOrgan, fixed(14), { section: 'Intro', part: 'pickup-D' }); // D4
+  place(1, row, 1, 50, P.pickupSquare, fixed(14), { section: 'Intro', part: 'pickup-D' });  // D3
+  place(1, row, 2, 69, P.pickupSquare, fixed(14), { section: 'Intro', part: 'pickup-D' });  // A4
+  place(1, row, 3, 74, P.pickupSquare, fixed(14), { section: 'Intro', part: 'pickup-D' });  // D5
+  place(1, row, 4, 86, P.pickupPing, fixed(14), { section: 'Intro', part: 'pickup-D' });   // D6
 }
 
-for (const sec of source.sections) {
-  const map = SECTION_MAP[sec.name];
-  if (!map) throw new Error('Missing channel map for section ' + sec.name);
-  stats.perSection[sec.name] = 0;
-  stats.perChPerSection[sec.name] = [0, 0, 0, 0, 0];
-  const sectionEndRow = (sec.startBar + sec.bars) * ROWS;
-  const mapForOut = map;
-
-  // Melodic streams.
-  for (let outCh = 0; outCh < 5; outCh++) {
-    for (const spec of mapForOut[outCh] || []) {
-      const src = srcChannel(sec, spec.ch);
-      const layer = src && src.layers.find(l => l.layer === spec.layer);
-      if (!layer) throw new Error(`Missing source stream ${sec.name} ch${spec.ch} layer${spec.layer}`);
-      const patchId = spec.patch ? P[spec.patch] : channelPatches[outCh];
-      for (const ev of layer.events) {
-        const [t, sm64Note, dur, vel] = ev;
-        const absTick = sec.startTick + t;
-        const globalRow = Math.round(absTick * ROWS_PER_SOURCE_TICK);
-        const bar = Math.floor(globalRow / ROWS);
-        const row = globalRow % ROWS;
-        if (bar < 0 || bar >= BARS) throw new Error('Event outside song: ' + JSON.stringify(ev));
-        const midi = sm64Note + 21;
-        const durRows = Math.max(1, Math.round(dur * ROWS_PER_SOURCE_TICK));
-        const cell = { ...sourceCellFor(midi, 0, patchId), _durRows: durRows, _fixed: false };
-        const info = { source: `${sec.name}:ch${spec.ch}L${spec.layer}`, start: absTick, sm64Note, midi, dur, vel, sectionEndRow };
-        if (put(bar, row, outCh, cell, info, spec.prio)) {
-          stats.notes++;
-          stats.perCh[outCh]++;
-          stats.perSection[sec.name]++;
-          stats.perChPerSection[sec.name][outCh]++;
-        }
-      }
-    }
-  }
-
-  // Intro triangle: source ch12 inst12 (closed/open triangle samples) mapped to
-  // the high square ping preset on ch4 before the drums enter.
-  if (sec.name === 'Intro') {
-    const tri = srcChannel(sec, 12);
-    const layer = tri && tri.layers.find(l => l.layer === 0);
-    for (const [t, sm64Note, dur, vel] of layer.events) {
-      const absTick = sec.startTick + t;
-      const globalRow = Math.round(absTick * ROWS_PER_SOURCE_TICK);
-      const bar = Math.floor(globalRow / ROWS);
-      const row = globalRow % ROWS;
-      const cell = { ...sourceCellFor(sm64Note + 21, 0, P.triangle), _durRows: Math.max(1, Math.round(dur * ROWS_PER_SOURCE_TICK)), _fixed: false };
-      const info = { source: 'Intro:ch12L0(triangle)', start: absTick, sm64Note, midi: sm64Note + 21, dur, vel, sectionEndRow };
-      if (put(bar, row, 4, cell, info, 2)) {
-        stats.notes++;
-        stats.perCh[4]++;
-        stats.perSection[sec.name]++;
-        stats.perChPerSection[sec.name][4]++;
-      }
-    }
-  }
-
-  // Drums folded onto ch4.
-  const drumEvents = [];
-  function addDrum(stream, kind, srcCh, layerIndex, fixedOverride) {
-    const src = srcChannel(sec, srcCh);
-    const layer = src && src.layers.find(l => l.layer === layerIndex);
-    if (!layer) return;
-    for (const [t, sm64Note, dur, vel] of layer.events) {
-      let k = kind;
-      if (typeof kind === 'function') k = kind(sm64Note);
-      if (!k) continue;
-      const spec = DRUMS[k];
-      const absTick = sec.startTick + t;
-      const globalRow = Math.round(absTick * ROWS_PER_SOURCE_TICK);
-      drumEvents.push({
-        globalRow, kind: k, spec, absTick,
-        cell: { ...midiToCell(spec.midi, spec.duration), patch: P[spec.preset], _fixed: true, _fixedDuration: spec.duration },
-        info: { source: `${sec.name}:ch${srcCh}L${layerIndex}(${k})`, start: absTick, sm64Note, dur, vel, sectionEndRow },
-      });
-    }
-  }
-  if (sec.name === 'Intro') {
-    addDrum('tamb', 'tamb', 9, 0);
-    addDrum('hihat', (note) => (note < 24 ? 'hat' : 'openhat'), 10, 0);
-    addDrum('snare', 'snare', 13, 0);
-    addDrum('kick', 'kick', 14, 0);
+// =====================================================================
+// INTRO BAR 2 - full-band E / C chord riff (same rhythm as pickup)
+// E hits: E3 B3 E4 G#4; C hits: C3 G3 C4 G4. Bass C2 on beats 2 & 4,
+// four-on-the-floor kick + offbeat hats/shakers, crash on the entrance.
+// =====================================================================
+for (const s of RIFF_F) { // E chord hits
+  const row = S16[s];
+  place(2, row, 0, 64, P.organLead, fixed(14), { section: 'Intro', part: 'bar2-E' }); // E4
+  // ch2 plays a crash instead of B3 on the very first hit (full-band entrance).
+  if (s !== 0) place(2, row, 2, 59, P.brassBig, fixed(14), { section: 'Intro', part: 'bar2-E' }); // B3
+  place(2, row, 3, 68, P.brassBig, fixed(14), { section: 'Intro', part: 'bar2-E' });  // G#4
+  if (s === 4 || s === 12) {
+    place(2, row, 1, 36, P.bassSaw, fixed(20), { section: 'Intro', part: 'bar2-C2' }); // C2 bass on beats 2 & 4
   } else {
-    addDrum('tamb', 'tamb', 9, 0);
-    addDrum('hihat', 'hat', 10, 0);
-    addDrum('snare', 'snare', 13, 0);
-    addDrum('kick', 'kick', 14, 0);
-    addDrum('tom', 'tom', 14, 1);
+    place(2, row, 1, 52, P.brassBig, fixed(14), { section: 'Intro', part: 'bar2-E' }); // E3
   }
-  // Resolve same-row collisions by priority (stronger hit wins).
-  const drumByRow = new Map();
-  for (const ev of drumEvents) {
-    const cur = drumByRow.get(ev.globalRow);
-    if (!cur || ev.spec.prio > cur.spec.prio) drumByRow.set(ev.globalRow, ev);
+}
+for (const s of RIFF_D) { // C chord hits
+  const row = S16[s];
+  place(2, row, 0, 60, P.organLead, fixed(14), { section: 'Intro', part: 'bar2-C' }); // C4
+  place(2, row, 1, 48, P.stabSquare, fixed(14), { section: 'Intro', part: 'bar2-C' }); // C3
+  place(2, row, 2, 55, P.stabSquare, fixed(14), { section: 'Intro', part: 'bar2-C' }); // G3
+  place(2, row, 3, 67, P.stabSquare, fixed(14), { section: 'Intro', part: 'bar2-C' }); // G4
+}
+place(2, S16[0], 2, 103, P.crash, fixed(18), { section: 'Intro', part: 'bar2-crash' });
+for (const s of [0, 4, 8, 12]) {
+  const row = S16[s];
+  const isLow = s === 4 || s === 12;
+  place(2, row, 4, isLow ? 43 : 44, isLow ? P.kickLow : P.kickHigh, fixed(isLow ? 16 : 13), { section: 'Intro', part: 'bar2-kick' });
+}
+for (const s of [2, 6, 10, 14]) {
+  place(2, S16[s], 4, 112, P.hat, fixed(2), { section: 'Intro', part: 'bar2-hat' });
+}
+for (const s of [1, 3, 5, 11, 13, 15]) {
+  place(2, S16[s], 4, 103, P.shaker, fixed(2), { section: 'Intro', part: 'bar2-shaker' });
+}
+
+// =====================================================================
+// MAIN LOOP BARS (global bars 3-16, loop bars 0-13)
+// =====================================================================
+for (let lb = 0; lb < 14; lb++) {
+  const bar = INTRO_BARS + lb;
+  const isBreakdown = lb >= 12;
+  const isCBar = lb % 2 === 1;
+  const hasStabs = !isBreakdown && (lb < 4 || (lb >= 8 && lb < 12));
+
+  // ---- ch0: organ melody (source loop ch0 layer 0) ----
+  for (const [t, sm64Note, dur] of loopEventsInBar(organLoop, lb)) {
+    const row = loopLocalRow(t, lb);
+    const r = Math.max(1, Math.round(dur * ROWS_PER_SOURCE_TICK));
+    place(bar, row, 0, sm64Note + 21, P.organLead, durRows(r), { section: 'Loop', part: 'melody', lb });
   }
-  // Drop lower-priority drum hits immediately adjacent (within 1 row) to a
-  // stronger hit so the monophonic channel does not machine-gun two bursts
-  // 20 ms apart (e.g. source tambourine 1 tick before a snare).
-  const sortedDrum = [...drumByRow.values()].sort((a, b) => a.globalRow - b.globalRow);
-  for (let i = 0; i < sortedDrum.length; i++) {
-    const ev = sortedDrum[i];
-    let drop = false;
-    for (const j of [i - 1, i + 1]) {
-      const nb = sortedDrum[j];
-      if (!nb) continue;
-      if (Math.abs(nb.globalRow - ev.globalRow) <= 1 && nb.spec.prio > ev.spec.prio) { drop = true; break; }
+
+  // ---- ch2: 16th arpeggio (source loop ch2 layer 0), instrument switches per note ----
+  for (const [t, sm64Note] of loopEventsInBar(arpLoop, lb)) {
+    const row = loopLocalRow(t, lb);
+    const midi = sm64Note + 21; // D5 (74) / D6 (86)
+    const patch = midi >= 80 ? P.arpChime : P.arpSquare;
+    place(bar, row, 2, midi, patch, fixed(8), { section: 'Loop', part: 'arp', lb });
+  }
+
+  if (!isBreakdown) {
+    // ---- ch1: bass riff (source loop ch1 layer 0), held to next note ----
+    for (const [t, sm64Note] of loopEventsInBar(bassLoop, lb)) {
+      const row = loopLocalRow(t, lb);
+      place(bar, row, 1, sm64Note + 21, P.bassSaw, hold(), { section: 'Loop', part: 'bass', lb });
     }
-    if (drop) {
-      stats.drumDrops.push({ row: ev.globalRow, kind: ev.kind });
-      continue;
+
+    // ---- ch3: brass stabs on orchestra bars; organ harmony on bars 4-7 ----
+    if (hasStabs) {
+      for (const [t, sm64Note] of loopEventsInBar(stabLoop, lb)) {
+        const row = loopLocalRow(t, lb);
+        place(bar, row, 3, sm64Note + 21, P.brassStab, fixed(16), { section: 'Loop', part: 'stab', lb });
+      }
+    } else {
+      for (const [t, sm64Note, dur] of loopEventsInBar(harmLoop, lb)) {
+        const row = loopLocalRow(t, lb);
+        const r = Math.max(1, Math.round(dur * ROWS_PER_SOURCE_TICK));
+        place(bar, row, 3, sm64Note + 21, P.organChord, durRows(r), { section: 'Loop', part: 'harmony', lb });
+      }
     }
-    const bar = Math.floor(ev.globalRow / ROWS);
-    const row = ev.globalRow % ROWS;
-    if (bar < 0 || bar >= BARS) continue;
-    if (put(bar, row, 4, ev.cell, ev.info, ev.spec.prio)) {
-      stats.notes++;
-      stats.perCh[4]++;
-      stats.perSection[sec.name]++;
-      stats.perChPerSection[sec.name][4]++;
+
+    // ---- ch4: drums ----
+    // Kick every beat: beats 1 & 3 kickHigh (~103.8 Hz), beats 2 & 4 kickLow (~98 Hz).
+    for (const s of [0, 4, 8, 12]) {
+      const isLow = s === 4 || s === 12;
+      place(bar, S16[s], 4, isLow ? 43 : 44, isLow ? P.kickLow : P.kickHigh, fixed(isLow ? 16 : 13), { section: 'Loop', part: 'kick', lb });
+    }
+    // Offbeat 8th hats.
+    for (const s of [2, 6, 10, 14]) {
+      place(bar, S16[s], 4, 112, P.hat, fixed(2), { section: 'Loop', part: 'hat', lb });
+    }
+    // 16th shaker on the remaining free 16ths.
+    for (const s of [1, 3, 5, 11, 13, 15]) {
+      place(bar, S16[s], 4, 103, P.shaker, fixed(2), { section: 'Loop', part: 'shaker', lb });
+    }
+    // Source snare syncopation: rows 37 & 46 on Dm bars, row 46 on C bars.
+    const snareRow1 = 37, snareRow2 = 46;
+    if (!isCBar) {
+      place(bar, snareRow1, 4, 84, P.snare, fixed(6), { section: 'Loop', part: 'snare', lb });
+    }
+    place(bar, snareRow2, 4, 84, P.snare, fixed(6), { section: 'Loop', part: 'snare', lb });
+  } else {
+    // ---- Breakdown bars 12-13: F/D then E/C chord riff ----
+    // Bar 12: F (F3 C4) / D (D3 A3); bar 13: E (E3 C4? use G#4?) / C (C3 G3).
+    // Use the same rhythm as the pickup: F/E hits on RIFF_F, D/C hits on RIFF_D.
+    const isSecond = lb === 13; // E/C riff
+    const mainRoot = isSecond ? 52 : 53;   // E3 (52) / F3 (53)
+    const mainInner = isSecond ? 68 : 60;  // G#4 (68) / C4 (60)
+    const altRoot = isSecond ? 48 : 50;    // C3 (48) / D3 (50)
+    const altInner = isSecond ? 67 : 69;   // G4 (67) / A4 (69)
+    for (const s of RIFF_F) {
+      const row = S16[s];
+      place(bar, row, 1, mainRoot, P.brassBig, fixed(14), { section: 'Loop', part: 'break-chord-root', lb });
+      place(bar, row, 3, mainInner, P.brassBig, fixed(14), { section: 'Loop', part: 'break-chord-inner', lb });
+    }
+    for (const s of RIFF_D) {
+      const row = S16[s];
+      place(bar, row, 1, altRoot, P.stabSquare, fixed(14), { section: 'Loop', part: 'break-chord-root', lb });
+      place(bar, row, 3, altInner, P.stabSquare, fixed(14), { section: 'Loop', part: 'break-chord-inner', lb });
+    }
+    // Breakdown drums: kick on every beat only (alternating kickHi/kickLo).
+    for (const s of [0, 4, 8, 12]) {
+      const isLow = s === 4 || s === 12;
+      place(bar, S16[s], 4, isLow ? 43 : 44, isLow ? P.kickLow : P.kickHigh, fixed(isLow ? 16 : 13), { section: 'Loop', part: 'break-kick', lb });
     }
   }
 }
 
-// Convert source durations to SND ticks, clip notes at the next event on the
-// same channel / section boundary, and split notes longer than the 255-tick
-// hardware limit into seamless same-pitch sustains. Fixed drum hits keep
-// their short fixed duration (also clipped by the next event).
-const finalBars = emptyBars();
+// =====================================================================
+// DURATION FINALIZATION
+// =====================================================================
+const finalBars = Array.from({ length: BARS }, () => Array.from({ length: ROWS }, () => [null, null, null, null, null]));
+let longExtensions = 0;
 for (let ch = 0; ch < 5; ch++) {
   const list = [];
-  for (let b = 0; b < BARS; b++) {
-    for (let r = 0; r < ROWS; r++) {
-      const cell = rowsByBar[b][r][ch];
-      if (cell) list.push({ globalRow: b * ROWS + r, bar: b, row: r, cell });
-    }
-  }
+  for (let b = 0; b < BARS; b++) for (let r = 0; r < ROWS; r++) if (rowsByBar[b][r][ch]) list.push({ bar: b, row: r, globalRow: b * ROWS + r, cell: rowsByBar[b][r][ch] });
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     const nextRow = i + 1 < list.length ? list[i + 1].globalRow : BARS * ROWS;
-    const endRow = Math.min(nextRow, item.cell._info.sectionEndRow, BARS * ROWS);
-    const span = Math.max(1, endRow - item.globalRow);
-    if (item.cell._fixed) {
-      const durationTicks = Math.max(1, Math.min(item.cell._fixedDuration, span * STEP_TICKS, MAX_NOTE_TICKS));
-      const bar = Math.floor(item.globalRow / ROWS);
-      const row = item.globalRow % ROWS;
-      if (finalBars[bar][row][ch]) throw new Error(`Finalize collision ch${ch} bar${bar} row${row}`);
-      const { _durRows, _fixed, _fixedDuration, _priority, _info, ...clean } = item.cell;
-      finalBars[bar][row][ch] = { ...clean, duration: durationTicks };
+    const barEnd = (item.bar + 1) * ROWS;
+    if (item.cell._fixedTicks) {
+      finalBars[item.bar][item.row][ch] = { note: item.cell.note, octave: item.cell.octave, duration: Math.min(MAX_NOTE_TICKS, item.cell._fixedTicks), wave: null, patch: item.cell.patch };
       continue;
     }
-    const durRows = Math.min(item.cell._durRows, span);
-    let remaining = durRows;
-    let offset = 0;
-    let first = true;
+    if (item.cell._holdToNext) {
+      const endRow = Math.min(nextRow, barEnd);
+      const ticks = Math.min(MAX_NOTE_TICKS, Math.max(1, endRow - item.globalRow) * STEP_TICKS);
+      finalBars[item.bar][item.row][ch] = { note: item.cell.note, octave: item.cell.octave, duration: ticks, wave: null, patch: item.cell.patch };
+      continue;
+    }
+    // durRows clipped to next event on channel
+    const span = Math.max(1, nextRow - item.globalRow);
+    const rows = Math.min(item.cell._durRows, span);
+    let remaining = rows, offset = 0, first = true;
     while (remaining > 0) {
       const chunk = Math.min(remaining, MAX_CHUNK_ROWS);
-      const durationTicks = Math.min(MAX_NOTE_TICKS, chunk * STEP_TICKS);
-      const startGlobalRow = item.globalRow + offset;
-      const bar = Math.floor(startGlobalRow / ROWS);
-      const row = startGlobalRow % ROWS;
-      if (finalBars[bar][row][ch]) throw new Error(`Finalize collision ch${ch} bar${bar} row${row}`);
-      const { _durRows, _fixed, _fixedDuration, _priority, _info, ...clean } = item.cell;
-      finalBars[bar][row][ch] = { ...clean, duration: durationTicks };
-      if (!first) stats.longExtensions++;
+      const ticks = Math.min(MAX_NOTE_TICKS, chunk * STEP_TICKS);
+      const startGlobal = item.globalRow + offset;
+      const b = Math.floor(startGlobal / ROWS), r = startGlobal % ROWS;
+      if (finalBars[b][r][ch]) throw new Error(`Finalize collision ch${ch} bar${b} row${r}`);
+      finalBars[b][r][ch] = { note: item.cell.note, octave: item.cell.octave, duration: ticks, wave: null, patch: item.cell.patch };
+      if (!first) longExtensions++;
       first = false;
       remaining -= chunk;
       offset += chunk;
@@ -334,22 +370,21 @@ for (let ch = 0; ch < 5; ch++) {
   }
 }
 
-// Clean patch markers: omit patch when it equals the channel default.
-for (let b = 0; b < BARS; b++) {
-  for (let r = 0; r < ROWS; r++) {
-    for (let ch = 0; ch < 5; ch++) {
-      const cell = finalBars[b][r][ch];
-      if (!cell) continue;
-      if (cell.patch === channelPatches[ch]) cell.patch = null;
-    }
-  }
+// Clean default patches
+for (let b = 0; b < BARS; b++) for (let r = 0; r < ROWS; r++) for (let ch = 0; ch < 5; ch++) {
+  const c = finalBars[b][r][ch];
+  if (c && c.patch === channelPatches[ch]) c.patch = null;
 }
 
-// Deduplicate identical bars into patterns.
+// Deduplicate bars into patterns
 const sigToId = new Map();
 const patterns = [];
 const order = [];
+stats.perBarCh = [];
 for (let b = 0; b < BARS; b++) {
+  const counts = [0, 0, 0, 0, 0];
+  for (let r = 0; r < ROWS; r++) for (let ch = 0; ch < 5; ch++) if (finalBars[b][r][ch]) counts[ch]++;
+  stats.perBarCh.push(counts);
   const sig = JSON.stringify(finalBars[b]);
   let id = sigToId.get(sig);
   if (!id) {
@@ -360,15 +395,9 @@ for (let b = 0; b < BARS; b++) {
   order.push(id);
 }
 
-console.log('Bars', BARS, 'rows/bar', ROWS, 'step', STEP_TICKS + ' ticks (' + ROW_MS + ' ms)', 'unique patterns', patterns.length, 'order length', order.length);
-console.log('Placed notes', stats.notes, 'per channel', stats.perCh, 'merges/row collisions', stats.collisions.length, 'drum adjacency drops', stats.drumDrops.length, 'long-note sustain extensions', stats.longExtensions);
-console.log('Per section', JSON.stringify(stats.perChPerSection));
-for (const c of stats.collisions.slice(0, 20)) console.log('  collision', c.bar, c.row, 'ch' + c.ch, 'drop', c.dropped.source, 'keep', c.kept.source);
-for (let b = 0; b < BARS; b++) {
-  const counts = [0, 0, 0, 0, 0];
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < 5; c++) if (finalBars[b][r][c]) counts[c]++;
-  console.log('  bar ' + String(b).padStart(2) + ': ' + counts.join(','));
-}
+console.log('Bars', BARS, 'rows/bar', ROWS, 'unique patterns', patterns.length, 'order', order.join(' '));
+console.log('Notes placed', stats.notes, 'per channel', stats.perCh, 'long extensions', longExtensions);
+for (let b = 0; b < BARS; b++) console.log('  bar ' + String(b).padStart(2) + ': ' + stats.perBarCh[b].join(','));
 
 const projectInput = {
   format: 'bssound',
@@ -388,7 +417,7 @@ const projectInput = {
 };
 const project = core.normalizeProject(projectInput);
 const packed = core.packSong(project);
-console.log('Packed bytes', packed.bytes.length, 'patterns', packed.patternCount, 'order', packed.orderLength, 'streamOffset', packed.patternStreamOffset, 'presetTableOffset', packed.presetTableOffset, 'presetTableLength', packed.presetTableLength);
+console.log('Packed bytes', packed.bytes.length, 'patterns', packed.patternCount, 'order', packed.orderLength);
 
 const standalone = await core.exportProject(project, 'song-standalone');
 if (!standalone.ok) throw new Error('standalone: ' + standalone.error);
@@ -396,13 +425,9 @@ const player = core.buildSongPlayer(project, {});
 if (!player.ok) throw new Error('player: ' + player.error);
 const data = core.buildSongData(project, {});
 if (!data.ok) throw new Error('data: ' + data.error);
-console.log('standalone bytes', standalone.binary.length, 'warnings', standalone.warnings);
-console.log('player text len', player.text.length, 'warnings', player.warnings);
-console.log('data bytes', data.binary.length, 'ram end', data.summary.ramEnd, 'rom', data.summary.romBank, data.summary.romOffset);
-
 const sa = await core.assembleBscript(standalone.text);
 const pl = await core.assembleBscript(player.text);
-console.log('compiled standalone bytes', sa.bytes.length, 'player bytes', pl.bytes.length);
+console.log('compiled standalone bytes', sa.bytes.length, 'player bytes', pl.bytes.length, 'data bytes', data.binary.length);
 
 fs.writeFileSync(path.join(outDir, 'metal_cap_3d.bssound.json'), JSON.stringify(project, null, 2) + '\n');
 fs.writeFileSync(path.join(outDir, 'metal_cap_3d.bs'), standalone.text);

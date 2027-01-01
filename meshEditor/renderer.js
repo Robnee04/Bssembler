@@ -1,7 +1,7 @@
 // Software 3D renderer for the Mesh Builder preview.
 //
 // This is a faithful port of the MESH / SCENE / MSHOW software renderer in
-// ../emulator.js (r3d* functions). Keep the math in sync with the emulator:
+// ../src/engine/emulator.js (r3d* functions). Keep the math in sync with the emulator:
 // same Q8.8 fixed point, same yaw/pitch/roll rotation order, same backface
 // culling (CCW front faces), same flat-light direction, same near plane and
 // the same inverse-depth rasterizer, so the preview matches what MESH draws.

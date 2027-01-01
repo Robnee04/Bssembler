@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const AssetCore = require(path.join(ROOT, 'bitmapDrawer', 'core.js'));
 
 // Minimal ImageData shim so the Mesh Builder preview renderer runs under Node.

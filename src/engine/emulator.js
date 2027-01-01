@@ -327,6 +327,21 @@ let soundPatchTableBase = -1;
 let soundMasterBus = null;
 let soundMasterLimiter = null;
 let soundMasterOut = null;
+const SAMPLE_VOICES = 4;
+const SAMPLE_FADE_SECONDS = 0.01;
+const SAMPLE_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+let sampleDirectoryBank = -1;
+let sampleDirectoryOffset = 0;
+let sampleVoices = new Array(SAMPLE_VOICES).fill(null);
+let romAudioVersion = 0;
+const sampleBufferCache = new Map();
+let sampleBufferCacheBytes = 0;
+
+function ensureAudioContext() {
+  if(aCtx == null) aCtx = new AudioContext();
+  if(aCtx.state === "suspended") aCtx.resume().catch(() => {});
+  return aCtx;
+}
 
 function ensureSoundMaster() {
   if(soundMasterBus !== null && soundMasterLimiter !== null && soundMasterOut !== null) return;
@@ -425,6 +440,7 @@ function importRomText(text) {
     if (/^[\s01]+$/.test(cleaned) && cleaned.replace(/\s+/g, "").length > 0) {
       romImage = legacyBitsToRom(cleaned.replace(/\s+/g, ""));
       clearTexPolyCache();
+      invalidateSampleCache();
       setRomBank(0);
       return { banks: 1, legacy: true };
     }
@@ -479,6 +495,7 @@ function importRomText(text) {
   flushBank();
   romImage = next;
   clearTexPolyCache();
+  invalidateSampleCache();
   setRomBank(0);
   return { banks: bankCount, legacy: false };
 }
@@ -1231,7 +1248,7 @@ function openMemoryView() {
     const canvasCssWidth = width * pixel / ratio;
     const popupWidth = Math.max(560, Math.ceil(canvasCssWidth) + 64);
     win = window.open(
-      "memory.html",
+      "src/pages/memory.html",
       "bssembler-memory",
       "popup=yes,width=" + popupWidth + ",height=720,resizable=yes,scrollbars=yes"
     );
@@ -1397,6 +1414,9 @@ const OP_COLDEF = CMDs.indexOf("COLDEF");
 const OP_COLCEIL = CMDs.indexOf("COLCEIL");
 const OP_COLFLOOR = CMDs.indexOf("COLFLOOR");
 const OP_COLWALL = CMDs.indexOf("COLWALL");
+const OP_SMPTAB = CMDs.indexOf("SMPTAB");
+const OP_SMP = CMDs.indexOf("SMP");
+const OP_SMPSTOP = CMDs.indexOf("SMPSTOP");
 
 // Overclocked execution runs in short wall-clock slices so the page stays
 // responsive without splitting frames at an arbitrary instruction count.
@@ -1907,6 +1927,7 @@ function execute() {
           romImage[bankBase + ((offset + i) & 0xFFFF)] = byte;
         }
         clearTexPolyCache();
+        invalidateSampleCache();
       })();
       cursor+=4;
     break;
@@ -1973,6 +1994,25 @@ function execute() {
     break;
     case OP_PTAB://PTAB
       setPatchTable(readPointer16Num(cursor+1));
+      cursor+=2;
+    break;
+    case OP_SMPTAB://SMPTAB
+      setSampleDirectory(
+        readPointerNum(cursor+1),
+        readPointer16Num(cursor+2)
+      );
+      cursor+=3;
+    break;
+    case OP_SMP://SMP
+      startPcmSample(
+        readPointerNum(cursor+1),
+        readPointerNum(cursor+2),
+        readPointerNum(cursor+3)
+      );
+      cursor+=4;
+    break;
+    case OP_SMPSTOP://SMPSTOP
+      stopPcmSample(readPointerNum(cursor+1));
       cursor+=2;
     break;
     case OP_AND://AND
@@ -2638,6 +2678,205 @@ function setPatchTable(address) {
   return true;
 }
 
+function setSampleDirectory(bank, offset) {
+  if(!(bank >= 0 && bank <= 255 && offset >= 0 && offset <= 65535)) {
+    sampleDirectoryBank = -1;
+    sampleDirectoryOffset = 0;
+    return false;
+  }
+  sampleDirectoryBank = bank;
+  sampleDirectoryOffset = offset;
+  return true;
+}
+
+function isValidPcmVoice(voice) {
+  return Number.isInteger(voice) && voice >= 0 && voice < SAMPLE_VOICES;
+}
+
+function invalidateSampleCache() {
+  romAudioVersion++;
+  sampleBufferCache.clear();
+  sampleBufferCacheBytes = 0;
+}
+
+function sampleBufferKey(entry) {
+  return [
+    romAudioVersion,
+    entry.dataAddr,
+    entry.encodedBytes,
+    entry.frameCount,
+    entry.sampleRate,
+    entry.codec,
+    entry.flags
+  ].join(":");
+}
+
+function cacheDecodedSample(key, buffer) {
+  // Mono Float32 PCM is four bytes per decoded frame.
+  const bytes = buffer.length * 4;
+  if(bytes > SAMPLE_CACHE_MAX_BYTES) return;
+  const previous = sampleBufferCache.get(key);
+  if(previous) {
+    sampleBufferCache.delete(key);
+    sampleBufferCacheBytes -= previous.bytes;
+  }
+  sampleBufferCache.set(key, { buffer, bytes });
+  sampleBufferCacheBytes += bytes;
+  while(sampleBufferCacheBytes > SAMPLE_CACHE_MAX_BYTES && sampleBufferCache.size > 0) {
+    const oldestKey = sampleBufferCache.keys().next().value;
+    const oldest = sampleBufferCache.get(oldestKey);
+    sampleBufferCache.delete(oldestKey);
+    sampleBufferCacheBytes -= oldest ? oldest.bytes : 0;
+  }
+}
+
+function getDecodedSampleBuffer(entry) {
+  const sampleCore = globalThis.BssSampleCore;
+  if(!sampleCore) return null;
+  const key = sampleBufferKey(entry);
+  const cached = sampleBufferCache.get(key);
+  if(cached) return cached.buffer;
+  try {
+    const payload = romImage.subarray(entry.dataAddr, entry.dataAddr + entry.encodedBytes);
+    const samples = sampleCore.decodeImaAdpcm(payload, entry.frameCount);
+    ensureAudioContext();
+    if(aCtx == null) return null;
+    const buffer = aCtx.createBuffer(1, entry.frameCount, entry.sampleRate);
+    if(typeof buffer.copyToChannel === "function") buffer.copyToChannel(samples, 0);
+    else buffer.getChannelData(0).set(samples);
+    cacheDecodedSample(key, buffer);
+    return buffer;
+  } catch (error) {
+    return null;
+  }
+}
+
+function fadeOutSampleVoice(voice, fade = SAMPLE_FADE_SECONDS) {
+  if(voice === null || voice.released || voice.ended) return;
+  voice.released = true;
+  const now = aCtx ? aCtx.currentTime : 0;
+  const gain = voice.gain.gain;
+  try {
+    if(typeof gain.cancelAndHoldAtTime === "function") gain.cancelAndHoldAtTime(now);
+    else {
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(voice.volume, now);
+    }
+    gain.linearRampToValueAtTime(0, now + fade);
+  } catch (error) {}
+  try {
+    const stopTime = Math.max(now + fade + 0.002, voice.startAt + 0.002);
+    voice.source.stop(stopTime);
+  } catch (error) {}
+}
+
+function cleanupSampleVoice(voice) {
+  if(voice === null || voice.ended) return;
+  voice.ended = true;
+  if(sampleVoices[voice.voice] === voice) sampleVoices[voice.voice] = null;
+  try { voice.source.disconnect(); } catch (error) {}
+  try { voice.gain.disconnect(); } catch (error) {}
+}
+
+function startPcmSample(voice, sampleId, volume) {
+  if(!isValidPcmVoice(voice)) return false;
+  if(!(sampleId >= 0 && sampleId <= 255)) return false;
+  if(!(volume >= 0 && volume <= 255)) return false;
+  if(sampleDirectoryBank < 0) return false;
+  const sampleCore = globalThis.BssSampleCore;
+  if(!sampleCore) return false;
+  let directoryResult;
+  try {
+    directoryResult = sampleCore.readSampleEntry(
+      romImage,
+      sampleDirectoryBank,
+      sampleDirectoryOffset,
+      sampleId
+    );
+  } catch (error) {
+    return false;
+  }
+  if(!directoryResult || !directoryResult.ok) return false;
+  const entry = directoryResult.entry;
+  if(!entry || !(entry.frameCount > 0)) return false;
+  const buffer = getDecodedSampleBuffer(entry);
+  if(buffer === null) return false;
+  try {
+    ensureSoundMaster();
+  } catch (error) {
+    return false;
+  }
+  const now = aCtx.currentTime;
+  const oldVoice = sampleVoices[voice];
+  let startAt = now;
+  if(oldVoice !== null) {
+    fadeOutSampleVoice(oldVoice);
+    sampleVoices[voice] = null;
+    startAt = now + SAMPLE_FADE_SECONDS;
+  }
+  let source = null;
+  let gainNode = null;
+  let voiceRecord = null;
+  try {
+    const uiVolume = +document.getElementById("volume").value;
+    const peakVolume = uiVolume * (volume / 255);
+    source = aCtx.createBufferSource();
+    source.buffer = buffer;
+    gainNode = aCtx.createGain();
+    gainNode.gain.setValueAtTime(peakVolume, startAt);
+    source.connect(gainNode);
+    gainNode.connect(soundMasterBus);
+    if(entry.loop) {
+      source.loop = true;
+      source.loopStart = 0;
+      source.loopEnd = buffer.duration;
+    }
+    voiceRecord = {
+      voice,
+      source,
+      gain: gainNode,
+      buffer,
+      volume: peakVolume,
+      startAt,
+      released: false,
+      ended: false
+    };
+    sampleVoices[voice] = voiceRecord;
+    source.onended = () => cleanupSampleVoice(voiceRecord);
+    source.start(startAt);
+    return true;
+  } catch (error) {
+    if(voiceRecord !== null) cleanupSampleVoice(voiceRecord);
+    else {
+      if(source !== null) { try { source.disconnect(); } catch (e) {} }
+      if(gainNode !== null) { try { gainNode.disconnect(); } catch (e) {} }
+    }
+    return false;
+  }
+}
+
+function stopPcmSample(voice) {
+  if(!isValidPcmVoice(voice)) return false;
+  const active = sampleVoices[voice];
+  if(active === null) return false;
+  fadeOutSampleVoice(active);
+  sampleVoices[voice] = null;
+  return true;
+}
+
+function stopAllPcmVoices(fade = SAMPLE_FADE_SECONDS) {
+  let stopped = false;
+  for(let i = 0; i < SAMPLE_VOICES; i++) {
+    const active = sampleVoices[i];
+    if(active !== null) {
+      fadeOutSampleVoice(active, fade);
+      sampleVoices[i] = null;
+      stopped = true;
+    }
+  }
+  return stopped;
+}
+
 function readPatchRecord(preset) {
   if(!(preset >= 1) || soundPatchTableBase < 0) return null;
   const base = soundPatchTableBase;
@@ -2759,8 +2998,7 @@ function playSound(wave, note, octave, duration) {
 }
 
 function startChannelSound(channel, wave, note, octave, duration, patch) {
-  if(aCtx == null) aCtx = new AudioContext();
-  if(aCtx.state === "suspended") aCtx.resume().catch(() => {});
+  ensureAudioContext();
   if(soundVoices[channel] !== null) fadeOutSoundVoice(soundVoices[channel]);
   return startSoundVoice(channel, wave, note, octave, duration, patch || SOUND_DEFAULT_PATCH);
 }
@@ -2856,6 +3094,9 @@ function resetSoundVoices() {
     soundChannelPatches[i] = cloneDefaultPatch();
   }
   soundPatchTableBase = -1;
+  stopAllPcmVoices();
+  sampleDirectoryBank = -1;
+  sampleDirectoryOffset = 0;
 }
 
 function nextExecute(time) {
@@ -4182,6 +4423,7 @@ document.getElementById("popup-close").addEventListener("click", () => {
   document.getElementById("main").style.display = "";
   clearTimeout(exeTimeout);
   toSync = false;
+  stopAllPcmVoices();
   closeMemoryViews(true);
   setRunState("ready");
 });
@@ -4204,6 +4446,7 @@ document.getElementById("emulate-stop").addEventListener("click", () => {
   } else {
     clearTimeout(exeTimeout);
     toSync = false;
+    stopAllPcmVoices();
     stopBtnElt.innerText = "Resume";
     setRunState("paused");
   }
@@ -4308,6 +4551,7 @@ const keyCode = {
         if (bits.length) {
           romImage = legacyBitsToRom(bits);
           clearTexPolyCache();
+          invalidateSampleCache();
         }
       }
       localStorage.removeItem("hdd");

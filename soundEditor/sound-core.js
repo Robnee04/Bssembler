@@ -26,7 +26,7 @@
 
   var CHANNEL_COLORS = ['#ffb86b', '#5da5ff', '#c792ea', '#ff6b9d', '#4fd6be'];
 
-  // Must stay in sync with the ARGs table in ../sketch.js (order defines opcodes).
+  // Must stay in sync with the ARGs table in ../src/ide/sketch.js (order defines opcodes).
   var ARGS = {
     'EXT': 0, 'SET': 2, 'CLR': 0, 'CPY': 2, 'ADD': 3, 'MLT': 3, 'INC': 1, 'JMP': 1,
     'BMP': -3, 'CLB': 0, 'OUT': 1, 'INP': 1, 'DLY': 1, 'IPT': 6, 'STR': 0, 'GET': 0,
@@ -45,6 +45,7 @@
     'HALT': 0, 'TEXPOLY': 4, 'TEXMESHDEF': 8, 'BILLB': 5, 'FOG': 5,
     'PATCH': 2, 'PTAB': 1,
     'COLDEF': 5, 'COLFLOOR': 9, 'COLCEIL': 9, 'COLWALL': 10,
+    'SMPTAB': 2, 'SMP': 3, 'SMPSTOP': 1,
   };
   var CMDS = Object.keys(ARGS);
 
@@ -1036,8 +1037,8 @@
     if (!compilerPromise) {
       compilerPromise = (async function () {
         if (!globalThis.ARGs) globalThis.ARGs = ARGS;
-        var parserMod = await import('../parser.js');
-        var codegenMod = await import('../codegen.js');
+        var parserMod = await import('../src/compiler/parser.js');
+        var codegenMod = await import('../src/compiler/codegen.js');
         return { Parser: parserMod.Parser, Bssemblygen: codegenMod.Bssemblygen };
       })();
       compilerPromise.catch(function () { compilerPromise = null; });

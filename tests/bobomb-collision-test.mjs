@@ -24,12 +24,12 @@ import {
   DEFAULT_ROM,
   RAM_BYTES,
   RUNTIME_RESERVE_BYTES,
-} from './tools/import-bobomb-map.mjs';
-import { assembleBscript } from './meshEditor/exporter.js';
+} from '../tools/import-bobomb-map.mjs';
+import { assembleBscript } from '../meshEditor/exporter.js';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const Collision = require(path.join(ROOT, 'collision.js'));
+const Collision = require(path.join(ROOT, 'src', 'engine', 'collision.js'));
 
 let checks = 0;
 const failures = [];

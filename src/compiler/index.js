@@ -4,7 +4,7 @@ import {
   initEditorIntelligence,
   notifyEditorCompile,
   notifyEditorAssembly,
-} from "./editor-intelligence.js";
+} from "../ide/editor-intelligence.js";
 
 const parser = new Parser();
 

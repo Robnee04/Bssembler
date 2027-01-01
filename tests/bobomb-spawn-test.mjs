@@ -34,8 +34,8 @@ import {
   SPAWN_HEADER_BYTES,
   SPAWN_RECORD_BYTES,
   SPAWN_RECORD_FIELDS,
-} from './tools/import-bobomb-map.mjs';
-import { assembleBscript } from './meshEditor/exporter.js';
+} from '../tools/import-bobomb-map.mjs';
+import { assembleBscript } from '../meshEditor/exporter.js';
 
 let checks = 0;
 const failures = [];
@@ -95,6 +95,7 @@ const EXPECTED_OUTPUT_FILES = Object.freeze([
   'bobomb_spawn_probe.bs',
   'bobomb_spawn_view.bs',
   'bobomb_spawn_markers.bs',
+  'bobomb_play.bs',
   'bobomb_map.bsrom',
   'bobomb_map.manifest.json',
 ]);
@@ -105,6 +106,7 @@ const EXPECTED_MANIFEST_FILES = Object.freeze({
   spawnProbeBs: 'bobomb_spawn_probe.bs',
   spawnViewBs: 'bobomb_spawn_view.bs',
   spawnMarkersBs: 'bobomb_spawn_markers.bs',
+  playBs: 'bobomb_play.bs',
   bsrom: 'bobomb_map.bsrom',
   manifest: 'bobomb_map.manifest.json',
 });
@@ -115,6 +117,7 @@ const EXPECTED_PATHS_FILES = Object.freeze({
   spawnProbeBs: 'bobomb_spawn_probe.bs',
   spawnViewBs: 'bobomb_spawn_view.bs',
   spawnMarkersBs: 'bobomb_spawn_markers.bs',
+  playBs: 'bobomb_play.bs',
   bsrom: 'bobomb_map.bsrom',
   manifest: 'bobomb_map.manifest.json',
 });
@@ -814,8 +817,8 @@ async function main() {
     const probeText = textA['bobomb_collision_probe.bs'];
 
     // ------------------------------------------------------------ 1. determinism
-    eq(fs.readdirSync(outA).sort().join('\n'), [...EXPECTED_OUTPUT_FILES].sort().join('\n'), 'first run emits exactly the 8 expected files');
-    eq(fs.readdirSync(outB).sort().join('\n'), [...EXPECTED_OUTPUT_FILES].sort().join('\n'), 'second run emits exactly the 8 expected files');
+    eq(fs.readdirSync(outA).sort().join('\n'), [...EXPECTED_OUTPUT_FILES].sort().join('\n'), 'first run emits exactly the 9 expected files');
+    eq(fs.readdirSync(outB).sort().join('\n'), [...EXPECTED_OUTPUT_FILES].sort().join('\n'), 'second run emits exactly the 9 expected files');
     for (const f of EXPECTED_OUTPUT_FILES) {
       eq(Buffer.compare(fileA[f], fileB[f]), 0, `two runs produce byte-identical ${f}`);
     }
@@ -830,8 +833,8 @@ async function main() {
     // Returned values and path objects.
     eq(resA.outDir, path.resolve(outA), 'returned outDir resolves to requested dir');
     eq(resB.outDir, path.resolve(outB), 'second returned outDir resolves to requested dir');
-    eqJson(m.files, EXPECTED_MANIFEST_FILES, 'manifest.files lists all 8 outputs');
-    eq(Object.keys(m.files).length, 8, 'manifest.files has 8 entries');
+    eqJson(m.files, EXPECTED_MANIFEST_FILES, 'manifest.files lists all 9 outputs');
+    eq(Object.keys(m.files).length, 9, 'manifest.files has 9 entries');
     eqJson(Object.keys(resA.paths), Object.keys(EXPECTED_PATHS_FILES), 'returned paths keys');
     for (const [key, fname] of Object.entries(EXPECTED_PATHS_FILES)) {
       eq(resA.paths[key], path.join(resA.outDir, fname), `returned paths.${key} points at ${fname}`);

@@ -6,15 +6,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Bssembler documentation: Bscript guide, machine overview and complete instruction reference.">
   <title>Documentation — Bssembler</title>
-  <link rel="stylesheet" type="text/css" href="documentation.css">
+  <link rel="stylesheet" type="text/css" href="../styles/documentation.css">
   <script src="documentation.js" defer></script>
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="icon" type="image/x-icon" href="../../assets/favicon.ico">
 </head>
 <body id="top">
   <a class="skip-link" href="#content">Skip to content</a>
 
   <header class="doc-topbar">
-    <a class="doc-brand" href="./index.html" title="Open the Bssembler editor">
+    <a class="doc-brand" href="../../index.html" title="Open the Bssembler editor">
       <span class="brand-mark" aria-hidden="true">B</span>
       <span class="brand-name">Bssembler</span>
       <span class="brand-divider" aria-hidden="true"></span>
@@ -23,7 +23,7 @@
     <nav class="topbar-links" aria-label="Quick links">
       <a href="#introduction">Overview</a>
       <a href="#instruction-index">Instruction index</a>
-      <a class="topbar-primary" href="./index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
+      <a class="topbar-primary" href="../../index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
     </nav>
   </header>
 
@@ -139,7 +139,7 @@
         <h1>Documentation</h1>
         <p class="lede">Everything you need to write, read and debug Bscript programs for the Bssembler virtual machine: the programming model, focused guides for graphics, sound, text, timing and ROM, and a complete reference entry for every instruction.</p>
         <div class="hero-stats">
-          <div class="hero-stat"><strong>99</strong><span>active opcodes</span></div>
+          <div class="hero-stat"><strong>108</strong><span>active opcodes</span></div>
           <div class="hero-stat"><strong>256</strong><span>8-bit registers</span></div>
           <div class="hero-stat"><strong>16 MB</strong><span>banked ROM</span></div>
           <div class="hero-stat"><strong>256&times;256</strong><span>24-bit pixel screen</span></div>
@@ -147,7 +147,7 @@
         <div class="hero-actions">
           <a class="btn btn-primary" href="#bscript-basics">Start with Bscript</a>
           <a class="btn" href="#instruction-index">Browse instruction index</a>
-          <a class="btn" href="./index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
+          <a class="btn" href="../../index.html">Open editor <span aria-hidden="true">&nearr;</span></a>
         </div>
       </header>
 
@@ -200,15 +200,15 @@
               <tr><td><strong>ROM</strong></td><td>16 MB total: 256 banks &times; 64 KB (65536 bytes each). The active bank is selected by <code>ROMB</code>.</td></tr>
               <tr><td><strong>Screen</strong></td><td>256 &times; 256 pixels (65536 pixels), 24-bit RGB color. The framebuffer is persistent; programs clear it explicitly with <code>CLB</code>.</td></tr>
               <tr><td><strong>Color</strong></td><td>24-bit arbitrary color via <code>RGB</code>, or 16 fixed palette entries via <code>COL</code> (indices 0-15).</td></tr>
-              <tr><td><strong>Sound</strong></td><td>5 voices / channels with square, sawtooth, triangle, noise and sine waveforms, plus shared preset patches (ADSR envelope, volume, pulse width and optional wave override) selected with <code>PATCH</code>/<code>PTAB</code>, played through Web Audio.</td></tr>
+              <tr><td><strong>Sound</strong></td><td>5 synth channels with square, sawtooth, triangle, noise and sine waveforms, plus shared preset patches (ADSR envelope, volume, pulse width and optional wave override) selected with <code>PATCH</code>/<code>PTAB</code>; 4 dedicated PCM voices play ROM-resident BSMP v1 / IMA ADPCM samples with <code>SMPTAB</code>/<code>SMP</code>/<code>SMPSTOP</code>. Both paths route through Web Audio and the shared master limiter.</td></tr>
               <tr><td><strong>Input</strong></td><td>Keyboard key states, mouse position and buttons, and browser Gamepad API buttons/axes.</td></tr>
               <tr><td><strong>Timers</strong></td><td>A 16-bit millisecond counter (<code>TIME16</code>) and a 16-bit rendered-frame counter (<code>FRAME16</code>), both starting at 0 on reset/execute, advancing in real time or rendered frames, and wrapping at 65536 (about every 65.5 seconds for milliseconds and about every 18 minutes at 60 FPS for frames).</td></tr>
             </tbody>
           </table>
         </div>
         <div class="note">
-          <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments, channel patches, preset table address and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
-          <p>The visible canvas framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. The 3D mesh slots and the software 3D framebuffer/depth buffer and camera state <strong>are</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it.</p>
+          <p><strong>Reset and Execute:</strong> Reset/Execute reload the current contents of the Binary panel; they do <strong>not</strong> recompile the Bscript or Bssembly editors. Compile or reopen the emulator to apply source edits. RAM is resized to the panel&rsquo;s RAM-height default and zeroed, registers are zeroed, the binary is copied into RAM from address 0, the cursor returns to 0, ROM bank 0 is selected, font mode 0, sound voices/wave assignments, channel patches, preset table address, PCM sample voices, the selected sample directory and the OUT log are reset, and the panel defaults for overclock, target FPS and RAM height are applied. <code>TIME16</code> and <code>FRAME16</code> restart at 0.</p>
+          <p>The visible canvas framebuffer, current drawing color, position stack (<code>PSH</code>/<code>POP</code>) and keyboard/mouse state are <strong>not</strong> cleared. The 3D mesh slots and the software 3D framebuffer/depth buffer and camera state <strong>are</strong> cleared. ROM contents stay in the live emulator image; use the emulator&rsquo;s <strong>Import .bsrom</strong>/<strong>Export .bsrom</strong> controls to load or save it. Importing ROM or modifying it with <code>XPT16</code> discards cached decoded sample buffers; Reset/Execute alone keeps them cached.</p>
         </div>
       </section>
 
@@ -479,7 +479,7 @@ texpoly(2, 2048u16, 0u16, 0) ; 2 triangles at RAM 2048, texture 0, shade 0</code
           <code>TEX16</code> draws a 1-bit texture from RAM at any screen position. The <code>width * height</code> bits start at 16-bit RAM byte <code>address</code> and are read as one continuous row-major, MSB-first stream (bit <code>i</code> is bit <code>7 - (i % 8)</code> of <code>RAM[address + floor(i / 8)]</code>); rows are not padded to byte boundaries. 1 bits use the current drawing color and 0 bits are transparent, leaving existing screen pixels visible. Bits beyond the end of RAM read as 0. Zero width or height is ignored, and TEX16 is clipped at the right and bottom screen edges.
         </p>
         <div class="note">
-          <strong>Bitmap / asset editor:</strong> use the <a href="./bitmapDrawer/">Bitmap drawer</a> to design 1-bit <code>BMP</code>/<code>TEX16</code> bitmaps (continuous row-major MSB-first packing, with separate opaque-BMP and transparent-TEX16 previews), 16&times;16 4bpp <code>TXCOL</code> textures, and 1/2/4/8bpp power-of-two <code>TEXPOLY</code> textures up to 256&times;256 with an optional color-key index. It imports PNGs and TEXPOLY <code>.bsrom</code> blocks, and exports Bscript/Bssembly snippets, packed byte lists, <code>.bin</code> files, and <code>.bsrom</code> blocks.
+          <strong>Bitmap / asset editor:</strong> use the <a href="../../bitmapDrawer/">Bitmap drawer</a> to design 1-bit <code>BMP</code>/<code>TEX16</code> bitmaps (continuous row-major MSB-first packing, with separate opaque-BMP and transparent-TEX16 previews), 16&times;16 4bpp <code>TXCOL</code> textures, and 1/2/4/8bpp power-of-two <code>TEXPOLY</code> textures up to 256&times;256 with an optional color-key index. It imports PNGs and TEXPOLY <code>.bsrom</code> blocks, and exports Bscript/Bssembly snippets, packed byte lists, <code>.bin</code> files, and <code>.bsrom</code> blocks.
         </div>
 
         <h3 id="meshes">3D meshes</h3>
@@ -530,7 +530,7 @@ jmp(to:frame)</code></pre>
           <strong>Playable arena example:</strong> <code>examples/3d_arena_demo.bs</code> (generated by <code>tools/make-3d-arena-demo.mjs</code>) is <em>Sky Isle Arena</em>, a simplified Bomb-Omb-Battlefield-style 30 fps third-person level using <code>MESHDEF</code>/<code>SCENE</code>/<code>MESH</code>/<code>BILLB</code>/<code>FOG</code>/<code>MSHOW</code> and all 15 mesh slots. Four flat-shaded low-poly terrain sectors (each a 6&times;6-cell chunk of a 13&times;13 heightfield grid covering x,z in [-6, 6], with a flattened northern stone terrace) sit above a 4&times;4 checker water plane, alongside a cyan capsule player, billboard trees, rocks, crates, spiky purple enemies, gold gems, a striped jump pad, a checkpoint flag, and a stone/bronze exit arch. Trees and the checkpoint flag use <code>BILLB</code> camera-facing unlit billboards, the exit portal remains a spinning <code>MESH</code> quad, and <code>FOG</code> fades distant surfaces toward the sky color. <code>WASD</code> moves relative to the camera, <code>&larr;</code>/<code>&rarr;</code> orbit (including on the title card), <code>Space</code> starts and jumps, and <code>R</code> restarts. A live-preview title card leads into a 90-second timed run with decimal score, three waves of patrolling/chasing enemies (stompable while falling from above, otherwise damaging; 3 HP with invulnerability and respawn at the start or active checkpoint), a jump pad, one-shot checkpoint, 6 collectible gems and 2 bouncing crates. Collecting all 6 gems opens the exit portal; entering the arch wins with an <code>ISLAND CLEAR!</code> card and remaining-time score bonus, while timer 0 shows <code>TIME UP!</code>. The top HUD shows <code>C0/6 HP3 W1/3 F0</code> (gems, HP, wave, wave foes); the bottom line toggles between controls and <code>T090 S000 R:RST</code>, with dark banner cards for title, GO!, checkpoint, stomp, hurt, wave clears, gate open, win and time-up. Five-channel <code>WAVE</code>/<code>SNDC</code> effects cover start, jump/pad, gem, stomp, hurt, respawn, checkpoint, gate, wave clear, time-up and win. Static props are distance-culled at 8.0 world units, sectors use a conservative behind-camera dot-product test, and <code>R</code> resets level state, tables, cards, timer, score and waves without recompiling. Input, fixed-point math, physics, AI, triggers, audio calls and HUD all run in Bscript while the mesh renderer handles transforms and rasterization.
         </div>
         <div class="note">
-          <strong>Mesh Builder:</strong> open <a href="./meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model flat and textured meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms, perspective-correct textured sampling), validates winding, indices, UVs, textures, ROM-bank layout and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle/UV tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>TEXMESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code>/<code>texmeshdef</code> lines to paste into an existing program. Textured projects also export a <code>.bsrom</code> image that merges referenced <code>TEXPOLY</code> texture blocks per used bank; flat projects do not need a ROM image. Use the Textures tab to create or import PNG textures and quantize/edit their 1/2/4/8 bpp palettes, optional color-key transparent index, and bank/offset placement, and the UV tab to drag corners or triangles, nudge the selected corner or triangle with the arrow keys (Shift = 4 texels, Alt = &frac14; texel), undo/redo UV edits with Ctrl+Z / Ctrl+Y (or the UV buttons), transform UVs, and run planar/box/cylindrical/spherical projections. Projects can also be saved as <code>.bsmesh</code> (v2 includes textures and UV tables) or imported/exported as <code>.obj</code> (geometry plus <code>vt</code>/<code>f v/vt</code> UVs; OBJ UVs are normalized to the selected texture size, or 16&times;16 when no texture is selected).
+          <strong>Mesh Builder:</strong> open <a href="../../meshEditor/">Mesh builder</a> (also linked from the main page&rsquo;s Reference panel) to model flat and textured meshes visually. It previews the scene with the emulator&rsquo;s own renderer math (Q8.8 coordinates, winding and culling, flat lighting, camera and transforms, perspective-correct textured sampling), validates winding, indices, UVs, textures, ROM-bank layout and RAM footprint, and exports either a complete runnable Bscript program with the vertex/triangle/UV tables embedded after <code>EXT</code> and all <code>MESHDEF</code>/<code>TEXMESHDEF</code>/<code>SCENE</code>/<code>MESH</code> addresses computed, or a data blob plus <code>meshdef</code>/<code>texmeshdef</code> lines to paste into an existing program. Textured projects also export a <code>.bsrom</code> image that merges referenced <code>TEXPOLY</code> texture blocks per used bank; flat projects do not need a ROM image. Use the Textures tab to create or import PNG textures and quantize/edit their 1/2/4/8 bpp palettes, optional color-key transparent index, and bank/offset placement, and the UV tab to drag corners or triangles, nudge the selected corner or triangle with the arrow keys (Shift = 4 texels, Alt = &frac14; texel), undo/redo UV edits with Ctrl+Z / Ctrl+Y (or the UV buttons), transform UVs, and run planar/box/cylindrical/spherical projections. Projects can also be saved as <code>.bsmesh</code> (v2 includes textures and UV tables) or imported/exported as <code>.obj</code> (geometry plus <code>vt</code>/<code>f v/vt</code> UVs; OBJ UVs are normalized to the selected texture size, or 16&times;16 when no texture is selected).
         </div>
       </section>
 
@@ -624,11 +624,46 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
           The duration is measured in steps of 10 ms. Note 9 at octave 4 is A4 (440 Hz); each octave doubles the frequency and each note step is one semitone. The older <code>snd(wave, note, octave, duration)</code> instruction still works: it uses the channel matching the wave number and assigns that wave to it, so each wave keeps a single voice.
         </p>
         <pre><code>snd(4, 9, 4, 25) ; channel 4, sine: A4 for 250 ms</code></pre>
+        <h3 id="digital-samples">Digital samples (PCM voices)</h3>
+        <p>
+          Digital samples use four dedicated PCM voices, numbered 0-3, separate from the five synth channels. Synth music on channels 0-4 and PCM samples can play at the same time without stealing each other&rsquo;s voices. Sample payloads live in ROM and are addressed directly, so long clips do not consume RAM or depend on the active <code>ROMB</code> bank.
+        </p>
+        <p>
+          Samples use the <strong>BSMP v1</strong> directory format: an 8-byte header at the selected ROM bank and offset (ASCII magic <code>BSMP</code>, version <code>1</code>, header size <code>8</code>, and a 16-bit entry count up to 256), followed by 16-byte entries. Each entry stores a 24-bit absolute ROM payload address, encoded byte count, decoded frame count, 16-bit sample rate (8000-65535 Hz), codec byte, flags byte (bit 0 = whole-sample loop), and three reserved bytes. Codec <code>1</code> is IMA ADPCM, 4-bit mono (low nibble first, predictor/index reset at the start of each sample). Payloads may cross 64 KB bank boundaries.
+        </p>
+        <p>
+          <code>smptab(bank, offset)</code> selects the directory for subsequent <code>smp</code> calls without changing <code>ROMB</code>. <code>smp(voice, sampleId, volume)</code> starts a sample on a PCM voice; the sample&rsquo;s entry flag decides whether it plays once or loops the whole sample. Volume is 0-255 and combines with the UI Volume slider at trigger time (output gain is the UI volume multiplied by <code>volume / 255</code>). Triggering an active PCM voice fades the old sound out over about 10&nbsp;ms before starting the new one; <code>smpstop(voice)</code> fades a voice out over about 10&nbsp;ms. Invalid voices, missing or malformed directories, unknown sample IDs, and invalid records are ignored.
+        </p>
+        <p>
+          Decoded samples are cached per ROM revision: the first play decodes IMA ADPCM to an <code>AudioBuffer</code> and later triggers reuse it. Importing a <code>.bsrom</code> or writing ROM with <code>XPT16</code> clears the cache so changed bytes decode fresh. Reset/Execute fades and clears PCM voices and forgets the <code>SMPTAB</code> selection; Stop and closing the emulator popup also fade active PCM voices. PCM output runs through the same master limiter as synth notes. Synth channels, <code>WAVE</code>/<code>SNDC</code>/<code>PATCH</code>/<code>PTAB</code> behavior, and existing programs are unchanged.
+        </p>
+        <h4>Authoring walkthrough</h4>
+        <p>
+          Build a bank from uncompressed PCM 16-bit mono RIFF WAV files with the Node CLI (no package dependencies):
+        </p>
+        <pre><code>node tools/make-sample-bank.mjs --bank 3 --offset 64 \
+  --rate 16000 --normalize-db -1 \
+  --out samples.bsrom --manifest samples.bsmp.json \
+  --loop 1 lead.wav pad.wav blip.wav</code></pre>
+        <p>
+          Inputs are encoded in command-line order as sample IDs 0, 1, 2, and so on. The tool resamples to <code>--rate</code> with an anti-aliased windowed-sinc filter (use <code>--rate keep</code> to keep source rates within 8000-65535), optionally peak-normalizes each sample to the requested dBFS level without silently clipping, encodes IMA ADPCM, aligns each payload to 16 bytes after the directory (payloads may span banks), writes a sparse BSROM 1 image plus a JSON manifest, and prints the <code>smptab(bank, offset)</code> snippet to stdout. <code>--loop</code> takes zero-based sample IDs (comma-separated or repeatable) or <code>all</code>.
+        </p>
+        <p>
+          Import the generated <code>.bsrom</code> with the emulator&rsquo;s ROM Import button, then select the same directory and play:
+        </p>
+        <pre><code data-lang="bscript">smptab(3, 64)        ; matches the snippet printed by the CLI
+smp(0, 0, 255)       ; voice 0, sample 0 (lead.wav), full sample volume
+smp(1, 1, 140)       ; voice 1, sample 1 (pad.wav), looped by --loop 1
+; ... game loop ...
+smpstop(1)           ; fade voice 1 early</code></pre>
+        <p>
+          Complete working example: <code>examples/sample_player_demo.bs</code> with <code>examples/sample_player_demo.bsrom</code> (three synthetic 16 kHz samples at bank 3 offset 64; keys 1/2 trigger one-shots, 3/4 start/stop the loop, and Space stops all PCM voices). The manifest JSON records entry IDs, names, rates, frame/byte counts, absolute addresses, loop flags, and the snippet; the repository ships only synthetic example audio.
+        </p>
         <div class="note">
-          Sound starts through Web Audio when the first valid note plays. If the audio context is suspended, starting a valid note resumes it; ignored calls do not. The Volume slider sets the gain for voices started after you move it; notes already playing keep the volume they started with.
+          Sound starts through Web Audio when the first valid synth note or PCM sample plays. If the audio context is suspended, starting a valid sound resumes it; ignored calls do not. The Volume slider sets the gain for voices started after you move it; synth notes already playing keep the volume they started with, and PCM voices sample the slider at trigger time.
         </div>
         <p>
-          <strong>Sound Studio:</strong> open <a href="./soundEditor/">Sound studio</a> (also linked from the main page&rsquo;s Reference panel) to write tracker music and SFX banks for this five-voice hardware. The tracker has five channel columns, per-channel default waveforms, per-note waveform overrides, 10&nbsp;ms tick durations, patterns with an order list and loop, and an order/ring display so notes that outlast their row stay visible. The SFX Bank layers note events across channels with relative delays, gives each effect a priority (0&ndash;255, higher wins), warns when events share a channel and delay or steal a channel marked Music, and auditions through the same oscillator and noise math as the emulator. A shared Web Audio preview engine matches the emulator&rsquo;s note frequency (<code>440 &times; 2<sup>(octave-4)+(note-9)/12</sup></code>), waveform types, band-passed noise, retrigger fade and fixed-at-start volume, plus the shared preset patches (envelope, volume-level scaling and pulse-width duty).
+          <strong>Sound Studio:</strong> open <a href="../../soundEditor/">Sound studio</a> (also linked from the main page&rsquo;s Reference panel) to write tracker music and SFX banks for this five-voice hardware. The tracker has five channel columns, per-channel default waveforms, per-note waveform overrides, 10&nbsp;ms tick durations, patterns with an order list and loop, and an order/ring display so notes that outlast their row stay visible. The SFX Bank layers note events across channels with relative delays, gives each effect a priority (0&ndash;255, higher wins), warns when events share a channel and delay or steal a channel marked Music, and auditions through the same oscillator and noise math as the emulator. A shared Web Audio preview engine matches the emulator&rsquo;s note frequency (<code>440 &times; 2<sup>(octave-4)+(note-9)/12</sup></code>), waveform types, band-passed noise, retrigger fade and fixed-at-start volume, plus the shared preset patches (envelope, volume-level scaling and pulse-width duty).
         </p>
         <p>
           Sound Studio projects save as <code>.bssound.json</code> (and autosave in the browser). Projects without presets export the original byte-identical format using only the original instructions. Projects with presets add the shared 7-byte preset table to the end of packed data (1-byte count + 7 bytes per preset), emit <code>ptab</code> once at init, add a third patch-change mask byte per tracker row and a patch byte only on changed notes, and use 6-byte SFX events instead of 5:
@@ -651,7 +686,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
       <section id="sprite-studio" class="doc-section">
         <h2>Sprites, tilesets, tilemaps and levels</h2>
         <p>
-          <strong>Sprite &amp; Tile Studio:</strong> open <a href="./spriteEditor/">Sprite &amp; tile studio</a> (also linked from the main page&rsquo;s Reference panel) to author multi-frame sprites, palette-indexed tilesets, tilemaps and raycaster levels in one project. Projects autosave in the browser and save as <code>.bssprites.json</code>; <code>examples/sprite_demo.bssprites.json</code> is the built-in <em>Crystal Vault</em> demo (the 16&times;16 raycaster map and its 10 entities, plus a 4-frame spinning coin spritesheet and 10 tiles).
+          <strong>Sprite &amp; Tile Studio:</strong> open <a href="../../spriteEditor/">Sprite &amp; tile studio</a> (also linked from the main page&rsquo;s Reference panel) to author multi-frame sprites, palette-indexed tilesets, tilemaps and raycaster levels in one project. Projects autosave in the browser and save as <code>.bssprites.json</code>; <code>examples/sprite_demo.bssprites.json</code> is the built-in <em>Crystal Vault</em> demo (the 16&times;16 raycaster map and its 10 entities, plus a 4-frame spinning coin spritesheet and 10 tiles).
         </p>
         <ul>
           <li><strong>Sprites workspace:</strong> fixed-size frames at 1/2/4bpp on a shared 16-color palette, per-frame durations in milliseconds, animation sequences with repeat/loop and live preview, pixel tools (pencil, eraser, fill, line, rectangle, ellipse, picker), undo/redo and browser autosave. Frames are drawn with the same palette colors the emulator uses; 1bpp frames preview index 0 as transparent.</li>
@@ -662,7 +697,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
           <li><strong>Exports:</strong> every export produces a Bscript loader snippet (repeated <code>put16</code> + <code>inc16</code> with a <code>ramh16</code> call when needed), a <code>.bsrom</code> BSROM 1 block, a raw <code>.bin</code>, a variable/offset manifest and placement checks. Formats cover sprite sheet RAM tables, sprite TEXPOLY blocks, tileset RAM tables, tileset TEXPOLY blocks, tileset TXCOL blocks, tilemap data, and a raycaster-specific export (map bytes, 3-byte entity records, TXCOL wall blocks, Q8.8 spawn coordinates and address constants).</li>
           <li><strong>Loader notes:</strong> the repeated <code>put16</code> loader is itself machine code (about 8 bytes per data byte for direct literals, more when bytes are composed from nibbles to stay under the compiler&rsquo;s register limit), so choose a RAM base above your program plus loader code; the Checks panel warns when the base looks too low or the destination crosses 4 KB. Each snippet also includes a compact commented <code>romb</code>/<code>ipt16</code> ROM-copy loader alternative for the generated .bsrom.</li>
           <li><strong>Raycaster export:</strong> keeps the exact shapes used by <code>examples/raycaster.bs</code>: 16&times;16 tile-index map bytes, 3-byte entity records (x16, y16, type), one 176-byte TXCOL block per tile marked Wall, and spawn constants <code>px</code>/<code>py</code>/<code>pang</code> (Q8.8 and heading byte). Tile 9 &ldquo;Exit Door&rdquo; is flagged as a wall/door tile in the demo. The manifest lists every wall texture slot and address.</li>
-          <li><strong>Round-tripping:</strong> &ldquo;Open frame/tile in Bitmap Drawer&rdquo; hands the current pixels to <a href="./bitmapDrawer/">Bitmap Drawer</a> (1bpp opens in BMP/TEX16 mode, 16&times;16 4bpp opens in TXCOL mode, other power-of-two 2/4bpp opens in TEXPOLY mode). &ldquo;Send .bsrom to ROM Editor&rdquo; opens the generated ROM block in <a href="./romEditor/">ROM Editor</a>. Both handoffs use a one-shot browser localStorage key and consume it on load.</li>
+          <li><strong>Round-tripping:</strong> &ldquo;Open frame/tile in Bitmap Drawer&rdquo; hands the current pixels to <a href="../../bitmapDrawer/">Bitmap Drawer</a> (1bpp opens in BMP/TEX16 mode, 16&times;16 4bpp opens in TXCOL mode, other power-of-two 2/4bpp opens in TEXPOLY mode). &ldquo;Send .bsrom to ROM Editor&rdquo; opens the generated ROM block in <a href="../../romEditor/">ROM Editor</a>. Both handoffs use a one-shot browser localStorage key and consume it on load.</li>
         </ul>
         <p>
           New exports use only existing instructions (<code>put16</code>, <code>inc16</code>, <code>ramh16</code>, <code>romb</code>, <code>ipt16</code>, <code>ret16</code>, <code>tex16</code>, <code>txcol</code>, <code>texpoly</code>) and require no new opcodes or VM changes. The file format is plain JSON and is never executed when imported.
@@ -672,7 +707,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
       <section id="data-packer" class="doc-section">
         <h2>Data packer and address manifest</h2>
         <p>
-          <strong>Data Packer &amp; Manifest Studio:</strong> open <a href="./dataPacker/">Data Packer</a> to turn strings, numbers, palettes, vertices, entity records, lookup tables and raw bytes into Bscript <code>put16</code> loaders, BSROM payloads and named address manifests. Projects autosave in the browser and save as <code>.bspack.json</code>; <code>examples/data_demo.bspack.json</code> is a ready-made demo with nine tables covering every table type and both RAM and ROM placements.
+          <strong>Data Packer &amp; Manifest Studio:</strong> open <a href="../../dataPacker/">Data Packer</a> to turn strings, numbers, palettes, vertices, entity records, lookup tables and raw bytes into Bscript <code>put16</code> loaders, BSROM payloads and named address manifests. Projects autosave in the browser and save as <code>.bspack.json</code>; <code>examples/data_demo.bspack.json</code> is a ready-made demo with nine tables covering every table type and both RAM and ROM placements.
         </p>
         <ul>
           <li><strong>Data Builder:</strong> add, duplicate, reorder and edit named tables. Supported types include UTF-8/ASCII strings, byte arrays, little-endian <code>u16</code> arrays, 16-color palettes (48 bytes), vertex tables, entity records, lookup tables and raw hex/bytes. Each table has a label, type-specific values/rows, alignment, placement mode (RAM via the <code>put16</code> loader or ROM payload), and optional ROM bank/offset.</li>
@@ -705,7 +740,7 @@ sndc(3, 24, 7, 5) ; channel 3: high noise burst, 50 ms</code></pre>
       <section id="test-lab" class="doc-section">
         <h2>Testing, input replay, snapshots and capture</h2>
         <p>
-          <strong>Test &amp; Capture Lab:</strong> open <a href="./testLab/">Test Lab</a> for deterministic regression tests, input recording/replay, RAM/register/ROM snapshots with diffing, time-travel stepping, and screenshot or animated GIF capture. It drives the real compiler, assembler and emulator inside an isolated same-origin app frame with a virtual clock and seeded random numbers, so tests are repeatable and never modify your main editor tab or its storage. See <code>MD/tooling/TEST_LAB.md</code> for schemas, fixture formats and harness API details.
+          <strong>Test &amp; Capture Lab:</strong> open <a href="../../testLab/">Test Lab</a> for deterministic regression tests, input recording/replay, RAM/register/ROM snapshots with diffing, time-travel stepping, and screenshot or animated GIF capture. It drives the real compiler, assembler and emulator inside an isolated same-origin app frame with a virtual clock and seeded random numbers, so tests are repeatable and never modify your main editor tab or its storage. See <code>MD/tooling/TEST_LAB.md</code> for schemas, fixture formats and harness API details.
         </p>
         <ul>
           <li><strong>Regression Runner:</strong> the bundled manifest (<code>testLab/manifest.json</code>) contains deterministic cases with expected screen hashes, logs, cursors and memory/register/ROM hashes. Run all or selected cases, add local <code>.bs</code> cases, inspect pass/fail field-level diffs, and save, load or update expectations as <code>.bsregress.json</code>.</li>
@@ -806,14 +841,14 @@ BANK 2 128
           <li>Legacy bit-text ROM files containing only <code>0</code>/<code>1</code> bits and whitespace (no comment lines) are still accepted. Import replaces the whole ROM image, loads the bits into bank 0, zeroes the other banks, and selects bank 0.</li>
         </ul>
         <p>
-          The standalone <a href="./romEditor/">ROM editor</a> edits the full 16 MB banked ROM (256 banks &times; 64 KB): it imports, merges, and exports <code>BSROM 1</code> files (plus legacy bit-text files), imports raw bytes, provides paged hex/ASCII editing with selection, fill, search, copy/paste and undo/redo, scans and previews <code>TEXPOLY</code> textures (and inspects 176-byte <code>TXCOL</code> blocks), validates texture headers, and copies <code>romb</code>/<code>ipt16</code>/<code>xpt16</code> snippets.
+          The standalone <a href="../../romEditor/">ROM editor</a> edits the full 16 MB banked ROM (256 banks &times; 64 KB): it imports, merges, and exports <code>BSROM 1</code> files (plus legacy bit-text files), imports raw bytes, provides paged hex/ASCII editing with selection, fill, search, copy/paste and undo/redo, scans and previews <code>TEXPOLY</code> textures (and inspects 176-byte <code>TXCOL</code> blocks), validates texture headers, and copies <code>romb</code>/<code>ipt16</code>/<code>xpt16</code> snippets.
         </p>
       </section>
 
       <section id="instruction-index" class="doc-section">
         <h2>Instruction index</h2>
         <p>
-          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (99 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
+          Select an instruction name to jump straight to its reference entry. The first nine groups cover every active opcode (108 in total) plus the <code>LOC</code> assembler directive; the final group lists deprecated legacy opcodes for completeness.
         </p>
         <div class="op-index-grid">
       <section class="op-index-group">
@@ -845,8 +880,8 @@ BANK 2 128
         <ul><li><a href="#op-romb">ROMB</a></li><li><a href="#op-ipt16">IPT16</a></li><li><a href="#op-xpt16">XPT16</a></li></ul>
       </section>
       <section class="op-index-group">
-        <h3>Sound <span>5 entries</span></h3>
-        <ul><li><a href="#op-wave">WAVE</a></li><li><a href="#op-sndc">SNDC</a></li><li><a href="#op-snd">SND</a></li><li><a href="#op-patch">PATCH</a></li><li><a href="#op-ptab">PTAB</a></li></ul>
+        <h3>Sound <span>8 entries</span></h3>
+        <ul><li><a href="#op-wave">WAVE</a></li><li><a href="#op-sndc">SNDC</a></li><li><a href="#op-patch">PATCH</a></li><li><a href="#op-ptab">PTAB</a></li><li><a href="#op-smptab">SMPTAB</a></li><li><a href="#op-smp">SMP</a></li><li><a href="#op-smpstop">SMPSTOP</a></li><li><a href="#op-snd">SND</a></li></ul>
       </section>
       <section class="op-index-group">
         <h3>Output <span>2 entries</span></h3>
@@ -1518,7 +1553,7 @@ out(x) ; -&gt; 255</code></pre>
     <section class="op-group" id="ref-flow">
       <div class="op-group-heading">
         <h3>Control flow</h3>
-        <span class="op-group-count">11 entries</span>
+        <span class="op-group-count">12 entries</span>
       </div>
       <article class="op-card" id="op-loc">
         <div class="op-card-head">
@@ -2499,7 +2534,7 @@ xpt16(1024u16, 0u16, 256u16) ; RAM 1024..1279 -&gt; bank 0 bytes 0..255</code></
     <section class="op-group" id="ref-sound">
       <div class="op-group-heading">
         <h3>Sound</h3>
-        <span class="op-group-count">3 entries</span>
+        <span class="op-group-count">8 entries</span>
       </div>
       <article class="op-card" id="op-wave">
         <div class="op-card-head">
@@ -2564,6 +2599,52 @@ patch(1, 0) ; back to built-in default</code></pre>
 ; 7 record bytes at 513..519: wave, A, D, S, R, vol, PW
 ptab(512u16)
 patch(0, 1)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-smptab">
+        <div class="op-card-head">
+          <h4><code class="op-name">SMPTAB</code></h4>
+          <span class="op-meta">Opcode 112 &middot; 2 operands</span>
+        </div>
+        <p>Selects the BSMP v1 sample directory used by <code>SMP</code> at byte offset <code>offset</code> in ROM <code>bank</code> (0-255). The bank is explicit and independent of <code>ROMB</code>; <code>SMPTAB</code> does not change the active ROM bank. The directory is parsed and validated when <code>SMP</code> plays a sample, so an invalid or missing table causes plays to be ignored until a valid directory is selected.</p>
+        <p>The directory starts with an 8-byte header (<code>BSMP</code>, version 1, header size 8, and a 16-bit little-endian entry count up to 256), followed by 16-byte entries. Each entry stores a 24-bit absolute payload address, 24-bit encoded byte count, 24-bit decoded frame count, 16-bit sample rate (8000-65535 Hz), codec byte (<code>1</code> = IMA ADPCM 4-bit mono), flags byte (bit 0 = whole-sample loop; bits 1-7 reserved), and 3 reserved bytes. The directory must fit in its 64 KB bank; payloads may span banks.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>smptab(bank, offset)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SMPTAB bank offset</code></dd></div>
+        </dl>
+        <p class="op-note"><code>bank</code> is a byte operand. <code>offset</code> is a 16-bit operand: in Bscript, plain numeric literals are auto-converted to <code>u16</code> and <code>u16</code> variables or suffixed literals work; in Bssembly, <code>offset</code> names the low register of a register pair, so the encoded instruction is 3 bytes (opcode, bank register, offset register). Reset/Execute clears the selection. The sample-bank authoring CLI prints the exact <code>smptab(bank, offset)</code> call for a generated bank.</p>
+        <pre><code data-lang="bscript">smptab(3, 64) ; directory in bank 3 at offset 64 (independent of ROMB)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-smp">
+        <div class="op-card-head">
+          <h4><code class="op-name">SMP</code></h4>
+          <span class="op-meta">Opcode 113 &middot; 3 operands</span>
+        </div>
+        <p>Starts sample <code>sampleId</code> (0-255) from the BSMP directory selected by <code>SMPTAB</code> on PCM voice 0-3. <code>volume</code> is 0-255; output gain is the UI Volume multiplied by <code>volume / 255</code>, sampled when the sample is triggered. The entry&rsquo;s loop flag selects one-shot or whole-sample looping. Retriggering an active voice fades the old sound out over about 10&nbsp;ms and starts the new one after the fade. Invalid voice numbers, a missing or malformed directory, unknown sample IDs, and decode or audio-context failures are ignored.</p>
+        <p>PCM voices are separate from the five <code>WAVE</code>/<code>SNDC</code> synth channels and share the existing master limiter and master output. The first play decodes IMA ADPCM to an <code>AudioBuffer</code>; later triggers reuse the cached decoded buffer for the same ROM contents.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>smp(voice, sampleId, volume)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SMP voice sampleId volume</code></dd></div>
+        </dl>
+        <p class="op-note">All three operands are byte register operands. Reset/Execute fades and clears PCM voices and clears the <code>SMPTAB</code> selection; Stop and closing the emulator popup also fade active PCM voices. Importing a <code>.bsrom</code> or writing ROM with <code>XPT16</code> clears the decoded sample cache. Loops run from frame 0 to the end of the sample.</p>
+        <pre><code data-lang="bscript">smptab(3, 64)
+smp(0, 0, 255) ; voice 0, sample 0, full volume
+smp(1, 1, 140) ; voice 1, sample 1, quieter (loops if flagged)</code></pre>
+      </article>
+
+      <article class="op-card" id="op-smpstop">
+        <div class="op-card-head">
+          <h4><code class="op-name">SMPSTOP</code></h4>
+          <span class="op-meta">Opcode 114 &middot; 1 operand</span>
+        </div>
+        <p>Fades out and clears PCM voice 0-3 over about 10&nbsp;ms. Invalid voice numbers and idle voices are ignored without creating audio nodes. Reset/Execute, Stop, and closing the emulator popup also fade active PCM voices; Reset/Execute additionally clears the <code>SMPTAB</code> selection. Synth channels keep their existing behavior.</p>
+        <dl class="op-signatures">
+          <div><dt>Bscript</dt><dd><code>smpstop(voice)</code></dd></div>
+          <div><dt>Bssembly</dt><dd><code>SMPSTOP voice</code></dd></div>
+        </dl>
+        <p class="op-note"><code>voice</code> is a byte register operand (0-3).</p>
+        <pre><code data-lang="bscript">smpstop(1) ; fade out PCM voice 1</code></pre>
       </article>
 
       <article class="op-card" id="op-snd">
@@ -2716,7 +2797,7 @@ out16(x) ; logs 1000</code></pre>
 
       <footer class="doc-footer">
         <span>Bssembler documentation &middot; Bscript and the 256&times;256 virtual machine</span>
-        <span><a href="#top">&uarr; Back to top</a> &middot; <a href="./index.html">Open editor</a></span>
+        <span><a href="#top">&uarr; Back to top</a> &middot; <a href="../../index.html">Open editor</a></span>
       </footer>
     </main>
   </div>

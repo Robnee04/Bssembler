@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1c36"/><stop offset="1" stop-color="#080a16"/></linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#ffffff" stroke-opacity=".06"/></pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#bg)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  <rect x="0" y="0" width="320" height="42" fill="#0c1b2c"/>
+  <rect x="0" y="42" width="320" height="2" fill="#5ab0ff"/>
+  <text x="12" y="21" fill="#f3f8ff" font-family="Consolas,monospace" font-size="14" font-weight="bold">DIGITAL SAMPLE PLAYER</text>
+  <text x="12" y="35" fill="#9fc0dc" font-family="Consolas,monospace" font-size="9">BSMP V1 · IMA ADPCM · 4 PCM VOICES</text>
+
+  <g font-family="Consolas,monospace" font-size="8" fill="#9fc0dc">
+    <text x="18" y="58">ROM BANK 3 · OFFSET 64 · SMPTAB/SMP/SMPSTOP</text>
+  </g>
+
+  <rect x="18" y="70" width="60" height="78" rx="4" fill="#12233d" stroke="#294d7a"/>
+  <rect x="90" y="70" width="60" height="78" rx="4" fill="#12233d" stroke="#294d7a"/>
+  <rect x="162" y="70" width="60" height="78" rx="4" fill="#12233d" stroke="#294d7a"/>
+  <rect x="234" y="70" width="60" height="78" rx="4" fill="#12233d" stroke="#294d7a"/>
+  <rect x="24" y="94" width="48" height="46" rx="2" fill="#5ab9ff"/>
+  <rect x="96" y="82" width="48" height="58" rx="2" fill="#ffc85a"/>
+  <rect x="168" y="104" width="48" height="36" rx="2" fill="#ff6eaa"/>
+  <rect x="240" y="112" width="48" height="28" rx="2" fill="#6ee1a0"/>
+  <text x="24" y="162" fill="#dbe9f7" font-family="Consolas,monospace" font-size="8">V0 LEAD</text>
+  <text x="96" y="162" fill="#dbe9f7" font-family="Consolas,monospace" font-size="8">V1 LOOP</text>
+  <text x="168" y="162" fill="#dbe9f7" font-family="Consolas,monospace" font-size="8">V2 BLIP</text>
+  <text x="240" y="162" fill="#dbe9f7" font-family="Consolas,monospace" font-size="8">V3 FREE</text>
+
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+</svg>

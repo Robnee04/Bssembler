@@ -6,8 +6,8 @@
 // BMP opcode/width/height (4 bytes total after the EXT opcode? see below).
 //
 // To make the generated standalone program work out of the box, its exact
-// machine size is computed with the real Bscript compiler (../parser.js and
-// ../codegen.js) plus a port of the assembler from sketch.js. The first pass
+// machine size is computed with the real Bscript compiler (../src/compiler/parser.js and
+// ../src/compiler/codegen.js) plus a port of the assembler from sketch.js. The first pass
 // measures where the embedded blob lands; the second pass writes that address
 // into the MESHDEF constants and the result is verified byte-for-byte.
 
@@ -16,7 +16,7 @@ import {
   VERT_BYTES, TRI_BYTES, UV_BYTES, MIN_COORD, MAX_COORD,
 } from "./core.js";
 
-// Must stay in sync with the ARGs table in ../sketch.js (order defines the
+// Must stay in sync with the ARGs table in ../src/ide/sketch.js (order defines the
 // opcode numbers used by the assembler).
 export const ARGS = {
   'EXT': 0, 'SET': 2, 'CLR': 0, 'CPY': 2, 'ADD': 3, 'MLT': 3, 'INC': 1, 'JMP': 1,
@@ -47,7 +47,7 @@ function hex2bin(hex) {
   return (parseInt(hex, 16).toString(2)).padStart(8, '0');
 }
 
-// Port of String.prototype.replaceP + bssembly() from ../sketch.js.
+// Port of String.prototype.replaceP + bssembly() from ../src/ide/sketch.js.
 function replaceP(str, regex, callback) {
   const arr = str.split(/\s/);
   for (let i = 0; i < arr.length; i++) arr[i] = arr[i].replace(regex, callback);
@@ -128,8 +128,8 @@ function loadCompiler() {
   if (!compilerPromise) {
     compilerPromise = (async () => {
       if (!globalThis.ARGs) globalThis.ARGs = ARGS;
-      const parserMod = await import("../parser.js");
-      const codegenMod = await import("../codegen.js");
+      const parserMod = await import("../src/compiler/parser.js");
+      const codegenMod = await import("../src/compiler/codegen.js");
       return { Parser: parserMod.Parser, Bssemblygen: codegenMod.Bssemblygen };
     })();
   }

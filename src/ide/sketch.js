@@ -868,9 +868,9 @@ async function saveFileAs(fileData) {
 const registerServiceWorker = async () => {
   if ("serviceWorker" in navigator) {
     try {
-      const registration = await navigator.serviceWorker.register("./sw.js", {
-        scope: "/askplays/JavaScript/Bssembler/",
-      });
+      // Default scope is the directory containing sw.js, so this works both at
+      // the local server root and when hosted under a deployment subpath.
+      const registration = await navigator.serviceWorker.register("./sw.js");
       if (registration.installing) {
         console.log("Service worker installing");
       } else if (registration.waiting) {
@@ -998,6 +998,9 @@ const ARGs = {
   'COLFLOOR': 9,
   'COLCEIL': 9,
   'COLWALL': 10,
+  'SMPTAB': 2,
+  'SMP': 3,
+  'SMPSTOP': 1,
 }
 
 const CMDs = Object.keys(ARGs);

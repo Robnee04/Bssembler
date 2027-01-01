@@ -3,7 +3,7 @@
  *
  * Runs all headless core suites sequentially, then checks that bundled
  * templates/examples compile and that the service-worker precache manifest is
- * internally consistent and covers the root shell assets.
+ * internally consistent and covers the app shell assets.
  *
  * Usage: node tools/run-all-tests.js
  */
@@ -13,21 +13,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
+const { checkLinks } = require('./check-links.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const SUITE_TIMEOUT_MS = 180000;
 
 const SUITES = [
   { name: 'Sound Studio', script: 'soundEditor/test-core.js' },
-  { name: 'Project workflow', script: 'project-workflow-test.js' },
+  { name: 'Project workflow', script: 'tests/project-workflow-test.js' },
   { name: 'Sprite & Tile Studio', script: 'spriteEditor/test-core.js' },
   { name: 'Data Packer', script: 'dataPacker/test-core.js' },
-  { name: 'Asset formats', script: 'asset-formats-test.js' },
-  { name: 'Bob-omb map', script: 'bobomb-map-test.mjs' },
-  { name: 'Bob-omb collision', script: 'bobomb-collision-test.mjs' },
-  { name: 'Bob-omb spawn', script: 'bobomb-spawn-test.mjs' },
+  { name: 'Asset formats', script: 'tests/asset-formats-test.js' },
+  { name: 'Sample core', script: 'tests/sample-core-test.js' },
+  { name: 'Sample instructions', script: 'tests/sample-instruction-test.js' },
+  { name: 'Sample playback', script: 'tests/sample-playback-test.js' },
+  { name: 'Sample bank', script: 'tests/sample-bank-test.mjs' },
+  { name: 'Bob-omb map', script: 'tests/bobomb-map-test.mjs' },
+  { name: 'Bob-omb collision', script: 'tests/bobomb-collision-test.mjs' },
+  { name: 'Bob-omb spawn', script: 'tests/bobomb-spawn-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
-  { name: 'Editor intelligence', script: 'editor-intelligence-test.js' },
+  { name: 'Editor intelligence', script: 'tests/editor-intelligence-test.js' },
 ];
 
 function formatDuration(ms) {
@@ -219,24 +224,36 @@ async function checkServiceWorker() {
   ok(/^v\d+$/.test(cacheName), `sw.js cache name must be versioned as v<number> (found: ${cacheName})`);
 
   let installHandler = null;
+  let activateHandler = null;
   let fetchHandler = null;
   let precached = null;
+  let cachedResponse;
   const openedCaches = [];
+  const deletedCaches = [];
+  const runtimePuts = [];
+  const networkResponse = { ok: true, type: 'basic', status: 200, clone() { return this; } };
 
   const cacheStub = {
     async addAll(resources) {
       precached = Array.from(resources);
     },
-    async put() {},
+    async put(request, response) {
+      runtimePuts.push({ request, response });
+    },
     async match() {
-      return undefined;
+      return cachedResponse;
     },
   };
   const sandbox = {
     self: {
       addEventListener(type, handler) {
         if (type === 'install') installHandler = handler;
+        if (type === 'activate') activateHandler = handler;
         if (type === 'fetch') fetchHandler = handler;
+      },
+      skipWaiting() {},
+      clients: {
+        async claim() {},
       },
     },
     caches: {
@@ -245,10 +262,17 @@ async function checkServiceWorker() {
         return cacheStub;
       },
       async match() {
-        return undefined;
+        return cachedResponse;
+      },
+      async keys() {
+        return [cacheName, 'v0-stale'];
+      },
+      async delete(name) {
+        deletedCaches.push(name);
+        return true;
       },
     },
-    fetch: async () => ({}),
+    fetch: async () => networkResponse,
     console: { log() {}, warn() {}, error() {} },
   };
 
@@ -260,6 +284,7 @@ async function checkServiceWorker() {
   }
 
   ok(typeof installHandler === 'function', 'sw.js registers an install handler');
+  ok(typeof activateHandler === 'function', 'sw.js registers an activate handler');
   ok(typeof fetchHandler === 'function', 'sw.js registers a fetch handler');
 
   if (typeof installHandler === 'function') {
@@ -274,6 +299,22 @@ async function checkServiceWorker() {
     } catch (error) {
       failures.push(`sw.js: install handler failed: ${error.message}`);
     }
+  }
+
+  if (typeof activateHandler === 'function') {
+    const waits = [];
+    try {
+      activateHandler({
+        waitUntil(promise) {
+          waits.push(promise);
+        },
+      });
+      await Promise.all(waits);
+    } catch (error) {
+      failures.push(`sw.js: activate handler failed: ${error.message}`);
+    }
+    ok(deletedCaches.includes('v0-stale'), 'sw.js activate handler deletes stale cache versions');
+    ok(!deletedCaches.includes(cacheName), 'sw.js activate handler keeps the current cache');
   }
 
   ok(Array.isArray(precached), 'sw.js install handler precaches a resource list');
@@ -312,10 +353,10 @@ async function checkServiceWorker() {
       if (resource !== './') precachedNorm.add('./' + relativePath.replace(/\\/g, '/'));
     }
 
-    // Root shell pages must not reference local scripts/styles that are absent
+    // Shell pages must not reference local scripts/styles that are absent
     // from the install-time cache (runtime cache-first would miss them offline
     // after a fresh install).
-    const shellPages = ['index.html', 'memory.html', 'documentation.html'];
+    const shellPages = ['index.html', 'src/pages/memory.html', 'src/pages/documentation.html'];
     for (const page of shellPages) {
       let html = '';
       try {
@@ -327,14 +368,79 @@ async function checkServiceWorker() {
       const refs = new Set();
       for (const match of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) refs.add(match[1]);
       for (const match of html.matchAll(/<link\b[^>]*\bhref\s*=\s*["']([^"']+)["']/gi)) refs.add(match[1]);
+      const pageDir = path.posix.dirname(page);
       for (const ref of refs) {
         if (/^(?:[a-z]+:)?\/\//i.test(ref) || /^(?:data:|#)/i.test(ref)) continue;
         const cleanRef = ref.split(/[?#]/)[0];
         if (!cleanRef || cleanRef.endsWith('/')) continue;
-        const normalizedRef = cleanRef.startsWith('./') ? cleanRef : './' + cleanRef.replace(/^\/+/, '');
+        const resolvedRef = cleanRef.startsWith('/')
+          ? cleanRef.slice(1)
+          : path.posix.normalize(path.posix.join(pageDir === '.' ? '' : pageDir, cleanRef));
+        const normalizedRef = './' + resolvedRef.replace(/^\.\//, '');
         ok(precachedNorm.has(normalizedRef), `sw.js precaches ${normalizedRef} referenced by ${page}`);
       }
     }
+  }
+
+  if (typeof fetchHandler === 'function') {
+    // Online GET: the network response wins over a stale cached copy and refreshes the cache.
+    cachedResponse = { ok: true, stale: true, clone() { return this; } };
+    let onlinePromise = null;
+    try {
+      fetchHandler({
+        request: { method: 'GET', url: 'http://127.0.0.1:8000/index.html' },
+        respondWith(promise) {
+          onlinePromise = promise;
+        },
+      });
+    } catch (error) {
+      failures.push(`sw.js: fetch handler threw for GET: ${error.message}`);
+    }
+    const onlineResponse = onlinePromise ? await onlinePromise : null;
+    ok(onlineResponse === networkResponse, 'sw.js fetch handler prefers the network response for GET requests');
+    ok(runtimePuts.length === 1, 'sw.js fetch handler refreshes the runtime cache from the network');
+
+    // Offline GET: fall back to the cached copy when the network fails.
+    sandbox.fetch = async () => {
+      throw new Error('offline');
+    };
+    cachedResponse = { ok: true, offline: true, clone() { return this; } };
+    let offlinePromise = null;
+    try {
+      fetchHandler({
+        request: { method: 'GET', url: 'http://127.0.0.1:8000/index.html' },
+        respondWith(promise) {
+          offlinePromise = promise;
+        },
+      });
+    } catch (error) {
+      failures.push(`sw.js: fetch handler threw for offline GET: ${error.message}`);
+    }
+    const offlineResponse = offlinePromise ? await offlinePromise : null;
+    ok(offlineResponse === cachedResponse, 'sw.js fetch handler falls back to the cache when offline');
+
+    // Non-GET requests are left to the browser.
+    let interceptedNonGet = false;
+    fetchHandler({
+      request: { method: 'POST' },
+      respondWith() {
+        interceptedNonGet = true;
+      },
+    });
+    ok(!interceptedNonGet, 'sw.js fetch handler ignores non-GET requests');
+  }
+
+  let sketchSource = '';
+  try {
+    sketchSource = fs.readFileSync(path.join(ROOT, 'src', 'ide', 'sketch.js'), 'utf8');
+  } catch (error) {
+    failures.push(`src/ide/sketch.js: ${error.message}`);
+  }
+  if (sketchSource) {
+    const registration = sketchSource.match(/navigator\.serviceWorker\.register\(([\s\S]{0,400}?)\);/);
+    ok(!!registration && registration[1].includes('./sw.js'), 'sketch.js registers ./sw.js');
+    ok(!!registration && !/\bscope\s*:/.test(registration[1]), 'sketch.js lets sw.js use its default relative scope');
+    ok(!/askplays/i.test(registration ? registration[0] : ''), 'sketch.js service worker registration does not hard-code a deployment path');
   }
 
   return { ok: failures.length === 0, failures, summary };
@@ -373,6 +479,7 @@ async function main() {
   const staticTasks = [
     { name: 'Templates & examples', run: checkTemplatesAndExamples },
     { name: 'Service worker cache', run: checkServiceWorker },
+    { name: 'Links & references', run: async () => checkLinks() },
   ];
 
   for (const task of staticTasks) {
@@ -391,6 +498,8 @@ async function main() {
         detail = `, ${result.summary.templates} templates, ${result.summary.examples} examples, ${result.summary.romImages} ROM images`;
       } else if (task.name === 'Service worker cache') {
         detail = `, cache ${result.summary.cacheName}, ${result.summary.assetCount} assets`;
+      } else if (task.name === 'Links & references') {
+        detail = `, ${result.summary.linksChecked} links in ${result.summary.markdownFiles} Markdown + ${result.summary.htmlFiles} HTML files, ${result.summary.manifestRefs} manifest refs`;
       }
       console.log(`PASS  ${task.name} (${formatDuration(durationMs)}${detail})`);
     } else {

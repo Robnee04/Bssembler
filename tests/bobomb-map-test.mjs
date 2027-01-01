@@ -34,9 +34,9 @@ import {
   RAM_BYTES,
   RUNTIME_RESERVE_BYTES,
   MAX_SLOTS,
-} from './tools/import-bobomb-map.mjs';
+} from '../tools/import-bobomb-map.mjs';
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const AssetCore = require(path.join(ROOT, 'bitmapDrawer', 'core.js'));
 
@@ -216,6 +216,7 @@ async function main() {
       spawnProbeBs: 'bobomb_spawn_probe.bs',
       spawnViewBs: 'bobomb_spawn_view.bs',
       spawnMarkersBs: 'bobomb_spawn_markers.bs',
+      playBs: 'bobomb_play.bs',
       bsrom: 'bobomb_map.bsrom',
       manifest: 'bobomb_map.manifest.json',
     }, 'manifest output files');

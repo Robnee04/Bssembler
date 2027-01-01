@@ -27,11 +27,17 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { assembleBscript } from '../meshEditor/exporter.js';
+import {
+  buildPlayProgram,
+  PLAYER_SLOT,
+  PLAYER_MESH_BYTES,
+  PLAY_PHYSICS_DEFAULTS,
+} from './bombomb-play-program.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const AssetCore = require(path.join(ROOT, 'bitmapDrawer', 'core.js'));
-const Collision = require(path.join(ROOT, 'collision.js'));
+const Collision = require(path.join(ROOT, 'src', 'engine', 'collision.js'));
 
 export const EXPECTED_ROM_SHA1 = '9bef1128717f958171a4afac3ed78ee2bb4e86ce';
 export const EXPECTED_ROM_SIZE = 8 * 1024 * 1024;
@@ -134,6 +140,44 @@ export const MARKER_CAMERA = Object.freeze({
   name: 'markers',
   x: 0, y: 12, z: 24,
   yaw: 128, pitch: 238, fov: 85,
+});
+
+// Stage 6 first playable vertical slice. The play program needs its own RAM
+// layout because its code is larger than the static/probe programs; legacy
+// Stage 3-5 outputs keep the frozen base addresses above.
+export const PLAY_BUMP_BYTES = 256;
+export const PLAY_COLLISION_DATASET_IDS = Object.freeze([0]);
+export const PLAY_CONTROLS = Object.freeze({
+  forward: 87,
+  back: 83,
+  strafeLeft: 65,
+  strafeRight: 68,
+  orbitLeft: 37,
+  orbitRight: 39,
+  jump: 32,
+  respawn: 82,
+  telemetry: 80,
+});
+export const PLAY_TELEMETRY_FIELDS = Object.freeze([
+  'xRaw', 'yRaw', 'zRaw', 'camYaw', 'onGround', 'vyRaw', 'respawns', 'groundHRaw',
+]);
+export const PLAYER_PLACEHOLDER_MESH = Object.freeze({
+  kind: 'billboard-quad',
+  slot: PLAYER_SLOT,
+  bytes: PLAYER_MESH_BYTES,
+  widthRaw: 48,
+  heightRaw: 80,
+  color: [230, 48, 48],
+  verticesRaw: Object.freeze([
+    Object.freeze([-24, 0, 8]),
+    Object.freeze([24, 0, 8]),
+    Object.freeze([24, 80, 8]),
+    Object.freeze([-24, 80, 8]),
+  ]),
+  triangles: Object.freeze([
+    Object.freeze([0, 1, 2]),
+    Object.freeze([0, 2, 3]),
+  ]),
 });
 
 // Fixed deterministic collision query probe cases (raw Q8.8 inputs).
@@ -3649,6 +3693,72 @@ export async function generateBobombMap(options = {}) {
     throw new Error(`RAM budget exceeded: ${requiredRamBytes} > ${RAM_BYTES} bytes`);
   }
 
+  // Stage 6 first playable vertical slice: a larger generated program with its
+  // own RAM layout (payload/collision/spawn are reloaded at higher addresses so
+  // the legacy Stage 3-5 scripts and frozen hashes stay unchanged).
+  const playCollisionSpecs = PLAY_COLLISION_DATASET_IDS.map((datasetId) => {
+    const ds = collisionDatasetsManifest.find((d) => d.id === datasetId);
+    if (!ds) throw new Error(`Missing play collision dataset id ${datasetId}`);
+    if (datasetId > 7) throw new Error(`Play collision dataset id ${datasetId} exceeds COLDEF slot 7`);
+    return { slot: datasetId, dataset: ds };
+  });
+  const playMapSlots = slotsManifest.filter((s) => s.model === MAP_MODEL);
+  const playBuildForBase = (playPayloadBase) => {
+    const playCollisionBase = align256(playPayloadBase + payload.length);
+    const playSpawnBase = align256(playCollisionBase + collisionPackage.length);
+    const playMeshBase = align256(playSpawnBase + spawnPackage.length);
+    const source = buildPlayProgram({
+      mapSlots: playMapSlots,
+      payloadBase: playPayloadBase,
+      collisionBase: playCollisionBase,
+      spawnBase: playSpawnBase,
+      payloadBytes: payload.length,
+      collisionBytes: collisionPackage.length,
+      spawnBytes: spawnPackage.length,
+      collisionSlots: playCollisionSpecs,
+      meshBase: playMeshBase,
+      skyColor,
+      fog: fogManifest,
+      spawnRecordIndex: 0,
+      physics: PLAY_PHYSICS_DEFAULTS,
+      debugTelemetry: true,
+    });
+    return { source, playCollisionBase, playSpawnBase, playMeshBase };
+  };
+  let playPayloadBase = 4096;
+  let playCollisionBase = 0;
+  let playSpawnBase = 0;
+  let playMeshBase = 0;
+  let playScript = '';
+  let playCompiled = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const built = playBuildForBase(playPayloadBase);
+    playScript = built.source;
+    playCollisionBase = built.playCollisionBase;
+    playSpawnBase = built.playSpawnBase;
+    playMeshBase = built.playMeshBase;
+    try { playCompiled = await assembleBscript(playScript); }
+    catch (err) { throw new Error('play script compile failed: ' + err.message); }
+    if (playCompiled.bytes.length <= playPayloadBase - PLAY_BUMP_BYTES) break;
+    playPayloadBase = align256(playCompiled.bytes.length + PLAY_BUMP_BYTES);
+  }
+  if (!playCompiled || playCompiled.bytes.length > playPayloadBase - PLAY_BUMP_BYTES) {
+    throw new Error('Could not place play program below its payload base');
+  }
+  const playRequiredBytes = playMeshBase + PLAYER_MESH_BYTES + RUNTIME_RESERVE_BYTES;
+  if (playRequiredBytes > RAM_BYTES) {
+    throw new Error(`Play RAM budget exceeded: ${playRequiredBytes} > ${RAM_BYTES} bytes`);
+  }
+  const playCollisionSlotsManifest = playCollisionSpecs.map((spec) => ({
+    slot: spec.slot,
+    datasetId: spec.dataset.id,
+    datasetName: spec.dataset.name,
+    vertexOffset: spec.dataset.vertexOffset,
+    triangleOffset: spec.dataset.triangleOffset,
+    vertexCount: spec.dataset.vertexCount,
+    triangleCount: spec.dataset.triangleCount,
+  }));
+
   // Build BSROM and outputs.
   const banks = new Map();
   banks.set(0, textureResult.bank0);
@@ -3709,6 +3819,7 @@ export async function generateBobombMap(options = {}) {
     spawnProbeBs: 'bobomb_spawn_probe.bs',
     spawnViewBs: 'bobomb_spawn_view.bs',
     spawnMarkersBs: 'bobomb_spawn_markers.bs',
+    playBs: 'bobomb_play.bs',
     bsrom: 'bobomb_map.bsrom',
     manifest: 'bobomb_map.manifest.json',
   };
@@ -3759,6 +3870,23 @@ export async function generateBobombMap(options = {}) {
       scriptBytes: Buffer.byteLength(markerScript, 'utf8'),
       sha256: sha256(markerScript),
       compiledSha256: sha256(markerCompiled.bytes),
+    },
+    play: {
+      file: outputFiles.playBs,
+      mode: 'first-playable-vertical-slice',
+      ramRows: RAM_ROWS,
+      ramBytes: RAM_BYTES,
+      payloadBase: playPayloadBase,
+      collisionBase: playCollisionBase,
+      spawnBase: playSpawnBase,
+      meshBase: playMeshBase,
+      playerSlot: PLAYER_SLOT,
+      meshBytes: PLAYER_MESH_BYTES,
+      collisionSlots: playCollisionSlotsManifest,
+      compiledBytes: playCompiled.bytes.length,
+      scriptBytes: Buffer.byteLength(playScript, 'utf8'),
+      sha256: sha256(playScript),
+      compiledSha256: sha256(playCompiled.bytes),
     },
   };
 
@@ -3906,12 +4034,20 @@ export async function generateBobombMap(options = {}) {
       spawnProbeProgramBytes: programs.spawnProbe.compiledBytes,
       spawnViewProgramBytes: programs.spawnView.compiledBytes,
       spawnMarkersProgramBytes: programs.spawnMarkers.compiledBytes,
+      playProgramBytes: programs.play.compiledBytes,
       payloadBase,
       payloadBytes,
       collisionBase,
       collisionBytes,
       spawnBase,
       spawnBytes,
+      playPayloadBase,
+      playCollisionBase,
+      playSpawnBase,
+      playMeshBase,
+      playRequiredBytes,
+      playHeadroomBytes: RAM_BYTES - playRequiredBytes,
+      playOk: playRequiredBytes <= RAM_BYTES,
       runtimeReserveBytes: RUNTIME_RESERVE_BYTES,
       requiredBytes: requiredRamBytes,
       headroomBytes: RAM_BYTES - requiredRamBytes,
@@ -4014,6 +4150,47 @@ export async function generateBobombMap(options = {}) {
         bytes: spawnBytes,
       },
     },
+    play: {
+      file: outputFiles.playBs,
+      program: 'programs.play',
+      mode: 'first-playable-vertical-slice',
+      bases: {
+        payloadBase: playPayloadBase,
+        collisionBase: playCollisionBase,
+        spawnBase: playSpawnBase,
+        meshBase: playMeshBase,
+      },
+      collisionSlots: playCollisionSlotsManifest,
+      player: {
+        placeholder: true,
+        ...PLAYER_PLACEHOLDER_MESH,
+      },
+      spawn: {
+        recordIndex: 0,
+        recordBase: playSpawnBase + SPAWN_HEADER_BYTES,
+        fields: { yaw: 1, x: 4, y: 6, z: 8 },
+        yawByte: worldPlacements.spawnRecord.yawByte,
+        positionRawQ88: worldPlacements.spawnRecord.positionRawQ88,
+      },
+      controls: { ...PLAY_CONTROLS },
+      physics: { ...PLAY_PHYSICS_DEFAULTS },
+      telemetry: {
+        key: PLAY_CONTROLS.telemetry,
+        count: PLAY_TELEMETRY_FIELDS.length,
+        fields: [...PLAY_TELEMETRY_FIELDS],
+      },
+      budget: {
+        programBytes: playCompiled.bytes.length,
+        payloadBase: playPayloadBase,
+        collisionBase: playCollisionBase,
+        spawnBase: playSpawnBase,
+        meshBase: playMeshBase,
+        runtimeReserveBytes: RUNTIME_RESERVE_BYTES,
+        requiredBytes: playRequiredBytes,
+        headroomBytes: RAM_BYTES - playRequiredBytes,
+        ok: playRequiredBytes <= RAM_BYTES,
+      },
+    },
     counts: {
       mapSlots: modelManifest.find((m) => m.name === MAP_MODEL).slots.length,
       propSlots: modelManifest.filter((m) => m.name !== MAP_MODEL).reduce((s, m) => s + m.slots.length, 0),
@@ -4035,6 +4212,7 @@ export async function generateBobombMap(options = {}) {
   const spawnProbeBsPath = path.join(outDir, outputFiles.spawnProbeBs);
   const spawnViewBsPath = path.join(outDir, outputFiles.spawnViewBs);
   const spawnMarkersBsPath = path.join(outDir, outputFiles.spawnMarkersBs);
+  const playBsPath = path.join(outDir, outputFiles.playBs);
   const bsromPath = path.join(outDir, outputFiles.bsrom);
   const manifestPath = path.join(outDir, outputFiles.manifest);
   fs.writeFileSync(bsromPath, bsromText, 'utf8');
@@ -4044,6 +4222,7 @@ export async function generateBobombMap(options = {}) {
   fs.writeFileSync(spawnProbeBsPath, spawnProbeScript, 'utf8');
   fs.writeFileSync(spawnViewBsPath, spawnViewScript, 'utf8');
   fs.writeFileSync(spawnMarkersBsPath, markerScript, 'utf8');
+  fs.writeFileSync(playBsPath, playScript, 'utf8');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   log('Bob-omb Battlefield map importer');
@@ -4056,6 +4235,7 @@ export async function generateBobombMap(options = {}) {
   log(`  collision: ${collisionBytes} bytes (bank 2), ${decodedCollision.datasetCount} datasets (${collisionTotals.sourceVertices} source vertices / ${collisionTotals.sourceTriangles} source triangles), sha256 ${manifest.collision.package.sha256.slice(0, 16)}...`);
   log(`  spawn: ${spawnBytes} bytes (bank 3), ${placementRecords.length} placements (${worldPlacements.crossChecks.categoryCounts.macro} macro, ${worldPlacements.crossChecks.categoryCounts.scripted} scripted, ${worldPlacements.crossChecks.categoryCounts.special} special, ${worldPlacements.crossChecks.categoryCounts.spawn} derived spawn), sha256 ${manifest.spawnTable.package.sha256.slice(0, 16)}...`);
   log(`  programs: overview ${programs.overview.compiledBytes}, spawn ${programs.spawn.compiledBytes}, collision probe ${programs.probe.compiledBytes}, spawn probe ${programs.spawnProbe.compiledBytes}, spawn view ${programs.spawnView.compiledBytes}, markers ${programs.spawnMarkers.compiledBytes} bytes; payload base ${payloadBase}, collision base ${collisionBase}, spawn base ${spawnBase}; required RAM ${requiredRamBytes}/${RAM_BYTES} (headroom ${RAM_BYTES - requiredRamBytes})`);
+  log(`  play: ${programs.play.compiledBytes} bytes; play bases payload ${playPayloadBase}, collision ${playCollisionBase}, spawn ${playSpawnBase}, mesh ${playMeshBase}; required RAM ${playRequiredBytes}/${RAM_BYTES} (headroom ${RAM_BYTES - playRequiredBytes}); collision slots ${playCollisionSlotsManifest.map((s) => `${s.slot}:${s.datasetName}`).join(', ')}`);
   log(`  output: ${outDir}`);
 
   return {
@@ -4066,6 +4246,7 @@ export async function generateBobombMap(options = {}) {
     spawnProbeScript,
     spawnViewScript,
     spawnMarkerScript: markerScript,
+    playScript,
     bsromText,
     payload,
     collisionPackage,
@@ -4079,6 +4260,7 @@ export async function generateBobombMap(options = {}) {
       spawnProbeBs: spawnProbeBsPath,
       spawnViewBs: spawnViewBsPath,
       spawnMarkersBs: spawnMarkersBsPath,
+      playBs: playBsPath,
       bsrom: bsromPath,
       manifest: manifestPath,
     },

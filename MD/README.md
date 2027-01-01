@@ -1,8 +1,8 @@
 # Bssembler Documentation Index
 
-All project Markdown documents live under `MD/`, grouped by category. The only
-exception is `AGENTS.md` at the repository root, which stays there because agent
-tooling loads it automatically.
+All project Markdown documents live under `MD/`, grouped by category. The root
+`README.md` is the public overview, and `AGENTS.md` stays at the repository root
+because agent tooling loads it automatically.
 
 Use this file as the entry point when looking for plans, specs, or tool guides.
 When adding, moving, or renaming a document, update its row here and fix any
@@ -23,8 +23,9 @@ references to the old path.
 | Document | Description |
 | --- | --- |
 | [`TEXTURED_MESH_PLAN.md`](engine/TEXTURED_MESH_PLAN.md) | Textured meshes + UV tools implementation plan for `MESH`/`MSHOW` and Mesh Builder. Status: Stages 0–5 complete. |
-| [`DIGITAL_SAMPLE_PLAYER_PLAN.md`](engine/DIGITAL_SAMPLE_PLAYER_PLAN.md) | ROM-resident digital sample playback plan: BSMP directory, IMA ADPCM 16 kHz, `SMPTAB`/`SMP`/`SMPSTOP`, WAV bank builder, tests and stages. Status: planned; implementation not started. |
+| [`DIGITAL_SAMPLE_PLAYER_PLAN.md`](engine/DIGITAL_SAMPLE_PLAYER_PLAN.md) | ROM-resident digital sample playback plan: BSMP directory, IMA ADPCM 16 kHz, `SMPTAB`/`SMP`/`SMPSTOP`, WAV bank builder, tests and stages. Status: implemented; Stages 0-5 complete, including documentation/reference updates, synthetic `examples/sample_player_demo`, full regression/benchmark/audio verification, and recorded deviations/timings. |
 | [`AUDIO_MUSIC_CONVERSION_HANDOFF.md`](engine/AUDIO_MUSIC_CONVERSION_HANDOFF.md) | Handoff brief for extracting SM64 audio/sequence data and converting game music into Bssembler Sound Studio projects: sources, temp artifacts, commands, generators, and sound constraints. |
+| [`3D_PLAN.txt`](engine/3D_PLAN.txt) | Legacy plain-text 3D rendering plan and milestone status notes for meshes, arena gameplay, audio, and benchmarks. |
 
 ### Game
 
@@ -54,3 +55,12 @@ the Markdown consolidation:
 | `TOOLING_ROADMAP.md` | `MD/tooling/TOOLING_ROADMAP.md` |
 | `bench/README.md` | `MD/tooling/BENCH.md` |
 | `testLab/README.md` | `MD/tooling/TEST_LAB.md` |
+| `3D_PLAN.txt` | `MD/engine/3D_PLAN.txt` |
+
+## Source layout
+
+Application code lives under `src/` (`compiler/`, `engine/`, `ide/`, `pages/`,
+`styles/`), shared static assets under `assets/`, and headless suites under
+`tests/`. Older plans may still refer to files by their former root names; see
+the repository layout table in [`README.md`](../README.md#repository-layout) for
+the current paths.

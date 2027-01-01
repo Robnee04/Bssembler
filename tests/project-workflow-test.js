@@ -1,12 +1,12 @@
 /* Headless checks for the Bssembler project workflow core.
- * Run with: node project-workflow-test.js
+ * Run with: node tests/project-workflow-test.js
  */
 'use strict';
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const core = require('./project-workflow-core.js');
+const core = require('../src/ide/project-workflow-core.js');
 
 function utf8Length(text) {
   return new TextEncoder().encode(text).length;
@@ -433,7 +433,7 @@ async function main() {
   // -------------------------------------------------------------------------
   // Repository data checks (gallery metadata and templates)
   // -------------------------------------------------------------------------
-  const root = __dirname;
+  const root = path.resolve(__dirname, '..');
   const galleryFile = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'gallery.json'), 'utf8'));
   const galleryItems = core.normalizeGalleryIndex(galleryFile);
   ok(galleryItems.length >= 12, 'gallery has a substantial set of examples');
@@ -467,7 +467,7 @@ async function main() {
   ok(templateCats.has('Games') && templateCats.has('Effects') && templateCats.has('Sound') && templateCats.has('ROM Assets'), 'template categories cover roadmap kinds');
 
   // Compile every template with the real in-repo compiler if available.
-  const compiler = require('./soundEditor/sound-core.js');
+  const compiler = require('../soundEditor/sound-core.js');
   ok(typeof compiler.assembleBscript === 'function', 'compiler smoke available');
   for (const t of templateIndex.templates) {
     const src = fs.readFileSync(path.join(root, 'templates', t.file), 'utf8');
@@ -478,7 +478,7 @@ async function main() {
 
   // Verify project workflow browser script references expected DOM hooks only
   // statically (no browser needed).
-  const browserScript = fs.readFileSync(path.join(root, 'project-workflow.js'), 'utf8');
+  const browserScript = fs.readFileSync(path.join(root, 'src', 'ide', 'project-workflow.js'), 'utf8');
   ok(browserScript.includes('BssProjectCore'), 'browser script uses core');
   ok(browserScript.includes('project-open'), 'browser script adds Projects button');
   ok(browserScript.includes('#proj='), 'browser script handles share hash');

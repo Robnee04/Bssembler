@@ -105,6 +105,7 @@ const U16_ARG_INSTRUCTIONS = {
   'COLFLOOR': [1, 2, 3],
   'COLCEIL': [1, 2, 3],
   'COLWALL': [1, 2, 3, 4, 5],
+  'SMPTAB': [1],
 };
 
 export class Bssemblygen {

@@ -2,8 +2,8 @@
  * Pure logic shared by the browser UI (editor-intelligence.js) and the
  * headless test-suite (editor-intelligence-test.js). No external dependencies.
  */
-import { Parser } from "./parser.js";
-import { Bssemblygen } from "./codegen.js";
+import { Parser } from "../compiler/parser.js";
+import { Bssemblygen } from "../compiler/codegen.js";
 
 /* Kept in the same order as sketch.js: the index is the opcode number and
  * the values are the compiler's argument-count checks (0 / negative = unchecked). */
@@ -23,6 +23,7 @@ export const COMPILER_ARGS = {
   HALT: 0, TEXPOLY: 4, TEXMESHDEF: 8, BILLB: 5, FOG: 5,
   PATCH: 2, PTAB: 1,
   COLDEF: 5, COLFLOOR: 9, COLCEIL: 9, COLWALL: 10,
+  SMPTAB: 2, SMP: 3, SMPSTOP: 1,
 };
 
 function ensureParserArgs() {
@@ -48,6 +49,7 @@ const COMPILER_FORCED_U16 = {
   COLFLOOR: [1, 2, 3],
   COLCEIL: [1, 2, 3],
   COLWALL: [1, 2, 3, 4, 5],
+  SMPTAB: [1],
 };
 
 const INSTRUCTION_DATA = [
@@ -3126,6 +3128,87 @@ const INSTRUCTION_DATA = [
     "bssembly": "COLWALL slot x y z offsetY radius outX outZ outHit outTypeFlags",
     "description": "Tests wall collisions around point (x, y, z) in collision slot 0-7 and pushes the point out of overlapping walls. y + offsetY is the vertical test height and radius is the collision radius, clamped to 200 SM64 units (100 Q8.8 raw). Writes the pushed position as signed Q8.8 raw outX/outZ, the number of contributing wall surfaces in outHit, and the first hit wall's type/flags in outTypeFlags (type | (flags << 8)). With no hit, outX/outZ are the unchanged input coordinates, outHit is 0, and outTypeFlags is 0xFFFF.",
     "note": "slot is a byte operand (0-7); x, y, z, offsetY and radius are 16-bit operands. In Bscript, plain numeric literals in arguments 2-6 are auto-converted to u16, and u16 variables or suffixed literals also work. All four outputs must be u16 variables. An empty or invalid slot returns the no-hit result, as does a point outside the level boundary."
+  },
+  {
+    "name": "SMPTAB",
+    "id": "smptab",
+    "category": "Sound",
+    "opcode": 112,
+    "operands": "Opcode 112 \u00b7 2 operands",
+    "legacy": false,
+    "argCount": 2,
+    "variadic": false,
+    "params": [
+      {
+        "name": "bank",
+        "type": "u8"
+      },
+      {
+        "name": "offset",
+        "type": "u16"
+      }
+    ],
+    "signature": "smptab(bank, offset)",
+    "bscriptForms": [
+      "smptab(bank, offset)"
+    ],
+    "bssembly": "SMPTAB bank offset",
+    "description": "Selects the BSMP v1 sample directory at bank (0-255) and byte offset (0-65535) within that bank for use by SMP. The bank is explicit and independent of ROMB; SMPTAB does not change ROMB. The directory is parsed and validated when SMP reads a sample and may hold up to 256 16-byte entries after its 8-byte header; an invalid or missing table causes SMP calls to be ignored. Reset/Execute clears the selection.",
+    "note": "In Bscript, offset literals convert to u16 automatically and u16 variables work. In Bssembly, bank and offset are register operands; offset names the low register of a u16 register pair holding the 16-bit offset within the 64 KB bank, so the encoded instruction is 3 bytes (opcode, bank register, offset register). BSMP payload addresses are absolute 24-bit ROM addresses, may cross bank boundaries, and ignore the active ROMB bank. Each entry stores a u16 sample rate (8000-65535 Hz), codec 1 (IMA ADPCM 4-bit mono), and flags bit 0 = whole-sample loop. The sample-bank CLI prints the matching smptab(bank, offset) snippet."
+  },
+  {
+    "name": "SMP",
+    "id": "smp",
+    "category": "Sound",
+    "opcode": 113,
+    "operands": "Opcode 113 \u00b7 3 operands",
+    "legacy": false,
+    "argCount": 3,
+    "variadic": false,
+    "params": [
+      {
+        "name": "voice",
+        "type": "u8"
+      },
+      {
+        "name": "sampleId",
+        "type": "u8"
+      },
+      {
+        "name": "volume",
+        "type": "u8"
+      }
+    ],
+    "signature": "smp(voice, sampleId, volume)",
+    "bscriptForms": [
+      "smp(voice, sampleId, volume)"
+    ],
+    "bssembly": "SMP voice sampleId volume",
+    "description": "Starts sample sampleId from the BSMP directory selected by SMPTAB on PCM voice 0-3. volume is 0-255; output gain is the UI volume multiplied by volume/255, sampled at trigger time. Loop comes from the sample entry's loop flag (whole sample, frame 0 to end). Retriggering an active voice fades the old sound out over about 10 ms and starts the new source after the fade. Invalid voices, missing or malformed directories, unknown sample IDs, and decode/context failures are ignored.",
+    "note": "SMP uses four dedicated PCM voices (0-3), separate from the five WAVE/SNDC synth channels, and shares the master limiter/output chain. All three operands are byte register operands. The first play decodes the IMA ADPCM payload to an AudioBuffer and caches it by ROM revision; later triggers reuse the buffer. Reset/Execute fades and clears PCM voices and forgets the SMPTAB selection; Stop and popup close also fade active voices. Importing ROM or writing ROM with XPT16 clears the decoded sample cache."
+  },
+  {
+    "name": "SMPSTOP",
+    "id": "smpstop",
+    "category": "Sound",
+    "opcode": 114,
+    "operands": "Opcode 114 \u00b7 1 operand",
+    "legacy": false,
+    "argCount": 1,
+    "variadic": false,
+    "params": [
+      {
+        "name": "voice",
+        "type": "u8"
+      }
+    ],
+    "signature": "smpstop(voice)",
+    "bscriptForms": [
+      "smpstop(voice)"
+    ],
+    "bssembly": "SMPSTOP voice",
+    "description": "Fades out and clears PCM voice 0-3 over about 10 ms. Invalid voice numbers and idle voices are ignored without creating audio nodes.",
+    "note": "voice is a byte register operand. Reset/Execute, Stop, and popup close fade out active PCM voices; Reset/Execute also clears the SMPTAB selection. Synth WAVE/SNDC notes keep their existing behavior."
   },
   {
     "name": "SND",

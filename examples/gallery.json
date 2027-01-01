@@ -159,6 +159,18 @@
       "controls": "Automatic playback"
     },
     {
+      "id": "sample_player_demo",
+      "title": "Digital Sample Player Demo",
+      "category": "Sound",
+      "difficulty": "Intermediate",
+      "file": "sample_player_demo.bs",
+      "rom": "sample_player_demo.bsrom",
+      "thumbnail": "thumbnails/sample_player_demo.svg",
+      "description": "Plays ROM-resident IMA ADPCM samples on dedicated PCM voices: a looping pad, one-shot lead chimes and a softer blip, with interactive keys and automatic showcase beats. Imports its bundled synthetic .bsrom automatically.",
+      "tags": ["sound", "samples", "pcm", "adpcm", "rom"],
+      "controls": "1 lead chime · 2 blip · 3 start loop · 4 stop loop · Space stop all"
+    },
+    {
       "id": "smb2_character_select",
       "title": "SMB2 Character Select",
       "category": "Sound",
@@ -198,8 +210,19 @@
       "difficulty": "Intermediate",
       "file": "metal_cap_3d.bs",
       "thumbnail": "thumbnails/metal_cap_3d.svg",
-      "description": "Looping five-voice 3D game mix of the Metal Cap theme, transcribed from the Super Mario 64 sequence and sound bank 18 with organ, saw bass, square synth, orchestra hit and noise percussion presets. Ships with an editable Sound Studio project and reusable ROM player.",
+      "description": "Looping five-voice 3D game remix of the Metal Cap theme with chromatic chord fanfare, F/D/E/C power-chord riffs, organ melody and harmony, saw bass, 16th arpeggio, brass stabs and full drums. Uses on-the-fly preset switching per note; ships with an editable Sound Studio project and reusable ROM player.",
       "tags": ["sound", "music", "cover", "3d", "metal-cap"],
+      "controls": "Automatic playback"
+    },
+    {
+      "id": "dire_docks_3d",
+      "title": "Dire, Dire Docks 3D Theme",
+      "category": "Sound",
+      "difficulty": "Intermediate",
+      "file": "dire_docks_3d.bs",
+      "thumbnail": "thumbnails/dire_docks_3d.svg",
+      "description": "Looping five-voice, drum-free 3D game remix of Dire, Dire Docks rebuilt from the SM64Water-3 MIDI reference at 138 BPM: sustained string pads, electric-piano lead, background comp and sparkle, Ocean Cave low arpeggio, and a fifth foundation-bass voice replacing the removed drum channel. Each channel keeps one fixed instrument for the whole loop; ships with an editable Sound Studio project and reusable ROM player.",
+      "tags": ["sound", "music", "cover", "3d", "dire-docks", "water", "no-drums"],
       "controls": "Automatic playback"
     },
     {

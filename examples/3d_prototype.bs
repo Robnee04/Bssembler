@@ -1,6 +1,6 @@
 ; 3d_prototype.bs
 ;
-; Milestone 1 prototype from 3D_PLAN.txt: a perspective-projected room,
+; Milestone 1 prototype from MD/engine/3D_PLAN.txt: a perspective-projected room,
 ; a cube player, five cube platforms, and a follow camera, drawn with the
 ; existing POLY/LFT/TXT16 opcodes only (no new emulator opcodes, no z-buffer).
 ;

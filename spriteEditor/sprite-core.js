@@ -36,7 +36,7 @@
     { value: 5, label: 'Pickup' }
   ];
 
-  // Must stay in sync with the ARGs table in ../sketch.js (order defines opcodes).
+  // Must stay in sync with the ARGs table in ../src/ide/sketch.js (order defines opcodes).
   var ARGS = {
     'EXT': 0, 'SET': 2, 'CLR': 0, 'CPY': 2, 'ADD': 3, 'MLT': 3, 'INC': 1, 'JMP': 1,
     'BMP': -3, 'CLB': 0, 'OUT': 1, 'INP': 1, 'DLY': 1, 'IPT': 6, 'STR': 0, 'GET': 0,

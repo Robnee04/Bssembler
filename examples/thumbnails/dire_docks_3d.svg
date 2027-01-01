@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img">
+  <defs>
+    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b2740"/>
+      <stop offset="0.55" stop-color="#123f63"/>
+      <stop offset="1" stop-color="#061522"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8fbff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#63c8ff" stop-opacity=".15"/>
+    </linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M16 0H0V16" fill="none" stroke="#a9e6ff" stroke-opacity=".06"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="180" fill="url(#deep)"/>
+  <rect width="320" height="180" fill="url(#grid)"/>
+  <g opacity=".35" fill="none" stroke="#6fd2ff" stroke-width="1.5">
+    <path d="M0 126 Q20 118 40 126 T80 126 T120 126 T160 126 T200 126 T240 126 T280 126 T320 126"/>
+    <path d="M0 140 Q20 132 40 140 T80 140 T120 140 T160 140 T200 140 T240 140 T280 140 T320 140"/>
+    <path d="M0 154 Q20 146 40 154 T80 154 T120 154 T160 154 T200 154 T240 154 T280 154 T320 154"/>
+  </g>
+  <g fill="url(#bubble)" stroke="#b9efff" stroke-opacity=".55">
+    <circle cx="46" cy="96" r="13"/>
+    <circle cx="68" cy="72" r="7"/>
+    <circle cx="36" cy="64" r="4"/>
+    <circle cx="268" cy="98" r="11"/>
+    <circle cx="286" cy="70" r="6"/>
+    <circle cx="252" cy="76" r="4"/>
+  </g>
+  <g transform="translate(160 90)">
+    <ellipse cx="0" cy="34" rx="78" ry="13" fill="#03101a" opacity=".45"/>
+    <path d="M-66 8 Q-34 -8 0 4 Q34 16 66 0" fill="none" stroke="#7fe0ff" stroke-width="3" opacity=".75"/>
+    <path d="M-52 22 Q-18 8 18 20 Q42 28 58 16" fill="none" stroke="#a9f0ff" stroke-width="2" opacity=".55"/>
+    <g transform="translate(-58 -26)">
+      <rect x="0" y="0" width="116" height="34" rx="7" fill="#e9f6ff" stroke="#244b63" stroke-width="2"/>
+      <g fill="#173247">
+        <rect x="15" y="0" width="9" height="20"/>
+        <rect x="31" y="0" width="9" height="20"/>
+        <rect x="60" y="0" width="9" height="20"/>
+        <rect x="76" y="0" width="9" height="20"/>
+        <rect x="92" y="0" width="9" height="20"/>
+      </g>
+      <g fill="#5ec8ff" opacity=".85">
+        <rect x="6" y="24" width="14" height="5" rx="2"/>
+        <rect x="25" y="24" width="14" height="5" rx="2"/>
+        <rect x="44" y="24" width="14" height="5" rx="2"/>
+        <rect x="63" y="24" width="14" height="5" rx="2"/>
+        <rect x="82" y="24" width="14" height="5" rx="2"/>
+      </g>
+    </g>
+    <text x="0" y="30" text-anchor="middle" font-family="Consolas,monospace" font-size="15" font-weight="bold" fill="#e8fbff" opacity=".9">DDD</text>
+  </g>
+  <g opacity=".92">
+    <rect x="16" y="148" width="6" height="18" rx="2" fill="#7fe0ff"/>
+    <rect x="26" y="140" width="6" height="26" rx="2" fill="#7fe0ff"/>
+    <rect x="36" y="152" width="6" height="14" rx="2" fill="#7fe0ff"/>
+    <rect x="46" y="136" width="6" height="30" rx="2" fill="#d9fbff"/>
+    <rect x="56" y="146" width="6" height="20" rx="2" fill="#f6e58a"/>
+    <rect x="66" y="138" width="6" height="28" rx="2" fill="#f6e58a"/>
+    <rect x="76" y="144" width="6" height="22" rx="2" fill="#f6e58a"/>
+    <rect x="86" y="134" width="6" height="32" rx="2" fill="#7fe0ff"/>
+    <rect x="96" y="148" width="6" height="18" rx="2" fill="#7fe0ff"/>
+    <rect x="106" y="140" width="6" height="26" rx="2" fill="#7fe0ff"/>
+    <rect x="116" y="152" width="6" height="14" rx="2" fill="#7fe0ff"/>
+    <rect x="126" y="138" width="6" height="28" rx="2" fill="#59b8ff"/>
+    <rect x="136" y="146" width="6" height="20" rx="2" fill="#59b8ff"/>
+  </g>
+  <rect x="0" y="0" width="320" height="48" fill="#04121f" opacity=".72"/>
+  <text x="12" y="20" fill="#eafaff" font-family="Consolas,monospace" font-size="14" font-weight="bold">DIRE, DIRE DOCKS</text>
+  <text x="12" y="34" fill="#a5ddf7" font-family="Consolas,monospace" font-size="10">NO-DRUM REMIX - 5 VOICES - 50 BAR LOOP</text>
+  <text x="12" y="45" fill="#72b4d4" font-family="Consolas,monospace" font-size="8">SM64WATER-3.MID - 138 BPM - SOUND STUDIO PROJECT</text>
+  <rect x="1" y="1" width="318" height="178" fill="none" stroke="#a9e6ff" stroke-opacity=".28" stroke-width="2"/>
+</svg>

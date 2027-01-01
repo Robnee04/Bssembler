@@ -1,0 +1,203 @@
+; Digital sample player demo (BSMP v1 + IMA ADPCM PCM voices).
+;
+; Import examples/sample_player_demo.bsrom with the emulator ROM Import button,
+; then press Reset / Execute. The bank is at ROM bank 3 offset 64; sample reads
+; ignore ROMB and play directly from ROM through the master limiter.
+;
+; Bank contents (all synthetic, 16 kHz IMA ADPCM):
+;   ID 0  lead_chime.wav  one-shot chime arpeggio (voice 0, high volume)
+;   ID 1  pad_loop.wav    seamless 2 s pad loop     (voice 1, low volume)
+;   ID 2  blip_shot.wav   short percussion blip     (voice 2, mid volume)
+;
+; The automatic showcase triggers a 1.5 s beat that alternates the one-shots on
+; voices 0 and 2, changes trigger volume, stops the loop with SMPSTOP, then
+; restarts it. Keys: 1 lead chime, 2 blip, 3 start pad loop, 4 stop pad loop,
+; Space stops all four PCM voices.
+;
+; The UI labels are raw ASCII bytes appended after EXT (the BMP operands); their
+; addresses are byte offsets in the compiled binary for this source.
+
+ramh16(128)
+oclk(1)
+fps16(30)
+font(5)
+
+var TITLEADDR:u16 = 725u16
+var TITLELEN:u16 = 18u16
+var HINTADDR:u16 = 743u16
+var HINTLEN:u16 = 41u16
+var INFOADDR:u16 = 784u16
+var INFOLEN:u16 = 46u16
+
+var frame = 0
+var beat = 30
+var step = 0
+var pulse = 0
+var x0 = 0
+var x1 = 0
+var x2 = 0
+var x3 = 0
+var k1 = 0
+var k2 = 0
+var k3 = 0
+var k4 = 0
+var ks = 0
+var p1 = 0
+var p2 = 0
+var p3 = 0
+var p4 = 0
+var ps = 0
+
+; Explicit BSMP directory selection; ROMB is not involved.
+smptab(3, 64)
+
+; Opening showcase: pad loop on voice 1 and a one-shot lead on voice 0.
+smp(1, 1, 95)
+smp(0, 0, 240)
+
+loc:frame
+clb()
+rgb(9, 16, 30)
+rect(0, 0, 255, 255)
+rgb(20, 38, 70)
+rect(0, 0, 255, 31)
+rgb(70, 140, 225)
+rect(0, 32, 255, 33)
+
+rgb(235, 245, 255)
+txt16(10, 9, TITLEADDR, TITLELEN)
+rgb(180, 205, 235)
+txt16(10, 44, HINTADDR, HINTLEN)
+rgb(120, 155, 200)
+txt16(10, 58, INFOADDR, INFOLEN)
+
+; Four PCM voice meter panels (voices 0..3 left to right).
+rgb(15, 28, 52)
+rect(16, 88, 66, 214)
+rect(76, 88, 126, 214)
+rect(136, 88, 186, 214)
+rect(196, 88, 246, 214)
+rgb(30, 56, 98)
+rect(18, 90, 64, 212)
+rect(78, 90, 124, 212)
+rect(138, 90, 184, 212)
+rect(198, 90, 244, 212)
+
+and(frame, 31, pulse)
+add(pulse, 34, pulse)
+sub(212, pulse, x0)
+rgb(90, 185, 255)
+rect(22, x0, 60, 210)
+
+and(frame, 63, pulse)
+add(pulse, 24, pulse)
+sub(212, pulse, x1)
+rgb(255, 200, 90)
+rect(82, x1, 120, 210)
+
+and(frame, 47, pulse)
+add(pulse, 30, pulse)
+sub(212, pulse, x2)
+rgb(255, 110, 170)
+rect(142, x2, 180, 210)
+
+and(frame, 63, pulse)
+add(pulse, 24, pulse)
+sub(212, pulse, x3)
+rgb(110, 225, 160)
+rect(202, x3, 240, 210)
+
+; Keyboard controls (edge-triggered).
+btn(49, k1)
+eql(k1, p1, to:key1_done)
+eql(k1, 0, to:key1_done)
+smp(0, 0, 240)
+loc:key1_done
+p1 = k1
+
+btn(50, k2)
+eql(k2, p2, to:key2_done)
+eql(k2, 0, to:key2_done)
+smp(2, 2, 150)
+loc:key2_done
+p2 = k2
+
+btn(51, k3)
+eql(k3, p3, to:key3_done)
+eql(k3, 0, to:key3_done)
+smp(1, 1, 100)
+loc:key3_done
+p3 = k3
+
+btn(52, k4)
+eql(k4, p4, to:key4_done)
+eql(k4, 0, to:key4_done)
+smpstop(1)
+loc:key4_done
+p4 = k4
+
+btn(32, ks)
+eql(ks, ps, to:key_space_done)
+eql(ks, 0, to:key_space_done)
+smpstop(0)
+smpstop(1)
+smpstop(2)
+smpstop(3)
+loc:key_space_done
+ps = ks
+
+; Automatic showcase beat every 45 frames (1.5 s at 30 fps).
+dec(beat)
+eql(beat, 0, to:beat_hit)
+jmp(to:beat_done)
+loc:beat_hit
+beat = 45
+inc(step)
+eql(step, 8, to:step_wrap)
+jmp(to:step_fire)
+loc:step_wrap
+step = 0
+loc:step_fire
+eql(step, 0, to:step0)
+eql(step, 1, to:step1)
+eql(step, 2, to:step2)
+eql(step, 3, to:step3)
+eql(step, 4, to:step4)
+eql(step, 5, to:step5)
+eql(step, 6, to:step6)
+eql(step, 7, to:step7)
+jmp(to:beat_done)
+loc:step0
+smp(1, 1, 100)
+smp(0, 0, 235)
+jmp(to:beat_done)
+loc:step1
+smp(2, 2, 145)
+jmp(to:beat_done)
+loc:step2
+smp(0, 0, 190)
+jmp(to:beat_done)
+loc:step3
+smp(2, 2, 110)
+jmp(to:beat_done)
+loc:step4
+smpstop(1)
+smp(0, 0, 230)
+jmp(to:beat_done)
+loc:step5
+smp(2, 2, 165)
+jmp(to:beat_done)
+loc:step6
+smp(1, 1, 90)
+jmp(to:beat_done)
+loc:step7
+smp(0, 0, 205)
+jmp(to:beat_done)
+loc:beat_done
+
+syn()
+inc(frame)
+jmp(to:frame)
+
+ext()
+bmp(1, 8, 66, 83, 77, 80, 32, 83, 65, 77, 80, 76, 69, 32, 80, 76, 65, 89, 69, 82, 49, 32, 76, 69, 65, 68, 32, 32, 50, 32, 66, 76, 73, 80, 32, 32, 51, 32, 76, 79, 79, 80, 32, 32, 52, 32, 83, 84, 79, 80, 32, 32, 83, 80, 65, 67, 69, 32, 65, 76, 76, 82, 79, 77, 32, 66, 65, 78, 75, 32, 51, 32, 79, 70, 70, 83, 69, 84, 32, 54, 52, 32, 45, 32, 73, 77, 65, 32, 49, 54, 32, 75, 72, 90, 32, 45, 32, 86, 79, 73, 67, 69, 83, 32, 48, 45, 51)

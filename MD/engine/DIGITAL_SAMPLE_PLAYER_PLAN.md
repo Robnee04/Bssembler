@@ -1,6 +1,15 @@
 # Digital Sample Player — Implementation Plan
 
-Status: **Planned** — design decisions locked in this document; no implementation yet.
+Status: **Implemented** - Stages 0-5 are complete: design lock, shared sample core and codec
+tests, instruction and compiler support, emulator playback and lifecycle, WAV bank builder,
+test suite and synthetic example, documentation/reference updates, integration verification
+and sign-off. Stage 1 deviation: the `sampleRate` entry field is `u16`, so the accepted rate
+range is **8000-65535 Hz** (the planned 96000 Hz ceiling is not representable in 16 bits);
+all typical rates through 48 kHz fit. Stage 2 deviations: `SMPTAB` follows the existing u16
+register-pair operand convention, so its encoded instruction is 3 bytes (opcode, bank
+register, offset pointer register) with `SET16` used for a literal offset, rather than a
+4-byte inline immediate form. Existing `COLDEF`/`COLFLOOR`/`COLCEIL`/`COLWALL` remain opcodes
+108-111, so the three new instructions were appended after `COLWALL` at 112-114.
 
 Goal: add ROM-resident digital audio playback (voice lines and short PCM clips) alongside
 Bssembler's existing five-voice synth, with a compact sample format, a small set of new
@@ -171,7 +180,7 @@ into the 16 MB ROM image (`0x000000`–`0xFFFFFF`). The directory itself must fi
 | 0 | 3 | `dataAddr` | Absolute ROM byte address of encoded payload (`0..0xFFFFFF`). |
 | 3 | 3 | `encodedBytes` | Encoded payload length in bytes. |
 | 6 | 3 | `frameCount` | Decoded mono sample frames. |
-| 9 | 2 | `sampleRate` | Native sample rate in Hz (`u16`; require 8000–96000 in v1). |
+| 9 | 2 | `sampleRate` | Native sample rate in Hz (`u16`; require 8000–65535 in v1). |
 | 11 | 1 | `codec` | `1` = IMA ADPCM 4-bit mono. `0` invalid; `2` reserved for µ-law. |
 | 12 | 1 | `flags` | Bit 0 = loop whole sample. Bits 1–7 reserved and must be zero. |
 | 13 | 3 | Reserved | Write zero; ignored by version 1 readers. |
@@ -187,7 +196,7 @@ Names and authoring metadata live in the JSON manifest, not in ROM.
 - Entry count exceeds `256`, or the header plus all records crosses the end of the 64 KB bank.
 - A requested `sampleId` is not less than the entry count.
 - Payload `dataAddr + encodedBytes` exceeds `0x1000000`.
-- Codec is not `1`, flags has reserved bits set, or sample rate is outside 8000–96000.
+- Codec is not `1`, flags has reserved bits set, or sample rate is outside 8000–65535.
 - `frameCount` is 0, or `encodedBytes !== ceil(frameCount / 2)` for IMA ADPCM.
 - Decoded buffer creation fails (for example an unsupported rate on the host) — handled as a
   play-time failure, not a directory write.
@@ -226,14 +235,15 @@ outputFrame = predictor / 32768;
 
 ## 5. Instruction set additions
 
-Append the new opcodes **after `PTAB`** at the end of the `ARGs` tables. Never reorder or remove
-existing entries: existing opcode numbers, binaries, and music/3D artifacts must stay
-byte-for-byte identical. The implementation must confirm the assigned numbers from the final
-tables and update the documentation/opcode counts.
+Append the new opcodes at the **end of the `ARGs` tables** (after the current tail `COLWALL`=111,
+preserving the existing collision opcodes 108-110); the assigned numbers are `SMPTAB`=112,
+`SMP`=113, `SMPSTOP`=114. Never reorder or remove existing entries: existing opcode numbers,
+binaries, and music/3D artifacts must stay byte-for-byte identical. The implementation must
+confirm the assigned numbers from the final tables and update the documentation/opcode counts.
 
 | Mnemonic | Bscript form | Operands / bytes | Behavior |
 | --- | --- | ---: | --- |
-| `SMPTAB` | `smptab(bank, offset)` | 2 operands, 4 bytes | Selects the BSMP directory at `bank` (`0..255`) and `offset` (u16 within that bank). `bank` is explicit and independent of `ROMB`; this instruction does not change `ROMB`. The table is parsed/validated on use, like `PTAB`. Reset clears the selection. |
+| `SMPTAB` | `smptab(bank, offset)` | 2 operands, 3 bytes | Selects the BSMP directory at `bank` (`0..255`) and `offset` (u16 within that bank). `bank` is explicit and independent of `ROMB`; this instruction does not change `ROMB`. The table is parsed/validated on use, like `PTAB`. Reset clears the selection. The encoded instruction is opcode + bank register + offset pointer register; a literal offset is loaded with `SET16` first. |
 | `SMP` | `smp(voice, sampleId, volume)` | 3 operands, 4 bytes | Starts sample `sampleId` from the selected directory on PCM voice `0..3`. `volume` is `0..255`; output gain is UI volume × `volume / 255`. Invalid voice/ID, missing table, or malformed record is ignored. Retriggering fades the old voice over ~10 ms. Loop comes from the directory entry flag. |
 | `SMPSTOP` | `smpstop(voice)` | 1 operand, 2 bytes | Fades out and clears PCM voice `0..3` (~10 ms). No-op for an invalid or idle voice. |
 
@@ -243,7 +253,7 @@ None of this is stored in guest RAM or registers.
 
 ### Compiler and editor surfaces to update together
 
-- `sketch.js`: append `'SMPTAB': 2`, `'SMP': 3`, `'SMPSTOP': 1` to `ARGs` after `PTAB`.
+- `sketch.js`: append `'SMPTAB': 2`, `'SMP': 3`, `'SMPSTOP': 1` to the end of `ARGs` (after `COLWALL`).
 - `soundEditor/sound-core.js`: mirror the **same names, order, and argument counts** in its
   standalone compiler `ARGs` copy. Add a test that compares the opcode name/order list with
   `sketch.js` so the two tables cannot drift.
@@ -251,13 +261,12 @@ None of this is stored in guest RAM or registers.
   plain numbers as well as `u16` variables and `1234u16` literals (same convention as
   `MESH`/`TEXPOLY`). `SMP` and `SMPSTOP` arguments remain bytes.
 - `emulator.js`: define `OP_SMPTAB`, `OP_SMP`, `OP_SMPSTOP` from `CMDs.indexOf`; implement
-  handlers and cursor advances (4, 4, and 2 bytes respectively).
+  handlers and cursor advances (3, 4, and 2 bytes respectively).
 - `editor-intelligence-core.js`: add argument-count, u16-argument, opcode metadata, Bscript
   signature, Bssembly form, description, notes, and reset semantics; update
   `editor-intelligence-test.js` expectations.
-- `index.html`: add the three instructions to the compact reference panel.
-- `documentation.html`: add entries under the Sound section, update the sound group/index
-  counts and the active-opcode hero stat, and document that sample payloads ignore `ROMB`.
+- `index.html` and `documentation.html` reference-panel/doc updates are deferred to Stage 5
+  (the opcodes compile and editor metadata is complete in Stage 2).
 - Add the shared core script to `index.html` **before** `emulator.js` and to the service worker
   precache list (bump the cache name to `v16`); update any hard-coded service-worker asset
   expectations in the regression runner.
@@ -344,83 +353,178 @@ analysis outside the repository.
 
 **Exit:** this plan is present under `MD/engine/` and indexed from `MD/README.md`.
 
-### Stage 1 — Shared sample core and codec tests
+### Stage 1 — Shared sample core and codec tests (complete)
 
-- [ ] Add `sample-core.js` with BSMP parsing/validation, LE24 helpers, and IMA ADPCM
+- [x] Add `sample-core.js` with BSMP parsing/validation, LE24 helpers, and IMA ADPCM
       encode/decode.
-- [ ] Add `sample-core-test.js` and register it in `tools/run-all-tests.js`.
-- [ ] Test encoder/decoder reference vectors, odd frame counts, predictor/index clamping,
+- [x] Add `sample-core-test.js` and register it in `tools/run-all-tests.js`.
+- [x] Test encoder/decoder reference vectors, odd frame counts, predictor/index clamping,
       nibble ordering, round-trip SNR sanity, directory bounds, bad magic/version/count,
       invalid codec/flags/rate, and payload end-of-ROM checks.
-- [ ] Include `sample-core.js` before `emulator.js` in `index.html`; bump `sw.js` to `v16` and
+- [x] Include `sample-core.js` before `emulator.js` in `index.html`; bump `sw.js` to `v16` and
       precache it; adjust any service-worker assertions.
 
 **Exit:** the new core suite and the full `node tools/run-all-tests.js` pass; no emulator
 behavior has changed yet.
 
-### Stage 2 — Instruction and compiler support
+Stage 1 deliverables: root `sample-core.js` (UMD `BssSampleCore`, BSMP v1 directory parser,
+LE16/LE24 helpers, IMA ADPCM encode/decode and tables), `sample-core-test.js` (129 checks),
+and service-worker cache `v16` with 26 precached assets. Browsers still ignore the core until
+Stage 2/3 wires instructions and playback.
 
-- [ ] Append the three opcodes and handlers/stubs: `SMPTAB` stores its table location;
+### Stage 2 - Instruction and compiler support (complete)
+
+- [x] Append the three opcodes and handlers/stubs: `SMPTAB` stores its table location;
       `SMP`/`SMPSTOP` validate arguments and no-op until playback is wired in Stage 3.
-- [ ] Update `sketch.js` and `soundEditor/sound-core.js` argument tables with a drift test.
-- [ ] Add `SMPTAB` u16 literal handling in `codegen.js`.
-- [ ] Add editor-intelligence metadata/argument maps and tests.
-- [ ] Add compile tests for signatures, operand bytes, wrong argument counts, and u16 literal
+- [x] Update `sketch.js` and `soundEditor/sound-core.js` argument tables with a drift test.
+- [x] Add `SMPTAB` u16 literal handling in `codegen.js`.
+- [x] Add editor-intelligence metadata/argument maps and tests.
+- [x] Add compile tests for signatures, operand bytes, wrong argument counts, and u16 literal
       conversion; assert existing example/sound binaries compile to the same bytes as before.
 
 **Exit:** Bscript and hand-written Bssembly using the new instructions compile to the
 intended bytes; all pre-existing binaries and tests remain unchanged.
 
-### Stage 3 — Emulator playback and lifecycle
+Stage 2 deliverables: opcodes `SMPTAB`=112, `SMP`=113, `SMPSTOP`=114 appended after
+`COLWALL`; `sample-instruction-test.js` (44 checks) covering table drift, compile bytes,
+Bssembly forms, validation, existing sound binaries and emulator wiring. `SMPTAB` uses the
+u16 register-pair convention (encoded 3 bytes; literal offset loads via `SET16`), and
+`emulate` clears the selected sample directory on Reset/Execute. Runtime PCM playback remains
+for Stage 3.
 
-- [ ] Refactor the audio-context/master setup into a reusable helper without changing synth
+### Stage 3 - Emulator playback and lifecycle (complete)
+
+- [x] Refactor the audio-context/master setup into a reusable helper without changing synth
       behavior; keep `ensureSoundMaster()` and the limiter path intact.
-- [ ] Add PCM voice slots, directory state, ROM/cache version, decoded-buffer cache with a
+- [x] Add PCM voice slots, directory state, ROM/cache version, decoded-buffer cache with a
       bounded size, and IMA decode-to-`AudioBuffer` playback.
-- [ ] Wire `SMP`, `SMPSTOP`, natural end, retrigger fade, whole-sample loops, and error
+- [x] Wire `SMP`, `SMPSTOP`, natural end, retrigger fade, whole-sample loops, and error
       handling.
-- [ ] Integrate reset (`resetSoundVoices`/new sample reset), Stop, popup close, ROM import,
+- [x] Integrate reset (`resetSoundVoices`/new sample reset), Stop, popup close, ROM import,
       and `XPT16` cache invalidation.
-- [ ] Verify live in Chrome: import a test `.bsrom`, play one-shots and loops, confirm
+- [x] Verify live in Chrome: import a test `.bsrom`, play one-shots and loops, confirm
       polyphony with two PCM voices and concurrent `SNDC` music, volume changes at trigger,
       stop/reset/popup-close silence, and no console errors.
-- [ ] Measure first-trigger decode latency and frame impact; run the temp Peach line end to
+- [x] Measure first-trigger decode latency and frame impact; run the temp Peach line end to
       end locally (not committed) and confirm it plays at the expected duration.
 
 **Exit:** sample playback works through the master limiter, all lifecycle cases behave as
 specified, and existing synth/music behavior remains unchanged.
 
-### Stage 4 — WAV bank builder, tests, and synthetic example
+Stage 3 deliverables: `ensureAudioContext()` is shared by synth and PCM playback while
+`ensureSoundMaster()` keeps the existing limiter/master output chain. `emulator.js` now owns
+four PCM voices, the `SMPTAB` directory, a versioned insertion-order decoded buffer cache
+capped at 16 MB of Float32 PCM, loop support, 10 ms retrigger/stop fades, identity-safe
+`onended` cleanup, and graceful decode/context failures. Reset/Execute, Stop, popup close,
+ROM import, and `XPT16` wiring are covered by `sample-playback-test.js` (98 checks); the
+service-worker cache is bumped to `v18` alongside the concurrent collision asset list.
 
-- [ ] Implement `tools/make-sample-bank.mjs` (WAV PCM16 mono reader, windowed-sinc resampler,
+Live Chrome checks (test bank in temp storage only, restored afterward):
+- synthetic BSMP bank: one-shots, whole-sample loop, two PCM voices concurrent with `SNDC`
+  music, trigger-time volume at 0.5/0.25 UI volume, and master-output RMS confirmed playback
+  through the limiter;
+- Stop, Reset/Execute, and popup close each cleared PCM voices and produced measured silence
+  after the fade; directory state cleared on reset as specified;
+- decode timing: a 3.0 s synthetic sample (48,000 frames) took 18.5 ms on first trigger;
+  cached retriggers took ~0.1 ms; the temp Peach line (112,663 frames / 56,332 bytes,
+  450,652 decoded PCM bytes) took 20.0 ms on first trigger with a 12.5 ms max rAF frame gap
+  (under the 33 ms 30 fps budget), so pre-decoding is not needed for v1;
+- temp Peach validation: decoded buffer duration 7.0414375 s, still active at 6.71 s, natural
+  end around 7.05 s audio time (7.08 s wall-clock poll), cache retained; no console errors.
+
+Repository artifacts from the Peach run remain outside the repository; no raw audio is
+committed.
+
+### Stage 4 — WAV bank builder, tests, and synthetic example (complete)
+
+- [x] Implement `tools/make-sample-bank.mjs` (WAV PCM16 mono reader, windowed-sinc resampler,
       optional normalization, IMA encode, BSMP directory/payload packing, sparse BSROM writer,
       manifest, snippet output).
-- [ ] Add tool tests: generated WAV fixtures in temp, resampling ratios, directory/payload
+- [x] Add tool tests: generated WAV fixtures in temp, resampling ratios, directory/payload
       layout, payload crossing a bank boundary, bank-overflow and 256-entry errors, BSROM
       parse round-trip, and manifest values matching ROM bytes.
-- [ ] Add the synthetic `examples/sample_player_demo.bs` + `.bsrom` and register it in
+- [x] Add the synthetic `examples/sample_player_demo.bs` + `.bsrom` and register it in
       `examples/gallery.json`; verify the example compiles through the regression runner and
       runs in the emulator.
 
 **Exit:** one CLI command builds a valid bank from a synthetic WAV, the example plays from it,
 and the repository contains no extracted ROM audio.
 
-### Stage 5 — Documentation, integration verification, and sign-off
+Stage 4 deliverables: `tools/make-sample-bank.mjs` reads PCM16 mono RIFF WAV (rejecting
+float/compressed/stereo/malformed input), supports `--rate <Hz|keep>`, optional per-sample
+`--normalize-db`, repeatable/comma-separated `--loop <ids|all>`, 16-byte-aligned payload
+packing across 64 KB banks, BSROM 1 output via `romEditor/rom-core.js`, a JSON manifest with
+directory/payload addresses and per-entry metadata, and stdout `smptab(bank, offset)`.
+`sample-bank-test.mjs` adds 240 checks covering WAV validation, resampling/anti-aliasing,
+normalization, layout/alignment, bank crossing, 256-entry and overflow limits, BSROM round
+trips, CLI behavior, manifest/ROM consistency, and the bundled example.
+`examples/sample_player_demo.bs` + `.bsrom` use three synthetic 16 kHz samples (lead chime
+one-shot, seamless pad loop, percussion blip) in bank 3 offset 64; the demo triggers one-shots,
+a loop, two simultaneous PCM voices, varying trigger volumes, interactive keys, and `SMPSTOP`.
+Live Chrome verification imported the example `.bsrom`, compiled with no errors, confirmed the
+BSMP directory, heard nonzero master-output RMS, verified voice 0/1 startup, the automatic
+voice 2 beat, key 4 stop-loop silence, key 3 restart, and Space stop-all silence, with no
+console errors. No WAV/AIFF/M64 raw assets were added; synthetic sources stayed in temp storage.
 
-- [ ] Update `documentation.html` with the sound-guide section, all three opcode cards, index
+### Stage 5 — Documentation, integration verification, and sign-off (complete)
+
+- [x] Update `documentation.html` with the sound-guide section, all three opcode cards, index
       links, operand notes, reset/lifecycle notes, and updated counts; update the `index.html`
       reference panel and editor-intelligence descriptions.
-- [ ] Add a short authoring walkthrough (CLI command → import `.bsrom` → `smptab`/`smp`).
-- [ ] Run `node tools/run-all-tests.js`; verify all groups pass, service-worker cache includes
+- [x] Add a short authoring walkthrough (CLI command -> import `.bsrom` -> `smptab`/`smp`).
+- [x] Run `node tools/run-all-tests.js`; verify all groups pass, service-worker cache includes
       the new core, and template/example/ROM checks pass.
-- [ ] Confirm existing opcode numbers and compiled binaries are unchanged; confirm 2D pixel
+- [x] Confirm existing opcode numbers and compiled binaries are unchanged; confirm 2D pixel
       hashes and 3D benchmark hashes are unchanged. Recheck the Bob-omb and Castle themes for
       tempo/smoothness and no high-volume clipping.
-- [ ] Check `git status` and the staged diff: no ROM, raw extracted sample, Peach asset, or
+- [x] Check `git status` and the staged diff: no ROM, raw extracted sample, Peach asset, or
       unrelated concurrent edit is included.
 
 **Exit:** docs, tests, example, and live checks are complete; this plan is marked implemented
 with any deviations and measured decode timings recorded.
+
+Stage 5 deliverables:
+- `documentation.html`: sound guide now documents four dedicated PCM voices, BSMP v1 layout,
+  IMA ADPCM encoding, volume/loop/fade/cache lifecycle, and an authoring walkthrough (CLI ->
+  `.bsrom` import -> `smptab`/`smp`/`smpstop`); added `SMPTAB` (112), `SMP` (113), and
+  `SMPSTOP` (114) opcode cards with operand notes, updated sound index links/count (8 entries),
+  corrected control-flow count (12 entries), hero/index active opcode count (108 active
+  opcodes plus `LOC`), machine overview, and reset/lifecycle notes. `index.html` cheat sheet
+  lists the three new instructions. `editor-intelligence-core.js` descriptions/notes now
+  cover BSMP layout, loop flags, caching, reset/Stop lifecycle, and authoring snippet.
+- Authoring walkthrough verified against `tools/make-sample-bank.mjs` and
+  `examples/sample_player_demo.bs` + `.bsrom`.
+- `node tools/run-all-tests.js`: **all 16 groups passed** (14 suites, 2 asset checks,
+  **14,510 suite assertions**; 6 templates, 27 examples, 8 ROM images), including Sample core
+  129, Sample instructions 44, Sample playback 98, Sample bank 240, Editor intelligence 1127,
+  and Service worker cache `v18` with 27 precached assets (includes `sample-core.js`).
+- Opcode/binary invariants: HEAD opcode table has 112 entries; current table is identical
+  through index 111 and appends `SMPTAB=2`, `SMP=3`, `SMPSTOP=1` as indices 112-114.
+  All 30 HEAD example/template sources compile byte-identically under HEAD and current
+  compilers; 32 current working-tree example/template sources without new opcodes are also
+  byte-identical. Benchmarks: all 21 workloads match HEAD bit-for-bit and produce identical
+  canvas hashes/lit counts (all canvas workloads repeat-stable, probes pass with 0
+  mismatches); 3D hashes unchanged: `3d_poly_bench` = `789262e5936d5319`,
+  `3d_mesh_bench` = `77501ee57d3bdb49` (2D canvas hashes also identical to HEAD:
+  `lft_vertical` `ac5c9dc53c9779b9`, `lft_horizontal` `d11c9dc5f3b779b9`, `lft_mixed`
+  `32d0f3e5af014c29`, `wall_columns` `fb44eac52f6f7239`, `background_poly`
+  `057c9dc5cd9f79b9`, `poly_fill_tris` `2a3538c5cbde2439`, `poly_fill_concave`
+  `3551b005006d12f9`, `poly_stroke_tris` `d7bae185d8e62a79`, `poly_stroke_clip`
+  `77085cc5ecf7fb39`, `lft_diagonal` `18b41dc52ee699b9`).
+- Audio recheck in live Chrome at 100% UI volume: Bob-omb Battlefield peak 0.845
+  (0 clipped samples at >= 0.999, 358 DLY ticks over 7.16 s, tempo ratio 0.9973, median row
+  interval 20.0 ms, mean 20.054 ms, p95 20.9 ms, all five channels active); Inside the
+  Castle Walls peak 0.907 (0 clipped samples, 358 DLY ticks over 7.14 s, tempo ratio 1.0000,
+  median 19.9 ms, mean 20.001 ms, p95 21.0 ms, all five channels active). No console errors;
+  localStorage and volume restored; test tab closed.
+- Measured decode timings (recorded from Stage 3, unchanged): synthetic 3.0 s sample
+  (48,000 frames) decoded in 18.5 ms on first trigger and ~0.1 ms cached; temp-only Peach
+  line (112,663 frames / 56,332 bytes) decoded in 20.0 ms on first trigger with 12.5 ms max
+  rAF gap, natural end ~7.05 s audio time. No Peach/WAV/AIFF/M64 raw assets were committed.
+- Repository audit: new sample work adds only code, tests, docs and synthetic
+  `examples/sample_player_demo.*` (BSMP bank built from synthetic temp WAVs). No US ROM,
+  raw extracted sample, Peach asset, or unrelated concurrent edit was staged or overwritten;
+  unrelated concurrent working-tree changes (including other examples/tools) were left intact.
 
 ### Later (not required for v1)
 

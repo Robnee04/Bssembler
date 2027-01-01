@@ -1,5 +1,5 @@
 /* Headless checks for the Bssembler editor intelligence core.
- * Run with: node editor-intelligence-test.js
+ * Run with: node tests/editor-intelligence-test.js
  */
 "use strict";
 
@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 async function main() {
-  const core = await import("./editor-intelligence-core.js");
+  const core = await import("../src/ide/editor-intelligence-core.js");
   let checks = 0;
   function ok(cond, msg) {
     assert.ok(cond, msg || "assertion failed");
@@ -32,8 +32,8 @@ async function main() {
   // 1. Instruction metadata
   // -------------------------------------------------------------------------
   const instructions = core.getInstructionList();
-  eq(instructions.length, 113, "metadata includes every reference entry");
-  eq(new Set(instructions.map(i => i.name)).size, 113, "instruction names are unique");
+  eq(instructions.length, 116, "metadata includes every reference entry");
+  eq(new Set(instructions.map(i => i.name)).size, 116, "instruction names are unique");
   for (const name of Object.keys(core.COMPILER_ARGS)) {
     ok(!!core.getInstruction(name), `metadata covers compiler mnemonic ${name}`);
   }
@@ -63,6 +63,38 @@ async function main() {
   eq(ptabMeta.opcode, 107);
   eq(ptabMeta.category, "Sound");
   eq(ptabMeta.params.map(p => p.type), ["u16"]);
+  const smptabMeta = core.getInstruction("SMPTAB");
+  eq(smptabMeta.opcode, 112);
+  eq(smptabMeta.category, "Sound");
+  eq(smptabMeta.argCount, 2);
+  eq(smptabMeta.params.map(p => p.name), ["bank", "offset"]);
+  eq(smptabMeta.params.map(p => p.type), ["u8", "u16"]);
+  eq(smptabMeta.signature, "smptab(bank, offset)");
+  eq(smptabMeta.bssembly, "SMPTAB bank offset");
+  const smpMeta = core.getInstruction("SMP");
+  eq(smpMeta.opcode, 113);
+  eq(smpMeta.category, "Sound");
+  eq(smpMeta.argCount, 3);
+  eq(smpMeta.params.map(p => p.name), ["voice", "sampleId", "volume"]);
+  eq(smpMeta.params.map(p => p.type), ["u8", "u8", "u8"]);
+  eq(smpMeta.signature, "smp(voice, sampleId, volume)");
+  eq(smpMeta.bssembly, "SMP voice sampleId volume");
+  const smpstopMeta = core.getInstruction("SMPSTOP");
+  eq(smpstopMeta.opcode, 114);
+  eq(smpstopMeta.category, "Sound");
+  eq(smpstopMeta.argCount, 1);
+  eq(smpstopMeta.params.map(p => p.name), ["voice"]);
+  eq(smpstopMeta.params.map(p => p.type), ["u8"]);
+  eq(smpstopMeta.signature, "smpstop(voice)");
+  eq(smpstopMeta.bssembly, "SMPSTOP voice");
+  const sampleSrc = core.analyzeSource("smptab(3, 260)\nsmp(0, 1, 255)\nsmpstop(0)\n");
+  eq(sampleSrc.diagnostics.filter(d => d.severity === "error"), [], "sample instructions accept forced u16 literal offset");
+  const sampleBadArgs = core.analyzeSource("smptab(3)\n");
+  ok(sampleBadArgs.diagnostics.some(d => d.code === "wrong-argument-count" && d.line === 1 && /smptab/i.test(d.message)));
+  const sampleBadArgsSmp = core.analyzeSource("smp(0, 1)\n");
+  ok(sampleBadArgsSmp.diagnostics.some(d => d.code === "wrong-argument-count" && d.line === 1 && /smp/i.test(d.message)));
+  const sampleBadArgsStop = core.analyzeSource("smpstop()\n");
+  ok(sampleBadArgsStop.diagnostics.some(d => d.code === "wrong-argument-count" && d.line === 1 && /smpstop/i.test(d.message)));
   eq(core.getInstruction("ADD16").params.map(p => p.type), ["u16", "u16", "u16"]);
   eq(core.getInstruction("MUL16"), null);
   const meshdef = core.getInstruction("MESHDEF");
@@ -248,7 +280,7 @@ async function main() {
   const stringLiteral = core.analyzeSource("var s = 1\n");
   eq(stringLiteral.diagnostics.length, 0);
 
-  const exampleDir = path.join(__dirname, "examples");
+  const exampleDir = path.join(__dirname, "..", "examples");
   const exampleFiles = fs.readdirSync(exampleDir).filter(f => f.endsWith(".bs"));
   ok(exampleFiles.length >= 10, "examples directory has Bscript fixtures");
   for (const file of exampleFiles) {
