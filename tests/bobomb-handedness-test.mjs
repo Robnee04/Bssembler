@@ -106,8 +106,8 @@ async function main() {
   const unmirroredProjection = projectSm64Point(camera, [-512, 0, 1024], { mirrorX: false });
   eq(unmirroredProjection.screenX, 64, 'projection can opt out of mirroring');
 
-  // Shared runtime generation: camera orbit Left turns screen-left (-yaw),
-  // Right turns screen-right (+yaw).
+  // Shared runtime generation: Left orbits the camera boom left (+yaw),
+  // Right orbits it right (-yaw).
   const runtime = buildGameplayProgram({
     title: 'handedness probe runtime',
     payloadBase: 4096,
@@ -120,13 +120,36 @@ async function main() {
     skyColor: [0, 0, 0],
     spawn: { recordIndex: 0 },
   });
-  ok(runtime.source.includes('; --- camera orbit (held): Left -2 yaw (add 254), Right +2 yaw ---'), 'runtime documents Left -2 / Right +2 orbit');
-  eq(GAMEPLAY_CONTROLS.find((c) => c.keys === 'Left').action, 'orbit camera yaw -2 per frame (add 254)', 'controls doc Left decreases yaw');
-  eq(GAMEPLAY_CONTROLS.find((c) => c.keys === 'Right').action, 'orbit camera yaw +2 per frame', 'controls doc Right increases yaw');
+  ok(runtime.source.includes('; --- camera orbit (held): Left +2 yaw, Right -2 yaw (add 254) ---'), 'runtime documents Left +2 / Right -2 orbit');
+  eq(GAMEPLAY_CONTROLS.find((c) => c.keys === 'Left').action, 'orbit camera yaw +2 per frame', 'controls doc Left increases yaw');
+  eq(GAMEPLAY_CONTROLS.find((c) => c.keys === 'Right').action, 'orbit camera yaw -2 per frame (add 254)', 'controls doc Right decreases yaw');
   const leftBlock = runtime.source.slice(runtime.source.indexOf('loc:no_orbit_l') - 100, runtime.source.indexOf('loc:no_orbit_l'));
   const rightBlock = runtime.source.slice(runtime.source.indexOf('loc:no_orbit_r') - 100, runtime.source.indexOf('loc:no_orbit_r'));
-  ok(leftBlock.includes('add(camYaw, 254, camYaw)'), 'runtime Left orbit decreases camYaw by 2');
-  ok(rightBlock.includes('add(camYaw, 2, camYaw)'), 'runtime Right orbit increases camYaw by 2');
+  ok(leftBlock.includes('add(camYaw, 2, camYaw)'), 'runtime Left orbit increases camYaw by 2');
+  ok(rightBlock.includes('add(camYaw, 254, camYaw)'), 'runtime Right orbit decreases camYaw by 2');
+
+  // Empirical orbit check using the engine camera convention:
+  // camera position = player - D*(sin yaw, cos yaw), view rotation Ry(-yaw).
+  // Left (+2 yaw) moves the boom to camera-left (-X at yaw 0) and shifts a
+  // forward world point to smaller screen X; Right (-2 yaw) does the inverse.
+  const boomAndScreenX = (yawByte) => {
+    const yaw = (yawByte & 255) / 256 * Math.PI * 2;
+    const D = 100;
+    const boomX = -D * Math.sin(yaw);
+    const point = [0, 200]; // (x, z) far ahead of player at origin
+    const cam = [boomX, -D * Math.cos(yaw)];
+    const dx = point[0] - cam[0];
+    const dz = point[1] - cam[1];
+    const viewX = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
+    const viewZ = Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+    return { boomX, screenX: 128 + 256 * viewX / viewZ };
+  };
+  const orbitLeft = boomAndScreenX(2);
+  const orbitRight = boomAndScreenX(254);
+  ok(orbitLeft.boomX < -1, 'Left orbit moves camera boom to camera-left (negative X at yaw 0)');
+  ok(orbitLeft.screenX < 127, 'Left orbit shifts forward world point screen-left');
+  ok(orbitRight.boomX > 1, 'Right orbit moves camera boom to camera-right (positive X at yaw 0)');
+  ok(orbitRight.screenX > 129, 'Right orbit shifts forward world point screen-right');
 
   // Generated Bob-omb artifacts: verify correction metadata and mirrored
   // placement/camera/spawn/probe contracts when artifacts are present.
@@ -162,8 +185,8 @@ async function main() {
     eq(play.props.checkerboard_lift.xRaw, -806, 'checkerboard lift X mirrored');
     eq(play.props.cannon_launcher.xRaw, 2900, 'cannon launcher X mirrored');
     eq(play.props.cannon_launcher.targetX, -2050, 'cannon target X mirrored');
-    eqJson(play.controlsDoc.find((c) => c.keys === 'Left'), { keys: 'Left', codes: [37], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' }, 'play manifest documents mirrored Left orbit');
-    eqJson(play.controlsDoc.find((c) => c.keys === 'Right'), { keys: 'Right', codes: [39], action: 'orbit camera yaw +2 per frame', mode: 'held' }, 'play manifest documents mirrored Right orbit');
+    eqJson(play.controlsDoc.find((c) => c.keys === 'Left'), { keys: 'Left', codes: [37], action: 'orbit camera yaw +2 per frame', mode: 'held' }, 'play manifest documents Left orbit boom-left');
+    eqJson(play.controlsDoc.find((c) => c.keys === 'Right'), { keys: 'Right', codes: [39], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' }, 'play manifest documents Right orbit boom-right');
   } else {
     ok(true, 'bobomb play artifacts absent; static handedness checks only');
   }

@@ -429,8 +429,9 @@ clipping, at 30 fps; measured RAM/frame-time reported.
   `COLFLOOR`/`COLWALL`, fall-out respawn, third-person camera, keyboard input,
   placeholder billboard player, optional shared lift platform, and cannon
   launcher trigger. Controls: W/S forward/back, A/D strafe, Left/Right orbit
-  camera (Left decreases yaw by 2, Right increases yaw by 2 in Bssembler's
-  left-handed view), Space jump, R respawn, P OUT16 telemetry, E use launcher.
+  camera (Left adds +2 yaw to orbit the boom left; Right adds 254 / -2 yaw to
+  orbit the boom right), Space jump, R respawn, P OUT16 telemetry, E use
+  launcher.
 - Minimum props: seesaw geometry slot 19 + collision dataset 4 (static fixed
   floor at raw y=`384`; no tilt/weight physics until Stage 7 Tier 3),
   checkerboard lift mesh slot 20 (`xRaw -806, zRaw 2233`), cannon launcher mesh
@@ -438,9 +439,9 @@ clipping, at 30 fps; measured RAM/frame-time reported.
   placement under v2 mirror: `xRaw 1151, yRaw 359, zRaw 512, yawByte 224`.
   Gate, chain-chomp gate, and scripted warps excluded.
 - Build: `bobomb_play.bs` 18,838 B source / 2,960 B compiled (SHA-256
-  `13d6c6a05e00e5fed1f07605f87c4b18beac09ae5b04469e55ac6d45ef4c5160`;
+  `fe39c0f08325d2643a07fcc64a88d549001f44bf7939479e029b86bd934fd9ae`;
   compiled SHA-256
-  `a37b7de1ac22368965dcaca963908565378eba39a2adbb7199fae746d6e6d06f`).
+  `c0e9f0a23d9ab98049486806f2a11915b79c0940a663131689f289680b0af7a9`).
   Payload base 4,096, collision base 33,280, spawn base 46,080, mesh data base
   2,678 (282 B mesh tables embedded in the compiled program image after `EXT`).
   Required RAM 51,548 / 65,536 B with 13,988 B headroom. Spawn record 0 raw
@@ -450,10 +451,10 @@ clipping, at 30 fps; measured RAM/frame-time reported.
   mountain (38 waypoints), bridge (22), and fall (8); pure-JS validation
   `allOk: true`, zero route respawns except the intentional fall-respawn route.
 - Deterministic suites: `tests/bobomb-play-test.mjs` (**817 checks**) and
-  `tests/bobomb-handedness-test.mjs` (**55 checks**), registered as **Bob-omb
+  `tests/bobomb-handedness-test.mjs` (**59 checks**), registered as **Bob-omb
   play** and **Bob-omb handedness** in `tools/run-all-tests.js`. Legacy suite
   counts unchanged: map 3,515 / collision 3,547 / spawn 3,967 / toolkit 176.
-  Full regression: **20 groups (17 suites + 3 asset checks), 15,558 suite
+  Full regression: **20 groups (17 suites + 3 asset checks), 15,562 suite
   assertions**; `node tools/check-links.js` passes **578 checks**.
 - Live verification (v2-corrected artifacts): play component checks
   `--skip-routes` **70 checks pass, 1 skipped**; mountain/bridge/fall route
@@ -468,7 +469,7 @@ clipping, at 30 fps; measured RAM/frame-time reported.
 
 User-approved versioned visual correction for the two visual defects reported
 from Stage 6 live play; legacy suite assertion counts are unchanged and new
-coverage lives in `tests/bobomb-handedness-test.mjs` (55 checks).
+coverage lives in `tests/bobomb-handedness-test.mjs` (59 checks).
 
 - **Mirrored map (root cause + fix):** SM64 data is right-handed while
   Bssembler's camera/projection is left-handed; the import was individually
@@ -482,8 +483,10 @@ coverage lives in `tests/bobomb-handedness-test.mjs` (55 checks).
   `tools/sm64/static-course.mjs`, `tools/sm64/convert.mjs`,
   `tools/sm64/profiles/bobomb-stage6.mjs`, `tools/sm64/profiles/castle-lobby.mjs`,
   `tools/sm64/gameplay-runtime.mjs`, `tools/bombomb-play-program.mjs`.
-  Orbit controls were also synced to the renderer: Left decreases yaw
-  (`add 254`), Right increases yaw (`add 2`); strafe stays screen-relative.
+  Orbit controls later reverted to the SM64/arena third-person convention
+  after live play still reported mirrored controls: Left adds +2 yaw (boom
+  orbits left), Right adds 254 / -2 yaw (boom orbits right); movement axes
+  stay camera-relative.
 - **UV distortion (root cause + fix):** SM64 UVs are stored as valid signed
   two's-complement Q12.4 values; the emulator decoded them unsigned, so any
   triangle crossing the sign boundary swept ~4096 extra texels. Fixed in
@@ -501,7 +504,7 @@ coverage lives in `tests/bobomb-handedness-test.mjs` (55 checks).
   (101,221 B); geometry bank `21f7737c988c6a5dacf3acd043bcda533307628a1643e08ab6866d493ccb88b0`;
   collision bank `892b8eb99084eeb270d22082bc774d56eca922a0fa1b8bec127c38295b549b73`;
   spawn bank `0fa1c4a716fdd9af688580794988dc3b25ed65ab276f1aba6732597c7a4af80a`;
-  play manifest `1f553c952ab89bbd6930752c0af61711ba695fa172888cfda12e63710ef77018`;
+  play manifest `519b20b2fd323db8e1ee741a1d977722914f4dd6207ff49637f9e2db684f58a2`;
   reachability `2641a91cb2730cb1ac339e845a1f560281d1652e39883c3413a8dbef5e72bd99`.
   Castle lobby static outputs also regenerated: script
   `8f0226103d3b29ee14ce634c65ce01bedc0547b76f1d42bb547da2a044182552` (1,307 B,
@@ -618,8 +621,9 @@ Exit: all suites green; example project reproducible.
   - **Map appeared mirrored:** root cause was right-handed SM64 world data in
     Bssembler's left-handed camera/projection. Fixed by mirroring X once in the
     import pipeline (geometry, collision, placements, cameras, Stage 6
-    coordinates), inverting winding and syncing orbit controls; engine
-    projection unchanged. Batched into the approved versioned visual
+    coordinates) and inverting winding; engine projection unchanged. Orbit
+    controls kept SM64/arena boom semantics (Left +2 yaw, Right -2 yaw) after
+    the initial v2 flip was reported mirrored in live play. Batched into the approved versioned visual
     correction with updated hashes/tests/references recorded above.
   - **Wall/path UV distortion and seesaw plank mismatch:** root cause was valid
     signed two's-complement Q12.4 UVs decoded unsigned in the emulator/preview.
@@ -630,7 +634,7 @@ Exit: all suites green; example project reproducible.
 
 Stage 6 and Slice 2 are complete under the revised gate; the v2 handedness
 correction and signed-UV fix are verified with full deterministic regression
-(**20 groups, 15,558 suite assertions**), legacy live verifiers (render 46,
+(**20 groups, 15,562 suite assertions**), legacy live verifiers (render 46,
 collision 39, spawn 181), castle render 48, and live play component + mountain/
 bridge/fall subset checks (70 component / 81 subset). Start **Stage 7 Tier 1**
 world/visual props and entities (trees, signs, warp nodes, bubble trees,

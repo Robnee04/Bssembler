@@ -474,8 +474,8 @@ Options:
     const rightDelta = modYawDelta(orbitBefore.camYaw, orbitRight.camYaw);
     const leftDelta = modYawDelta(orbitRight.camYaw, orbitLeft.camYaw);
     const rightExpected = 2 * 30 * orbitRightMs / 1000;
-    check(rightDelta > 6 && Math.abs(rightDelta) >= rightExpected * 0.35 && Math.abs(rightDelta) <= rightExpected * 1.8, 'orbit Right: camYaw increases ~2/frame', { delta: rightDelta, expected: Math.round(rightExpected) });
-    check(leftDelta < -6 && Math.abs(leftDelta) >= 2 * 30 * orbitLeftMs / 1000 * 0.35, 'orbit Left: camYaw decreases ~2/frame', { delta: leftDelta });
+    check(rightDelta < -6 && Math.abs(rightDelta) >= rightExpected * 0.35 && Math.abs(rightDelta) <= rightExpected * 1.8, 'orbit Right: camYaw decreases ~2/frame', { delta: rightDelta, expected: Math.round(rightExpected) });
+    check(leftDelta > 6 && Math.abs(leftDelta) >= 2 * 30 * orbitLeftMs / 1000 * 0.35, 'orbit Left: camYaw increases ~2/frame', { delta: leftDelta });
     check(Math.hypot(orbitRight.xRaw - orbitBefore.xRaw, orbitRight.zRaw - orbitBefore.zRaw) <= 8 &&
           Math.hypot(orbitLeft.xRaw - orbitBefore.xRaw, orbitLeft.zRaw - orbitBefore.zRaw) <= 8,
       'orbit: player position unchanged during camera rotation', { rightMoved: Math.hypot(orbitRight.xRaw - orbitBefore.xRaw, orbitRight.zRaw - orbitBefore.zRaw) });
@@ -524,7 +524,7 @@ Options:
         const err = modYawDelta(t.camYaw, targetYaw);
         if (process.env.BOBOMB_VERIFY_DEBUG) console.error('[rot]', 'attempt', attempt, 'yaw', t.camYaw, 'target', targetYaw, 'err', err);
         if (Math.abs(err) <= YAW_TOL) return t;
-        const key = err > 0 ? 'ArrowRight' : 'ArrowLeft';
+        const key = err > 0 ? 'ArrowLeft' : 'ArrowRight';
         const frames = Math.max(1, Math.round(Math.abs(err) / 2));
         const ms = Math.max(42, frames * 1000 / 30);
         await harness.keyDown(key); await sleep(ms); await harness.keyUp(key);

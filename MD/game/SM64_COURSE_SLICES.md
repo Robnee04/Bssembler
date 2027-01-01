@@ -214,8 +214,8 @@ Implementation:
   input, placeholder billboard player, optional shared lift platform
   (`rises-while-player-stands-descends-when-empty`), and a cannon launcher
   trigger. Controls: W/S forward/back, A/D strafe, Left/Right orbit camera
-  (Left decreases yaw by 2 / adds 254, Right increases yaw by 2), Space jump,
-  R respawn, P OUT16 telemetry, E use launcher.
+  (Left adds +2 yaw to orbit the boom left; Right adds 254 / -2 yaw to orbit
+  the boom right), Space jump, R respawn, P OUT16 telemetry, E use launcher.
 - Pure-JS reference physics/collision simulator: `tools/sm64/play-sim.mjs`.
 - Route planning/validation: `tools/sm64/reachability.mjs`.
 - Stage 6 profile: `tools/sm64/profiles/bobomb-stage6.mjs`. The separate play
@@ -230,29 +230,29 @@ Implementation:
   mesh slot 21 (`xRaw 2900, yRaw 64, zRaw 2800`, target `(-2050, 1536, 815)`).
   Gate, chain-chomp gate, and scripted warps excluded.
 - Stage 6 build: `bobomb_play.bs` is 18,838 B source / 2,960 B compiled
-  (SHA-256 `13d6c6a05e00e5fed1f07605f87c4b18beac09ae5b04469e55ac6d45ef4c5160`;
+  (SHA-256 `fe39c0f08325d2643a07fcc64a88d549001f44bf7939479e029b86bd934fd9ae`;
   compiled SHA-256
-  `a37b7de1ac22368965dcaca963908565378eba39a2adbb7199fae746d6e6d06f`).
+  `c0e9f0a23d9ab98049486806f2a11915b79c0940a663131689f289680b0af7a9`).
   Payload base 4,096, collision base 33,280, spawn base 46,080, mesh data base
   2,678 (282 B mesh tables embedded in the compiled program image after `EXT`).
   Required RAM 51,548 / 65,536 B with 13,988 B headroom. Spawn record 0 raw
   `(3279, 0, 3232)`, yaw 160 (source MARIO_POS `(-6558, 0, 6464)`, yaw 135,
   mirrored). Play manifest SHA-256
-  `1f553c952ab89bbd6930752c0af61711ba695fa172888cfda12e63710ef77018`;
+  `519b20b2fd323db8e1ee741a1d977722914f4dd6207ff49637f9e2db684f58a2`;
   reachability SHA-256
   `2641a91cb2730cb1ac339e845a1f560281d1652e39883c3413a8dbef5e72bd99`.
 - Reachability: all 11 routes headlessly valid — 8 red-coin routes plus
   mountain (38 waypoints), bridge (22), and fall (8). Pure-JS validation:
   allOk true, zero route respawns except the intentional fall-respawn route.
 - Deterministic suites: `tests/bobomb-play-test.mjs` (**817 checks**) and
-  `tests/bobomb-handedness-test.mjs` (**55 checks**), registered in
+  `tests/bobomb-handedness-test.mjs` (**59 checks**), registered in
   `tools/run-all-tests.js` as **Bob-omb play** and **Bob-omb handedness**. CLIs:
   `tools/build-bobomb-play.mjs` and `tools/check-bobomb-reachability.mjs`.
 - v2-corrected audit: map manifest v5 SHA-256 `f4c4749e...`; BSROM
   `d25db535...` (101,221 B); map payload `21f7737c...`; collision bank
   `892b8eb9...`; spawn bank `0fa1c4a7...`; legacy suite counts unchanged at map
   3,515 / collision 3,547 / spawn 3,967 / toolkit 176. Full regression:
-  **20 groups (17 suites + 3 asset checks), 15,558 suite assertions**;
+  **20 groups (17 suites + 3 asset checks), 15,562 suite assertions**;
   `node tools/check-links.js` passes **578 checks**.
 
 Live verification (complete under revised gate):
@@ -276,7 +276,9 @@ reported from Stage 6 live play:
 - **Mirrored map:** SM64 right-handed world data vs Bssembler left-handed
   camera/projection. Import now mirrors X after Q8.8 quantization, negates yaw
   bytes, reverses mesh/collision winding, mirrors fixed cameras and Stage 6
-  coordinates, and syncs orbit controls (Left -2 yaw/add 254, Right +2 yaw).
+  coordinates. Orbit controls keep the SM64/arena third-person convention:
+  Left adds +2 yaw (boom orbits left), Right adds 254 / -2 yaw (boom orbits
+  right); strafe/movement axes stay camera-relative and unchanged.
   Engine projection is unchanged. `coordinateSystem.xMirrored: true`; map
   manifest v5, static-course manifest v2, play manifest v2.
 - **UV distortion:** valid signed two's-complement Q12.4 UVs were decoded
@@ -284,7 +286,7 @@ reported from Stage 6 live play:
   `signed16(raw) / 16` decode in `src/engine/emulator.js` and
   `meshEditor/renderer.js`. No UV/geometry payload regeneration was required.
 - Rebaselined deterministic tests (legacy assertion counts unchanged; new
-  handedness suite 55 checks) and live references/verifiers; hashes and live
+  handedness suite 59 checks) and live references/verifiers; hashes and live
   counts are recorded in the Slice 2 measured result above.
 
 ### Slice 3 - Audio reproducibility

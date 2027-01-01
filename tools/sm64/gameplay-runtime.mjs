@@ -57,8 +57,8 @@ export const GAMEPLAY_CONTROLS = Object.freeze([
   { keys: 'S', codes: [83], action: 'walk backward (camera-relative)', mode: 'held' },
   { keys: 'A', codes: [65], action: 'strafe left (camera-relative)', mode: 'held' },
   { keys: 'D', codes: [68], action: 'strafe right (camera-relative)', mode: 'held' },
-  { keys: 'Left', codes: [37], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' },
-  { keys: 'Right', codes: [39], action: 'orbit camera yaw +2 per frame', mode: 'held' },
+  { keys: 'Left', codes: [37], action: 'orbit camera yaw +2 per frame', mode: 'held' },
+  { keys: 'Right', codes: [39], action: 'orbit camera yaw -2 per frame (add 254)', mode: 'held' },
   { keys: 'Space', codes: [32], action: 'jump when grounded', mode: 'edge' },
   { keys: 'R', codes: [82], action: 'respawn at spawn record', mode: 'edge' },
   { keys: 'P', codes: [80], action: 'OUT16 debug telemetry (8 values)', mode: 'edge' },
@@ -640,14 +640,14 @@ export function buildGameplayProgram(options) {
   }
   out('');
 
-  // Bssembler's left-handed view turns screen-right for +yaw, so Left
-  // decreases yaw (add 254) and Right increases it.
-  comment('--- camera orbit (held): Left -2 yaw (add 254), Right +2 yaw ---');
+  // Left orbits the camera boom left around the player (+yaw pans the view
+  // right); Right orbits the boom right (-yaw pans the view left).
+  comment('--- camera orbit (held): Left +2 yaw, Right -2 yaw (add 254) ---');
   out('eql(kleft, 0, to:no_orbit_l)');
-  out('add(camYaw, 254, camYaw)');
+  out('add(camYaw, 2, camYaw)');
   lbl('no_orbit_l');
   out('eql(kright, 0, to:no_orbit_r)');
-  out('add(camYaw, 2, camYaw)');
+  out('add(camYaw, 254, camYaw)');
   lbl('no_orbit_r');
   out('');
 
