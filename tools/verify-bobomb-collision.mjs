@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Stage 4 live verification for the Bob-omb Battlefield collision runtime.
  *
- * Drives the real Bssembler page through the local `browse` browser bridge:
+ * Drives the real Bssembler page through the shared isolated live browser
+ * harness (tools/lib/live-harness.mjs):
  * loads bobomb_map.bsrom (textures, geometry, collision package) and runs
  * bobomb_collision_probe.bs in the live emulator. The probe loads geometry +
  * collision RAM tables, defines all 7 collision sets with COLDEF, then logs 42
@@ -23,13 +24,11 @@
 'use strict';
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { openLiveHarness, findBrowserExecutable } from './lib/live-harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BROWSE = process.env.BROWSE_BIN || (process.platform === 'win32' ? 'browse.exe' : 'browse');
 
 function parseArgs(argv) {
   const opts = {
@@ -52,116 +51,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-function runBrowse(args, timeoutMs = 240000) {
-  return spawnSync(BROWSE, args, {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
-  });
-}
-
-function parseJsonOutput(text) {
-  const t = String(text || '').trim();
-  if (!t) throw new Error('empty browser bridge output');
-  try { return JSON.parse(t); } catch (_) { /* fall through */ }
-  const start = t.indexOf('{');
-  const end = t.lastIndexOf('}');
-  if (start >= 0 && end > start) return JSON.parse(t.slice(start, end + 1));
-  throw new Error('no JSON in browser bridge output: ' + t.slice(0, 200));
-}
-
-function makeDriveScript(cfg) {
-  return `
-const backup = await page.evaluate(() => {
-  const names = [];
-  for (let i = 0; i < localStorage.length; i++) names.push(localStorage.key(i));
-  const keep = ['bscript', 'code', 'hdd', 'scale', 'scaleMode', 'targetFps', 'screenColor', 'cheatSheetOpen', 'bsRecentFiles.v1'];
-  const values = {};
-  for (const k of keep) {
-    const v = localStorage.getItem(k);
-    if (v !== null) values[k] = v;
-  }
-  return { names, values };
-});
-let result;
-try {
-  let ok = false;
-  try {
-    await page.locator('#rom-file').setInputFiles(${JSON.stringify(cfg.bsromPath)});
-    ok = true;
-  } catch (err) {
-    ok = false;
-  }
-  if (!ok) throw new Error('could not upload bsrom');
-  await page.waitForTimeout(300);
-
-  result = await page.evaluate(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const readLog = () => {
-      const values = [];
-      const rows = document.querySelectorAll('#log p');
-      for (const row of rows) {
-        const content = row.children[0];
-        const stack = row.children[1];
-        const value = parseInt(content ? content.innerText : row.innerText, 10);
-        let count = 1;
-        if (stack && /(?:^|\\s)stack(?:\\s|$)/.test(stack.className)) {
-          const n = parseInt(stack.innerText, 10);
-          if (Number.isFinite(n)) count = n + 1;
-        }
-        for (let i = 0; i < count; i++) values.push(value);
-      }
-      return values;
-    };
-    const stateOf = () => ({
-      err: document.getElementById('compiler-errors').innerText,
-      run: document.getElementById('run-state').innerText,
-      fps: document.getElementById('screen-fps').innerText,
-      ram: document.getElementById('memory-height').value,
-      bank: (document.getElementById('rom-bank') || {}).textContent || '',
-      cursor: document.getElementById('cursor-pos').innerText,
-      cmd: document.getElementById('command').innerText,
-      popupHidden: document.getElementById('popup').classList.contains('hidden'),
-    });
-    const runSource = async (src) => {
-      const ta = document.getElementById('bscript-code');
-      ta.value = src;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('bscript-compile-v2').click();
-      await sleep(180);
-      const err = document.getElementById('compiler-errors').innerText;
-      if (err) return { log: null, state: stateOf(), compileError: err };
-      if (document.getElementById('popup').classList.contains('hidden')) {
-        document.getElementById('binary-emulate-v2').click();
-        await sleep(350);
-      }
-      document.getElementById('emulate-execute').click();
-      await sleep(1650);
-      return { log: readLog(), state: stateOf(), compileError: '' };
-    };
-    const src = await (await fetch(${JSON.stringify(cfg.probeRel)})).text();
-    const controlSrc = src.split('\\n').filter((line) => !/^\\s*coldef\\(/.test(line)).join('\\n');
-    const full = await runSource(src);
-    const control = await runSource(controlSrc);
-    return { full, control, probeLines: src.split('\\n').length, controlLines: controlSrc.split('\\n').length };
-  });
-} finally {
-  await page.evaluate((b) => {
-    for (const k of Object.keys(b.values)) localStorage.setItem(k, b.values[k]);
-    const original = new Set(b.names);
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (!original.has(k)) localStorage.removeItem(k);
-    }
-  }, backup).catch(() => {});
-}
-return result;
-`;
-}
-
-function main() {
+async function main() {
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));
@@ -176,7 +66,7 @@ Options:
   --url <url>         Bssembler page URL (default: http://127.0.0.1:8000/index.html)
   --assets <dir>      Generated asset folder (default: <repo>/bobomb-assets)
   --out <dir>         Reference output folder (default: <repo>/bobomb-assets/reference)
-  --require-browser   Fail instead of skipping when the browser bridge is unavailable
+  --require-browser   Fail instead of skipping when no local browser is available
   --json              Print the full verification report as JSON
 `);
     return;
@@ -209,13 +99,8 @@ Options:
     process.exit(1);
   }
 
-  const statusRes = runBrowse(['status', '--json'], 30000);
-  let connected = false;
-  if (!statusRes.error && statusRes.status === 0) {
-    try { connected = parseJsonOutput(statusRes.stdout).connected === true; } catch (_) { connected = false; }
-  }
-  if (!connected) {
-    const msg = 'SKIP bobomb collision verification (browse browser bridge not connected)';
+  if (!findBrowserExecutable()) {
+    const msg = 'SKIP bobomb collision verification (no local Chrome/Chromium executable for live harness)';
     if (opts.requireBrowser) {
       console.error(msg.replace('SKIP', 'FAIL'));
       process.exit(1);
@@ -229,37 +114,18 @@ Options:
     checks.push({ name, ok: !!cond, ...(detail !== undefined ? { detail } : {}) });
   };
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bssembler-bobomb-collision-'));
-  const tabId = 'bobomb-collision-' + process.pid + '-' + Date.now().toString(36);
-  let opened = false;
+  let harness = null;
   let exitCode = 0;
   try {
-    const tmpRom = path.join(tmpDir, 'bobomb_map.bsrom');
-    fs.copyFileSync(files.bsrom, tmpRom);
-    const tmpDrive = path.join(tmpDir, 'drive.js');
-    fs.writeFileSync(tmpDrive, makeDriveScript({
-      bsromPath: tmpRom,
-      probeRel: assetsRel + '/' + (manifest.files.probeBs || 'bobomb_collision_probe.bs'),
-    }), 'utf8');
-
-    const openRes = runBrowse(['tabs', 'new', '--url', opts.url, '--id', tabId, '--keepOpen'], 60000);
-    if (openRes.error || openRes.status !== 0) {
-      throw new Error('browse tabs new failed: ' + (openRes.error || openRes.stderr || openRes.stdout));
-    }
-    const openedTab = parseJsonOutput(openRes.stdout);
-    opened = true;
-    const tab = openedTab.id || openedTab.tab;
-
-    const execRes = runBrowse(['execute', '--tab', String(tab), '--timeoutMs', '180000', '--file', tmpDrive], 220000);
-    if (execRes.error) throw execRes.error;
-    if (execRes.status !== 0) throw new Error('browse execute failed: ' + (execRes.stderr || execRes.stdout));
-    const rawOut = String(execRes.stdout || '');
-    const jsonLine = rawOut.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('{')).pop();
-    if (!jsonLine) throw new Error('browse execute returned no JSON: ' + rawOut.slice(-400));
-    const result = JSON.parse(jsonLine);
-
-    const full = result.full;
-    const control = result.control;
+    harness = await openLiveHarness({ url: opts.url });
+    await harness.backupStorage();
+    await harness.loadRom(files.bsrom);
+    const probeSrc = fs.readFileSync(files.probeBs, 'utf8');
+    const controlSrc = probeSrc.split('\n').filter((line) => !/^\s*coldef\(/.test(line)).join('\n');
+    const fullRun = await harness.runSource(probeSrc, { logCount: expected.length });
+    const controlRun = await harness.runSource(controlSrc, { logCount: expected.length });
+    const full = { compileError: fullRun.compileError, state: fullRun.state, log: fullRun.log };
+    const control = { compileError: controlRun.compileError, state: controlRun.state, log: controlRun.log };
     const st = full.state || {};
     const actual = Array.isArray(full.log) ? full.log : [];
     const controlLog = Array.isArray(control.log) ? control.log : [];
@@ -376,10 +242,10 @@ Options:
     console.error('FAIL bobomb collision verify: ' + (err && err.stack ? err.stack : err));
     exitCode = 1;
   } finally {
-    if (opened) {
-      try { runBrowse(['tabs', 'close', '--tab', tabId], 30000); } catch (_) { /* ignore */ }
+    if (harness) {
+      try { await harness.restoreStorage(); } catch (_) { /* ignore */ }
+      try { await harness.close(); } catch (_) { /* ignore */ }
     }
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
   }
   process.exit(exitCode);
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Stage 3 live verification for the Bob-omb Battlefield static map renderer.
  *
- * Drives the real Bssembler page through the local `browse` browser bridge:
+ * Drives the real Bssembler page through the shared isolated live browser
+ * harness (tools/lib/live-harness.mjs):
  * loads bobomb_map.bsrom + bobomb_map.bs (overview) and bobomb_map_spawn.bs
  * (fixed spawn view) into the live emulator, captures 256x256 logical pixels,
  * and checks:
@@ -19,19 +20,17 @@
  *                                       [--assets bobomb-assets] [--out bobomb-assets/reference]
  *                                       [--require-browser] [--json]
  *
- * Requires the local web server and a connected browse browser bridge; if the
- * bridge is unavailable the tool prints SKIP and exits 0 unless --require-browser.
+ * Requires the local web server and a local Chrome/Chromium executable; if no
+ * browser is available the tool prints SKIP and exits 0 unless --require-browser.
  */
 'use strict';
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { openLiveHarness, findBrowserExecutable } from './lib/live-harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BROWSE = process.env.BROWSE_BIN || (process.platform === 'win32' ? 'browse.exe' : 'browse');
 
 function parseArgs(argv) {
   const opts = {
@@ -54,243 +53,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-function runBrowse(args, timeoutMs = 240000) {
-  return spawnSync(BROWSE, args, {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
-  });
-}
-
-function parseJsonOutput(text) {
-  const t = String(text || '').trim();
-  if (!t) throw new Error('empty browser bridge output');
-  try { return JSON.parse(t); } catch (_) { /* fall through */ }
-  const start = t.indexOf('{');
-  const end = t.lastIndexOf('}');
-  if (start >= 0 && end > start) return JSON.parse(t.slice(start, end + 1));
-  throw new Error('no JSON in browser bridge output: ' + t.slice(0, 200));
-}
-
-function makeDriveScript(cfg) {
-  return `
-const backup = await page.evaluate(() => {
-  const names = [];
-  for (let i = 0; i < localStorage.length; i++) names.push(localStorage.key(i));
-  const keep = ['bscript', 'code', 'hdd', 'scale', 'scaleMode', 'targetFps', 'screenColor', 'cheatSheetOpen', 'bsRecentFiles.v1'];
-  const values = {};
-  for (const k of keep) {
-    const v = localStorage.getItem(k);
-    if (v !== null) values[k] = v;
-  }
-  return { names, values };
-});
-let result;
-try {
-  let ok = false;
-  try {
-    await page.locator('#rom-file').setInputFiles(${JSON.stringify(cfg.bsromPath)});
-    ok = true;
-  } catch (err) {
-    ok = false;
-  }
-  if (!ok) throw new Error('could not upload bsrom');
-  await page.waitForTimeout(250);
-
-  result = await page.evaluate(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const readLogical = () => {
-      const cv = document.getElementById('screen');
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
-      const x = c.getContext('2d', { willReadFrequently: true });
-      x.imageSmoothingEnabled = false;
-      x.drawImage(cv, 0, 0, 256, 256);
-      return x.getImageData(0, 0, 256, 256).data;
-    };
-    const stateOf = () => ({
-      err: document.getElementById('compiler-errors').innerText,
-      run: document.getElementById('run-state').innerText,
-      fps: document.getElementById('screen-fps').innerText,
-      ram: document.getElementById('memory-height').value,
-      bank: (document.getElementById('rom-bank') || {}).textContent || '',
-      cursor: document.getElementById('cursor-pos').innerText,
-      cmd: document.getElementById('command').innerText,
-      popupHidden: document.getElementById('popup').classList.contains('hidden'),
-    });
-    const runSource = async (src, settleMs = 950) => {
-      const ta = document.getElementById('bscript-code');
-      ta.value = src;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('bscript-compile-v2').click();
-      await sleep(120);
-      const err = document.getElementById('compiler-errors').innerText;
-      if (err) throw new Error('compile error: ' + err);
-      if (document.getElementById('popup').classList.contains('hidden')) {
-        document.getElementById('binary-emulate-v2').click();
-        await sleep(300);
-      }
-      document.getElementById('emulate-execute').click();
-      await sleep(settleMs);
-      return { data: readLogical(), state: stateOf() };
-    };
-    const diffInfo = (a, b, fogColor) => {
-      let n = 0, minx = 999, maxx = -1, miny = 999, maxy = -1;
-      let towardFog = 0, awayFog = 0, maxDelta = 0;
-      for (let y = 0; y < 256; y++) {
-        for (let x = 0; x < 256; x++) {
-          const i = (y * 256 + x) * 4;
-          if (a[i] === b[i] && a[i + 1] === b[i + 1] && a[i + 2] === b[i + 2]) continue;
-          n++;
-          if (x < minx) minx = x;
-          if (x > maxx) maxx = x;
-          if (y < miny) miny = y;
-          if (y > maxy) maxy = y;
-          if (fogColor) {
-            const dA = Math.abs(a[i] - fogColor[0]) + Math.abs(a[i + 1] - fogColor[1]) + Math.abs(a[i + 2] - fogColor[2]);
-            const dB = Math.abs(b[i] - fogColor[0]) + Math.abs(b[i + 1] - fogColor[1]) + Math.abs(b[i + 2] - fogColor[2]);
-            if (dA < dB) towardFog++;
-            else if (dA > dB) awayFog++;
-            const delta = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
-            if (delta > maxDelta) maxDelta = delta;
-          }
-        }
-      }
-      const bboxArea = n ? (maxx - minx + 1) * (maxy - miny + 1) : 0;
-      return {
-        n,
-        bbox: n ? [minx, miny, maxx, maxy] : null,
-        bboxArea,
-        fill: bboxArea ? Math.round((n / bboxArea) * 1000) / 1000 : 0,
-        ...(fogColor ? { towardFog, awayFog, maxDelta } : {}),
-      };
-    };
-    const regionStats = (data, x0, y0, x1, y1, skyColor) => {
-      const colors = new Map();
-      let sky = 0;
-      const key = skyColor.join(',');
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const i = (y * 256 + x) * 4;
-          const k = data[i] + ',' + data[i + 1] + ',' + data[i + 2];
-          colors.set(k, (colors.get(k) || 0) + 1);
-          if (k === key) sky++;
-        }
-      }
-      const n = (x1 - x0) * (y1 - y0);
-      return {
-        n,
-        sky,
-        nonSky: n - sky,
-        unique: colors.size,
-        top: [...colors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4),
-      };
-    };
-    const digest = async (data) => {
-      const d = await crypto.subtle.digest('SHA-256', data);
-      return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-    };
-
-    const overviewSrc = await (await fetch(${JSON.stringify(cfg.overviewRel)})).text();
-    const spawnSrc = await (await fetch(${JSON.stringify(cfg.spawnRel)})).text();
-    const manifest = await (await fetch(${JSON.stringify(cfg.manifestRel)})).text().then(JSON.parse);
-    const skyColor = manifest.skyColor;
-    const fogColor = manifest.fog.color;
-    const noSlots = (src, ids) => src.split('\\n').filter((line) => !new RegExp('^mesh\\\\(' + '(?:' + ids + ')' + ',').test(line)).join('\\n');
-    const noFog = (src) => src.split('\\n').filter((line) => !/^fog\\(/.test(line)).join('\\n');
-    const wrongUnitFog = (src) => src.replace(/^fog\\([^)]*\\)/m, 'fog(160, 160, 160, 8, 58)');
-
-    const out = {};
-    for (const [name, src] of [['overview', overviewSrc], ['spawn', spawnSrc]]) {
-      const full = await runSource(src, 1050);
-      const no15 = await runSource(noSlots(src, '15'));
-      const no16 = await runSource(noSlots(src, '16'));
-      const noBoth = await runSource(noSlots(src, '15|16'));
-      const clearFog = await runSource(noFog(src));
-      // Wrong-unit control for overview: raw world units 8..58 (instead of
-      // Q8.8 2149..15000) fog almost the whole map, which must differ strongly
-      // from the expected render and be closer to the fog color everywhere.
-      const overfog = name === 'overview' ? await runSource(wrongUnitFog(src)) : null;
-      out[name] = {
-        state: full.state,
-        hash: await digest(full.data),
-        regions: {
-          topLeft: regionStats(full.data, 0, 0, 16, 16, skyColor),
-          topRight: regionStats(full.data, 240, 0, 256, 16, skyColor),
-          bottomLeft: regionStats(full.data, 0, 240, 16, 256, skyColor),
-          bottomRight: regionStats(full.data, 240, 240, 256, 256, skyColor),
-          center: regionStats(full.data, 96, 96, 160, 160, skyColor),
-        },
-        alpha: {
-          slot15: diffInfo(full.data, no15.data),
-          slot16: diffInfo(full.data, no16.data),
-          both: diffInfo(full.data, noBoth.data),
-        },
-        fog: diffInfo(full.data, clearFog.data, fogColor),
-        ...(overfog ? { overfog: diffInfo(full.data, overfog.data, fogColor) } : {}),
-      };
-    }
-    return out;
-  });
-
-  const loadShot = async (rel, id) => {
-    await page.evaluate(async (f) => {
-      const src = await (await fetch(f)).text();
-      const ta = document.getElementById('bscript-code');
-      ta.value = src;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('bscript-compile-v2').click();
-    }, rel);
-    await page.waitForTimeout(150);
-    const err = await page.evaluate(() => document.getElementById('compiler-errors').innerText);
-    if (err) throw new Error('compile error: ' + err);
-    await page.evaluate(() => document.getElementById('emulate-execute').click());
-    await page.waitForTimeout(1700);
-    return await page.evaluate((shotId) => {
-      const cv = document.getElementById('screen');
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
-      const x = c.getContext('2d');
-      x.imageSmoothingEnabled = false;
-      x.drawImage(cv, 0, 0, 256, 256);
-      let ta = document.getElementById('__bobomb_shot_' + shotId);
-      if (!ta) {
-        ta = document.createElement('textarea');
-        ta.id = '__bobomb_shot_' + shotId;
-        ta.style.display = 'none';
-        document.body.appendChild(ta);
-      }
-      ta.value = c.toDataURL('image/png');
-      return {
-        run: document.getElementById('run-state').innerText,
-        fps: document.getElementById('screen-fps').innerText,
-        ram: document.getElementById('memory-height').value,
-        bank: (document.getElementById('rom-bank') || {}).textContent || '',
-        cmd: document.getElementById('command').innerText,
-      };
-    }, id);
-  };
-  result.shots = {
-    overview: await loadShot(${JSON.stringify(cfg.overviewRel)}, 'overview'),
-    spawn: await loadShot(${JSON.stringify(cfg.spawnRel)}, 'spawn'),
-  };
-} finally {
-  await page.evaluate((b) => {
-    for (const k of Object.keys(b.values)) localStorage.setItem(k, b.values[k]);
-    const original = new Set(b.names);
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (!original.has(k)) localStorage.removeItem(k);
-    }
-  }, backup).catch(() => {});
-}
-return result;
-`;
-}
-
-function main() {
+async function main() {
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));
@@ -305,7 +68,7 @@ Options:
   --url <url>         Bssembler page URL (default: http://127.0.0.1:8000/index.html)
   --assets <dir>      Generated asset folder (default: <repo>/bobomb-assets)
   --out <dir>         Reference output folder (default: <repo>/bobomb-assets/reference)
-  --require-browser   Fail instead of skipping when the browser bridge is unavailable
+  --require-browser   Fail instead of skipping when no local browser is available
   --json              Print the full verification report as JSON
 `);
     return;
@@ -333,13 +96,8 @@ Options:
     process.exit(1);
   }
 
-  const statusRes = runBrowse(['status', '--json'], 30000);
-  let connected = false;
-  if (!statusRes.error && statusRes.status === 0) {
-    try { connected = parseJsonOutput(statusRes.stdout).connected === true; } catch (_) { connected = false; }
-  }
-  if (!connected) {
-    const msg = 'SKIP bobomb render verification (browse browser bridge not connected)';
+  if (!findBrowserExecutable()) {
+    const msg = 'SKIP bobomb render verification (no local Chrome/Chromium executable for live harness)';
     if (opts.requireBrowser) {
       console.error(msg.replace('SKIP', 'FAIL'));
       process.exit(1);
@@ -353,69 +111,98 @@ Options:
     checks.push({ name, ok: !!cond, ...(detail !== undefined ? { detail } : {}) });
   };
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bssembler-bobomb-verify-'));
-  const tabId = 'bobomb-verify-' + process.pid + '-' + Date.now().toString(36);
-  let opened = false;
+  let harness = null;
   let exitCode = 0;
   try {
-    const tmpRom = path.join(tmpDir, 'bobomb_map.bsrom');
-    fs.copyFileSync(files.bsrom, tmpRom);
-    const tmpOverviewPng = path.join(tmpDir, 'overview.png');
-    const tmpSpawnPng = path.join(tmpDir, 'spawn.png');
-    const tmpDrive = path.join(tmpDir, 'drive.js');
+    harness = await openLiveHarness({ url: opts.url });
+    await harness.backupStorage();
+    await harness.loadRom(files.bsrom);
 
-    fs.writeFileSync(tmpDrive, makeDriveScript({
-      bsromPath: tmpRom,
-      overviewRel: assetsRel + '/bobomb_map.bs',
-      spawnRel: assetsRel + '/bobomb_map_spawn.bs',
-      manifestRel: assetsRel + '/bobomb_map.manifest.json',
-    }), 'utf8');
+    const overviewSrc = fs.readFileSync(files.overviewBs, 'utf8');
+    const spawnSrc = fs.readFileSync(files.spawnBs, 'utf8');
+    const skyColor = manifest.skyColor;
+    const noSlots = (src, ids) => src.split('\n')
+      .filter((line) => !new RegExp('^mesh\\(' + '(?:' + ids + ')' + ',').test(line))
+      .join('\n');
+    const noFog = (src) => src.split('\n').filter((line) => !/^fog\(/.test(line)).join('\n');
+    const wrongUnitFog = (src) => src.replace(/^fog\([^)]*\)/m, 'fog(160, 160, 160, 8, 58)');
 
-    const openRes = runBrowse(['tabs', 'new', '--url', opts.url, '--id', tabId, '--keepOpen'], 60000);
-    if (openRes.error || openRes.status !== 0) {
-      throw new Error('browse tabs new failed: ' + (openRes.error || openRes.stderr || openRes.stdout));
-    }
-    const openedTab = parseJsonOutput(openRes.stdout);
-    opened = true;
-    const tab = openedTab.id || openedTab.tab;
-
-    const execRes = runBrowse(['execute', '--tab', String(tab), '--timeoutMs', '180000', '--file', tmpDrive], 220000);
-    if (execRes.error) throw execRes.error;
-    if (execRes.status !== 0) throw new Error('browse execute failed: ' + (execRes.stderr || execRes.stdout));
-    const rawOut = String(execRes.stdout || '');
-    const jsonLine = rawOut.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('{')).pop();
-    if (!jsonLine) throw new Error('browse execute returned no JSON: ' + rawOut.slice(-400));
-    const result = JSON.parse(jsonLine);
-
-    const readShotPng = (tabIdForEval, shotId, outPath) => {
-      const elId = '__bobomb_shot_' + shotId;
-      const CHUNK = 60000;
-      let dataUrl = '';
-      for (let start = 0; ; start += CHUNK) {
-        const expr = '({ chunk: document.getElementById(' + JSON.stringify(elId) + ').value.slice(' + start + ', ' + (start + CHUNK) + ') })';
-        const evalRes = runBrowse(['eval', String(tabIdForEval), expr], 60000);
-        if (evalRes.error) throw evalRes.error;
-        if (evalRes.status !== 0) throw new Error('browse eval failed: ' + (evalRes.stderr || evalRes.stdout));
-        const parsed = parseJsonOutput(evalRes.stdout);
-        const chunk = parsed && parsed.chunk !== undefined ? parsed.chunk : (parsed && parsed.value && parsed.value.chunk);
-        if (typeof chunk !== 'string') throw new Error('unexpected screenshot chunk response');
-        dataUrl += chunk;
-        if (chunk.length < CHUNK) break;
-      }
-      const prefix = 'data:image/png;base64,';
-      if (!dataUrl.startsWith(prefix)) throw new Error('unexpected screenshot data URL for ' + shotId);
-      const png = Buffer.from(dataUrl.slice(prefix.length), 'base64');
-      if (png.length < 24 || png.readUInt32BE(0) !== 0x89504e47) throw new Error('invalid PNG for ' + shotId);
-      fs.writeFileSync(outPath, png);
-      return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), bytes: png.length };
+    const runChecked = async (label, src) => {
+      const run = await harness.runSource(src, { readLog: false });
+      if (run.compileError) throw new Error(label + ' compile error: ' + run.compileError);
+      return run.state;
     };
-    const ovPng = readShotPng(tab, 'overview', tmpOverviewPng);
-    const spPng = readShotPng(tab, 'spawn', tmpSpawnPng);
+    const captureView = async (src) => {
+      const state = await runChecked('view', src);
+      const captured = await harness.evaluate(async (sky) => {
+        const H = window.__bssHarness;
+        const data = H.readLogical();
+        window.__bssFullData = new Uint8ClampedArray(data);
+        return {
+          hash: await H.digest(data),
+          regions: {
+            topLeft: H.regionStats(data, 0, 0, 16, 16, sky),
+            topRight: H.regionStats(data, 240, 0, 256, 16, sky),
+            bottomLeft: H.regionStats(data, 0, 240, 16, 256, sky),
+            bottomRight: H.regionStats(data, 240, 240, 256, 256, sky),
+            center: H.regionStats(data, 96, 96, 160, 160, sky),
+          },
+        };
+      }, skyColor);
+      return { state, ...captured };
+    };
+    const variantDiff = async (src, fogColorArg) => {
+      await runChecked('variant', src);
+      return harness.evaluate((fog) => {
+        const H = window.__bssHarness;
+        return H.diffInfo(window.__bssFullData, H.readLogical(), fog);
+      }, fogColorArg ?? null);
+    };
 
-    const ov = result.overview;
-    const sp = result.spawn;
-    const ovShots = result.shots.overview;
-    const spShots = result.shots.spawn;
+    const out = {};
+    for (const [name, src] of [['overview', overviewSrc], ['spawn', spawnSrc]]) {
+      const full = await captureView(src);
+      const no15 = await variantDiff(noSlots(src, '15'));
+      const no16 = await variantDiff(noSlots(src, '16'));
+      const noBoth = await variantDiff(noSlots(src, '15|16'));
+      const clearFog = await variantDiff(noFog(src), fogColor);
+      // Wrong-unit control for overview: raw world units 8..58 (instead of
+      // Q8.8 2149..15000) fog almost the whole map, which must differ strongly
+      // from the expected render and be closer to the fog color everywhere.
+      const overfog = name === 'overview' ? await variantDiff(wrongUnitFog(src), fogColor) : null;
+      out[name] = {
+        state: full.state,
+        hash: full.hash,
+        regions: full.regions,
+        alpha: { slot15: no15, slot16: no16, both: noBoth },
+        fog: clearFog,
+        ...(overfog ? { overfog } : {}),
+      };
+    }
+
+    const loadShot = async (src) => {
+      const state = await runChecked('shot', src);
+      const png = await harness.captureLogicalPng();
+      return {
+        state: { run: state.run, fps: state.fps, ram: state.ram, bank: state.bank, cmd: state.cmd },
+        png,
+      };
+    };
+    const overviewShot = await loadShot(overviewSrc);
+    const spawnShot = await loadShot(spawnSrc);
+    const pngInfo = (buf, label) => {
+      if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) throw new Error('invalid PNG for ' + label);
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length };
+    };
+    const ovPngBuf = overviewShot.png;
+    const spPngBuf = spawnShot.png;
+    const ovPng = pngInfo(ovPngBuf, 'overview');
+    const spPng = pngInfo(spPngBuf, 'spawn');
+
+    const ov = out.overview;
+    const sp = out.spawn;
+    const ovShots = overviewShot.state;
+    const spShots = spawnShot.state;
 
     for (const [name, view] of [['overview', ov], ['spawn', sp]]) {
       const st = view.state;
@@ -497,8 +284,8 @@ Options:
     // Never overwrite the last good reference artifacts on a failing run.
     if (!failures.length) {
       fs.mkdirSync(opts.out, { recursive: true });
-      fs.copyFileSync(tmpOverviewPng, path.join(opts.out, 'overview.png'));
-      fs.copyFileSync(tmpSpawnPng, path.join(opts.out, 'spawn.png'));
+      fs.writeFileSync(path.join(opts.out, 'overview.png'), ovPngBuf);
+      fs.writeFileSync(path.join(opts.out, 'spawn.png'), spPngBuf);
       fs.writeFileSync(path.join(opts.out, 'verification.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
     }
 
@@ -522,10 +309,10 @@ Options:
     console.error('FAIL bobomb render: ' + (err && err.stack ? err.stack : err));
     exitCode = 1;
   } finally {
-    if (opened) {
-      try { runBrowse(['tabs', 'close', '--tab', tabId], 30000); } catch (_) { /* ignore */ }
+    if (harness) {
+      try { await harness.restoreStorage(); } catch (_) { /* ignore */ }
+      try { await harness.close(); } catch (_) { /* ignore */ }
     }
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
   }
   process.exit(exitCode);
 }
