@@ -49,6 +49,10 @@ const SUITES = [
   { name: 'Punch-Out state dump', script: 'tests/punchout-state-dump-test.mjs' },
   { name: 'Punch-Out audio format', script: 'tests/punchout-audio-format-test.mjs' },
   { name: 'Punch-Out title prototype', script: 'tests/punchout-title-prototype-test.mjs' },
+  { name: 'Punch-Out Glass Joe prototype', script: 'tests/punchout-glass-joe-prototype-test.mjs' },
+  { name: 'Punch-Out gameplay capture', script: 'tests/punchout-gameplay-capture-test.mjs' },
+  { name: 'Punch-Out dispatch recovery', script: 'tests/punchout-dispatch-recovery-test.mjs' },
+  { name: 'Punch-Out Glass Joe dynamic', script: 'tests/punchout-glass-joe-dynamic-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'tests/editor-intelligence-test.js' },
 ];

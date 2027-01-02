@@ -1163,6 +1163,363 @@ section 6.3).
 | 9 | VERIFIED title/menu MMC2 banks/latches/mirroring + trigger addresses | 12.9; latch transitions/read counts; FD/FE blank markers |
 | 10 | VERIFIED `$85E9` deterministic mix; record block static + predicate check | 12.10; snapshot/input diffs; valid record path UNKNOWN |
 
+## 13. Stage 2 Glass Joe gameplay trace verification (dynamic reference harness)
+
+Status: **Stage 2 dynamic gameplay capture for the Glass Joe bout, 2027-01-02**.
+All frame hashes are **PROVISIONAL** reference-harness (`tools/punchout/refnes/nes.mjs`,
+mapper 9 / MMC2) values and remain uncalibrated against an external NES
+emulator/screenshot. Evidence labels: VERIFIED means observed in dynamic state
+or read instruction-exact; HYPOTHESIS means strongly suggested by code/trace
+but not exhaustively proven; UNKNOWN means not established. All generated
+artifacts are git-ignored under `punchout-assets/analysis/gameplay/` and are not
+linked from tracked docs. The companion consumer-oriented catalog is
+`MD/game/PUNCHOUT_GAMEPLAY_TRACES.md`.
+
+### 13.0 Tooling and reproducible commands
+
+- `tools/punchout/gameplay-capture.mjs` — reusable library + CLI (Node built-ins
+  only). Replays the real scenario timeline through `NES.setButtonMask` /
+  `stepFrame` (no RAM/state patches; APU trace disabled as in scenarios) over an
+  arbitrary frame window, including frames beyond `scenario.frames` using the
+  frozen timeline. Per frame it captures RGB SHA-256 + nonblank count, PPU
+  CTRL/MASK/STATUS/scroll (`t`/`v`/fineX), palette RAM effective hash/indices
+  and `$0480-$049F` shadow comparison, PPU OAM/shadow hashes, active OAM count
+  and attribute stats, CHR register/latch/effective banks and register-write
+  counts, VRAM hash/write counts, PPU register-write timing (visible scanline
+  writes + `$2002` sprite-0 hit reads), selected CPU RAM fields, controller
+  mask, decoded visible HUD row3/row4 text, active OAM tile IDs and rendered
+  sprite pattern-cell IDs. Raw per-frame state + pattern-cell dictionary are
+  written to `capture.json`; `trace.json` is the compact per-frame trace with
+  change flags; `catalog.json`/`report.md` are produced by the analysis stage;
+  selected key frames get `frames/frame-<NNNN>.png` and
+  `states/frame-<NNNN>.json`.
+- Sprite pattern cells are decoded from the PPU's actual per-scanline sprite
+  preparation (`_prepareSpritesForLine` wrapper), canonicalized against OAM
+  flip bits into 8x8 2bpp NES planar 16-byte cells (8x16 mode yields two cells
+  per sprite), deduplicated by content hash. Behind-BG/key-frame pixel probes
+  count actual BG/sprite layer outcomes per pixel (61,440 pixels/frame) and are
+  checked against the normal frame hash. CHR latch activity/read-count probes
+  are attached only for key frames; per-frame CHR `bankSwitchCount` counts
+  MMC2 `$B000/$C000/$D000/$E000` register writes.
+- `--out` must resolve inside `punchout-assets/analysis/gameplay/`; any escaping
+  path is rejected. `--analyze [DIR|capture.json]` recomputes `trace.json`,
+  `catalog.json` and `report.md` from an existing `capture.json` without replay.
+  `--summary-only` writes only `catalog.json` + `report.md`. Key CLI options:
+  `--start/--end/--step/--scenario/--input/--rom/--key-frames/--png-frames/--out/
+  --summary-only/--analyze/--help`.
+- `tests/punchout-gameplay-capture-test.mjs` — standalone ESM test (Node
+  built-ins only): deterministic repeat, all eight locked milestones
+  (2034/2066/2100/3004/3020/3048/3069/3096), per-frame field/change-flag
+  invariants, catalog metrics/atlas invariants, CLI `--help`/errors/`--analyze`/
+  `--summary-only`, and output containment. Expected result:
+  `punchout-gameplay-capture: 168 checks passed, 0 failed` (~17 s).
+- Determinism: two consecutive full-window CLI runs (2034..5400, same
+  `--key-frames`) produced byte-identical `capture.json`, `trace.json`,
+  `catalog.json` and `report.md`. Full replay takes ~9.5 s (includes replay from
+  reset to frame 5400; no state loading shortcuts).
+
+Commands (repo root; outputs stay under git-ignored
+`punchout-assets/analysis/gameplay/`):
+
+```text
+node tools/punchout/gameplay-capture.mjs --start 2034 --end 5400 --key-frames 2034,2056,2057,2058,2059,2066,2094,2100,2839,3004,3020,3048,3069,3096,3200,3364,4140,4141,4181,4182,4199,4200,5000,5057,5064,5072,5080,5088,5089,5096,5104,5137,5138,5139,5140,5204,5400
+node tools/punchout/gameplay-capture.mjs --analyze punchout-assets/analysis/gameplay
+node tests/punchout-gameplay-capture-test.mjs
+```
+
+### 13.1 Trace window, phases, and locked milestone verification (VERIFIED)
+
+Window: frames 2034..5400 inclusive (3367 frames, step 1). Input timeline is
+the existing `glass_joe` scenario timeline: Start at 700-703, release 704,
+Start at 1000-1003, release 1004, A at 2056-2059, release 2060; no further
+input through 5400. All eight locked harness-v1 `glass_joe` milestones inside
+the window match `GOLDENS.glass_joe` frame number, RGB24 SHA-256 and non-blank
+pixel count exactly.
+
+| Frame | Locked label | SHA-256 (RGB24) | Non-blank px |
+| ---: | --- | --- | ---: |
+| 2034 | `round_start` | `7270d78b783f9a42dbd76ee70542c531948a95c29b5f28f3e91ec46f8ef3a3d2` | 56542 |
+| 2066 | `player_control_punch` | `f5a9c81bd64d6115ac4d65044295f85ae004d149ffa816fefccd2b53790c7b41` | 56470 |
+| 2100 | `glass_joe_idle_stance` | `e7983f7613e66b95118e5e1634ffd83d6d8aeadaa1c0fca37b1d87cca9d2ca15` | 56508 |
+| 3004 | `glass_joe_first_attack_start` | `f23b84f2a8cbbc001b8ffff695d9e0429cf94f7e365832d13571d5978740b06e` | 56531 |
+| 3020 | `glass_joe_first_punch_windup` | `1a085352e0dd3dc7145c0721623288638061a5aed4ed860ad7999aa1b92f7c94` | 56526 |
+| 3048 | `glass_joe_first_punch_contact` | `965af086203acdacafaa2ad23c81e0f3e9be8db5fb5b6f6f53b70842cea79f5a` | 56521 |
+| 3069 | `little_mac_hit_reaction` | `12f8d00ab8a757447ba5f70a9e864f7c41a35b5cb100b362b122e62f70de58f1` | 57893 |
+| 3096 | `post_hit_idle` | `43432d8abf18c57b766b0e69a552877976bbffde2652d148a5c2e87d18a6eb18` | 56567 |
+
+Phases detected by `catalog.json` (classification based on `$00`, nonblank and
+render/phase state; contiguous frame ranges):
+
+| Phase | Frames | Frames | Start SHA-256 | End SHA-256 |
+| --- | --- | ---: | --- | --- |
+| `round_start` | 2034..2057 | 24 | `7270d78b783f9a42dbd76ee70542c531948a95c29b5f28f3e91ec46f8ef3a3d2` | `1369918fc21633c30842d7ce844aa077a3825f5343516939d2c9bad0c7639173` |
+| `fight` | 2058..5056 | 2999 | `1369918fc21633c30842d7ce844aa077a3825f5343516939d2c9bad0c7639173` | `5aad52f7f5214e95c7fb0cf3b12f8200e9c88faf6fe5dbc7f2056afde5442bef` |
+| `ko_fade` | 5057..5088 | 32 | `5aad52f7f5214e95c7fb0cf3b12f8200e9c88faf6fe5dbc7f2056afde5442bef` | `c826495e3ebb692d58a5d10cc4653c39fae7a955e757fa4ca7f10eef3b5f8cfa` |
+| `blackout` | 5089..5139 | 51 | `dd493585bde88d5307e760b29cdd3a721ad9fa8fa5cb16618c77889c0d6be401` | `dd493585bde88d5307e760b29cdd3a721ad9fa8fa5cb16618c77889c0d6be401` |
+| `loss_screen` | 5140..5400 | 261 | `aea70019f3bece1f0e3c6bf19592bd1d7a22ac8250738c440991ae458e3f82a8` | `c0bb09b83392d032c3a87549137fd4a9f496828558e93059287f01fa7928e068` |
+
+Phase/event details verified in the trace:
+
+- Round start: `$00=1`; `$50/$90` start `$40` (2034..2056), both `$81` at
+  2057, both `1` at 2058; A input at 2056-2059 produces `$50=$09` punch action
+  2059..2092 and visible punch milestone at 2066; `$50` returns to 1 at 2094.
+- Joe attack cycles (`$90=$15` or `$16`): attack segments 3004..3088,
+  3156..3240, 3306..3402 (`$16`), 3436..3518, 3616..3697, 3763..3843,
+  3909..3988, 3999..4083, 4097..4180; contact frames 3048, 3200, 3364, 3478,
+  3657, 3803, 3948, 4043, 4140. Mac hit state (`$50` in `$10/$11/$90/$91`)
+  segments 3048..3088, 3200..3240, 3364..3402, 3478..3518, 3657..3697,
+  3803..3843, 3948..3988, 4043..4083, and 4140..5103 (stays hit/stun until
+  game-over reset). At 4181 `$90=$C1`, then 4182..5103 `$90=$41` (late-bout
+  state; exact gameplay meaning HYPOTHESIS).
+- KO/loss: `$00` changes `1 -> $FD` at 5057; `$04C8` `0 -> $40` at 5057 and
+  steps `$40 -> $30 -> $20 -> $10 -> $00` at 5064/5072/5080/5088; black
+  visible from 5089 (`dd493585...`, nonblank 0); `PPUMASK=$06` rendering off
+  from 5096; `$50/$51/$90/$92/$93=0` at 5104 with `$04=1`, `$1C=1`,
+  `$1D=$FF`; `$1D` also toggles `$FF -> 3 -> $FF` at 5138/5139; `PPUCTRL`
+  `$95 -> $94` at 5137, `$94 -> $90` at 5138; mirroring vertical -> horizontal
+  at 5137; loss palette/loss nametable loaded 5138-5139; visible loss screen
+  from 5140 (`aea70019...`, "YOU LOST!" / "LET'S REMATCH!"); visible frame
+  changes to `c0bb09b8...` at 5204 when "PUSH START!" appears; stable through
+  5400.
+
+### 13.2 OAM/animation cadence, sprite height, flips, priority, behind-BG (VERIFIED)
+
+- Screen cadence: 1421 unique RGB hashes, 1445 screen-change frames, 1921
+  holds, 1446 hash runs. Hold-length histogram (frames): 1:639, 2:489, 3:121,
+  4:87, 5:39, 6:29, 7:10, 8:12, 9:4, 10:5, 12:5, 15:2, 16:1, 51:1, 64:1,
+  197:1. Most animation poses change every 1-2 frames; long holds are loss
+  prompt 5204..5400 (197), loss intro 5140..5203 (64), blackout 5089..5139
+  (51), round-start stance 2043..2058 (16), and two 15-frame fight holds
+  (2440..2454, 3072..3086). Field change-frame counts: screen 1445, OAM 476,
+  scroll 6, palette 86, CHR state 32, nametable 1028, PPUCTRL 2, PPUMASK 2,
+  mirroring 1, OAM attributes 120.
+- OAM: 171 distinct OAM hashes (477 config runs); active sprite count
+  histogram 38:519, 41:96, 47:248, 51:295, 55:2209 frames; 19 distinct
+  per-frame attribute maps. PPU OAM equals `$0200-$02FF` shadow on stable
+  frames (`oamShadowMatches` per frame in trace).
+- Sprite height mode: **8x8 only** for the entire window (`PPUCTRL` bit5 clear;
+  `PPUCTRL` values `$95` gameplay, `$94` at 5137, `$90` 5138-5400). 8x16 is
+  never used in this bout.
+- OAM attribute usage: flipH = 0 and flipV = 0 in every frame (no flipped
+  sprites). Priority bit is used in every frame (3367/3367; total 153,849
+  priority sprites over frames, max 55/frame). Palette totals: pal0 109,058;
+  pal1 25,778; pal2 8,952; pal3 28,066. Left-8 clipping is disabled
+  (`showBgLeft8` and `showSpritesLeft8` bits set in all frames; `PPUMASK $1E`
+  gameplay/loss, `$06` during 5096-5138 blackout where layers are off).
+- Behind-BG layer probe (actual rendered pixels/frame, all 61,440 pixels):
+  key-frame counts include 2034 BG opaque 13,771 / sprite opaque 1,585 /
+  priority 1,531 / hidden behind BG 4 / priority-visible 1,527 / front-visible
+  54; 2066 hidden 275 of 1,639; 3020 hidden 270; 3048 hidden 292; 3069 hidden
+  7 of 1,619; 3096 hidden 18; 5000/5057 hidden 4 with 640 front-visible
+  non-priority pixels (late bout); 5104-5139 rendering disabled (`pixels`
+  61,440 all disabled); 5140/5204/5400 hidden 114 of 1,918 sprite-opaque
+  pixels. Because most sprites keep priority=1, the playback renderer must
+  implement sprite-behind-BG priority and transparent-BG visibility; hidden
+  counts are small but nonzero.
+
+### 13.3 Sprite tiles, pattern cells, and atlas requirements (VERIFIED counts)
+
+- Active OAM tile IDs (Y < `$EF`) used across the window: **178** unique values
+  in ranges `$00..$52` (83), `$60..$85` (38), `$B3..$E5` (51), `$FA..$FF` (6).
+  The `$FA..$FF` range includes blank latch-marker tiles `$FD/$FE`; `$FA..$FF`
+  also appear as UI/marker OAM bytes.
+- Rendered sprite pattern cells: **300** unique 8x8 2bpp cells (299 non-blank,
+  1 all-zero blank). Cells come from actual PPU sprite preparation and are
+  deduplicated by canonical planar content (16 bytes: 8 low-plane rows + 8
+  high-plane rows); flips are all 0 so no flip variants are needed. 3,324 of
+  3,367 captured frames render >=1 sprite cell (none when rendering disabled);
+  prepared sprite count per frame ranges 0..55.
+- Deterministic atlas layout in `catalog.json`: cells sorted by SHA-256 of
+  planar bytes, `ceil(sqrt(300)) = 18` columns x `ceil(300/18) = 17` rows,
+  **144x136 px** bounding grid (next power-of-two 256x256), cell size 8x8.
+  Per-cell metadata: hash, planar hex, blank flag, first/last frames, frames
+  used. The full 300-cell atlas is therefore the sprite animation atlas
+  requirement for this Glass Joe no-rematch sequence; the 178 OAM tile IDs are
+  the source OAM tile indices (some marker/UI tiles do not add new cells).
+
+### 13.4 Palette RAM, flashes, fade (VERIFIED)
+
+- 13 unique effective palette states (32-byte palette RAM hash), 86 palette
+  change frames, 87 palette runs; `$0480-$049F` shadow matches effective
+  palette on stable frames (`paletteShadowMatches` per frame in trace). Base
+  fight palette hash `b788c7b67f9a7b4dfedc9f847033522c39a4e23707db28125eead4f1f87274b5`
+  (11 unique NES colors) is used at 2034..3947 for 1820 frames and recurs.
+- Recurring animation/flash palettes (identified by hash prefix): sprite
+  color-3 highlight `6810669e...` (10 colors) first at 3022 (28 frames total,
+  recurs before attacks); contact/hit flash `69ce441e...` (12 colors, BG
+  color index 13 changes) first at 3048 (222 frames total); late BG variant
+  `71ea7fab...` (12 colors) first at 3959 (162 frames); sprite-highlight +
+  late BG `b9300da5...` (11 colors) 8 frames; late-bout sets `d17bb730...`
+  (10 colors) from 4274, `21e829e6...` (9 colors) from 4784 (192 frames),
+  `670bb21a...` (10 colors) 44 frames.
+- Fade after KO (`$04C8`): palette states change at 5064/5072/5080/5088 with
+  hashes `b3e3bbde...`, `67b3e578...`, `ce16e86c...`, `9b68d49b...` (unique
+  colors 9 -> 8 -> 7 -> 1, all entries `$0F` at 5088); visible black at 5089.
+  Loss screen palette `1ba261e7...` (11 colors) loaded at 5139. No fade is
+  observed in the fight before the KO trigger.
+
+### 13.5 HUD, nametable/VRAM, scroll, mid-frame split (VERIFIED)
+
+- HUD visible row3/row4 text has 102 runs. Row3 starts `"0 00"` at
+  2034..2061, advances roughly every 20 frames through `"0 59"` and `"1 00"`
+  .. `"1 39"` (4130..5137 holds `"1 39"` for 1008 frames); row4 stays
+  `"POINTS 0"` throughout (BCD score `$03E8-$03ED` remains 0; `$03E7=1`).
+  Cadence exceptions: first run 28 frames; 2842..2965 `"0 40"` 124 frames;
+  2966..2981 16; 2982..3005 24; 3726..3749 24; 3970..3993 24; 3994..4009 16.
+  Row3 is blank at 5138; loss screen rows show `"THE W.V.B.A."` / `"MINOR"`
+  (5139..5400). Full loss text in nametable: `"YOU LOST!"` row10,
+  `"DON'T CRY MAC!"` row8, `"LET'S REMATCH!"` row16, `"ARE YOU READY"` row20,
+  `"FOR THE"` row22, `"NEXT CHALLENGE"` row24; `"PUSH START!"` row26 appears
+  at 5204. HUD digit state `$030A` bit7 toggles with updates (first at 2055),
+  `$030B-$030E` change on HUD ticks (`$030C` constant 44; `$030B` 1->2 at
+  3344; `$030D`/`$030E` wrap) — exact digit encoding HYPOTHESIS.
+- Nametable/VRAM: 10,690 non-palette `$2007` writes (all nametable/attribute
+  region) and 7,744 palette writes; 1,029 distinct CIRAM hashes, 1,028
+  nametable-change frames by phase: round_start 3, fight 996, ko_fade 16,
+  blackout 12, loss_screen 1. VRAM writes by phase: round_start 44, fight
+  8,223, ko_fade 34, blackout 2,378, loss_screen 11; palette writes: fight
+  7,584, ko_fade 128, blackout 32. **Nametable changes are not HUD-only**:
+  the fight performs dynamic background tilemap writes every few frames (e.g.
+  2035 writes 33 tiles around `$2243..$2346`; 2036 writes `$20E9`; 2105 writes
+  `$253C/$253D`; 2107 `$20F0`). HUD/timer tile updates are a subset; exact
+  background animation semantics are not decoded here.
+- Scroll: 6 unique `(t, v, fineX)` states. Gameplay 2034..5095 has
+  `t=v=$0416` (`coarseX=22`, `nametableX=1`, `scrollX=176`, `scrollY=0`,
+  `fineX=0`). Transition states: 5096..5136 `v=$2152`, 5100..5101 `v=$214D`,
+  5137 `t=0 v=$2152`, 5138 `t=v=$23A0`, 5139..5400 `t=v=0`.
+- Mid-frame split: 2166 frames (2034..4199) observe sprite-0 hit via `$2002`
+  reads at **scanline 94** (first hit read frame 2034 line 94 dot 258) and
+  perform visible-scanline control writes around line 94: `$2005=$B0`,
+  `$2005=$00`, `$2000=$95` (dots vary per frame; examples in trace
+  `midFrameOps`). Vblank then restores scroll (`$2005=$B0`, `$2005=$00`,
+  approx lines 242-248) and mirroring/CHR. `$22` sprite-0 split lock changes
+  `0 -> 1` at 4199, so the line-94 split is absent from 4200..5103 and clears
+  at 5104; this is directly verified as the reason the split stops in the late
+  `$90=$41` state. Other visible-scanline PPU control writes are game-over/loss
+  setup: 5104 line 46 (`$2000=$95`), 5138 line 15 (`$2000=$90` + PPUADDR
+  writes), 5139 PPUADDR/PPUDATA loss-screen load; there are 2169 frames with
+  any visible-scanline PPU register write (2166 split frames + 5104 + 5138 +
+  5139). No other mid-frame scroll splits were observed.
+
+### 13.6 CHR registers, latches, and MMC2 bank switching (VERIFIED)
+
+- 33 CHR register-state runs; 32 frames with bank-value changes; 726 CHR
+  bank-register writes total (`$B000` 1, `$C000` 486, `$D000` 1, `$E000`
+  238). Many `$C000` writes rewrite the same bank value; frame-end value runs
+  are the table in `catalog.json` (`chr.registerStateRuns`).
+- Gameplay baseline: `FD0=5, FE0=29, FD1=0, FE1=1`, latches `FE/FE`, effective
+  lower 29 / upper 1. State changes align with animation/attack boundaries:
+  FE1 `1->2` at 2068..2085 (back 2086); FE0 `29->31` at 3013..3048 for the
+  first `$15` attack; FE1 `1->2` at 3049..3089 for its contact/hit; FE0
+  `29->28` at 3355..3364 for the `$16` attack; returns to baseline at 3090,
+  3404, 3520, 3699, 3845, 3990, 4085; late state 4182..4183 has FE1=2;
+  4184..5137 baseline; 5138..5139 loss load `4/4/0/7` latches `FE/FE`
+  (effective 4/7); 5140..5400 latches `FE/FD` (effective upper 0).
+- Key-frame latch activity (`attachChrLatchTracker`): 2034 16 transitions /
+  16,240 reads, lower banks {5:16, 29:864}, upper {1:15360}; 2066 18
+  transitions, upper {0:2, 1:15648}; 3020 16 transitions, lower {5:16, 31:592};
+  3069 upper {2:15360}; 5104 (rendering off) 0 reads/0 transitions; 5140 1
+  transition / 15,970 reads, lower {4:608}, upper {0:15360, 7:2}, final latch1
+  FD -> effective upper 0. `$FD/$FE` marker fetches drive latch switching
+  (trigger ranges as in Section 12.9); the lower table is used only by sprites
+  in gameplay (BG uses upper table via PPUCTRL bit4=$10), so effective lower
+  bank selects sprite CHR banks 29/31/28/2 etc.
+
+### 13.7 Key CPU RAM fields (VERIFIED observations; semantics marked)
+
+The trace stores 43 labelled RAM fields per frame (`ramFields` legend in
+`trace.json`; per-field stats and segments in `catalog.json`). Key verified
+values in this window:
+
+- Flow/scene: `$00` 1 (2034..5056) -> `$FD` at 5057; `$01=0`, `$02=0`, `$03=0`
+  throughout (Glass Joe scene mode, dynamic bank 0, record0 offset `$00`);
+  `$04` `$FF -> $01` at 5104; `$1C` `0 -> 1` at 5104; `$1D` `0 -> $FF` at
+  5104, `$FF -> 3 -> $FF` at 5138/5139; `$22` split lock `0 -> 1` at 4199,
+  `1 -> 0` at 5104; `$1E` global frame counter increments every frame; `$1F`
+  `7..0` during 5088..5095.
+- Character state: `$50` values `{0,1,2,9,16,17,64,129,130,144,145}` (idle 1,
+  punch `$09` 2059..2092, hit `$90/$10/$91/$11` 1-frame entry + 40-frame
+  recovery; final `$10` 4141..5103; 0 from 5104); `$51` values
+  `{0,128,129,131}`; `$90` values
+  `{0,1,7,11,21,22,25,64,65,129,135,193}` (attack `$15/$16` segments above;
+  `$19` 2839..3001; `$41` 4182..5103; 0 from 5104); `$91` values
+  `{0,128,129,131}`; `$92` 186 distinct values / 2961 changes, `$93` 52
+  distinct / 530 changes, `$9A` `0..3` / 71 changes (script/animation/timer
+  semantics HYPOTHESIS, exact mapping UNKNOWN).
+- Clock/HUD: `$0300=1` constant (round clock enabled from 2034); `$0301` 0/1
+  (changes at 2840, 2962, 4140); `$0304`/`$0305` step counters; `$0306/$0307`
+  16-bit timer updated every frame; `$030A` bit7 update flag toggles with HUD
+  updates (first set at 2055); `$030B-$030E` digit state (`$030C=44`;
+  `$030B` 1->2 at 3344; `$030D` wraps 1..6; `$030E` wraps 1..10); `$0311`
+  changes 99 times. Score BCD `$03E8-$03ED` stays 0; `$03E7=1`.
+- Late fight `$03C1/$03C3/$03C4` change once at frame 4140 from `0/0/0` to
+  `2/7/17` (candidate health/KO counters; HYPOTHESIS, semantics UNKNOWN).
+  `$04C8` fade timer `0 -> $40` 5057 -> `$30` 5064 -> `$20` 5072 -> `$10`
+  5080 -> `0` 5088.
+
+### 13.8 Correspondence to gameplay scripts / disassembly (VERIFIED vs HYPOTHESIS)
+
+- **Scene record (VERIFIED):** `$06E0-$06EF` at frame 2034 equals bank 9
+  descriptor record 0 (`$8C5E` from table `$827B`; verified byte equality in
+  `catalog.json` `staticCorrespondence.sceneRecord.matchesBank9Record0=true`).
+  Decoded fields: `scriptTablePtr=$8C88`, `spriteTablePtr=$8CFD`,
+  `palettePtr=$8C7D`, `secondaryPtr=$8C7D`, `chrUpperBank=6`, `chrLowerBank=5`,
+  `oamInitPointer=$8C70`. It stays in `$06E0-$06EF` through the bout.
+- **Parameter block (VERIFIED):** `$05A0-$05FF` at 2034 matches bank 0 record0
+  word7 target `$9316` exactly (both SHA-256
+  `ff2c8e0291a537969be71163329b5c89da8f06815d9a4f3f062360edf094f4a1`);
+  dynamic bank `$02=0`, record byte offset `$03=0`. Bank0 record0 words are
+  `$8030, $8AEF, $8B23, $92B6, $0000, $0000, $0000, $9316`. `$C890` at `$C899`
+  does `LDY $03; LDA $8000,Y; STA $E0; LDA $8001,Y; STA $E1`, so with
+  `$03=0` it selects record0 word0 `$8030` as the base sprite/OAM script-table
+  pointer. This confirms the dynamic dispatch input for `$C890`; decoding the
+  exact `$C890`/`$D3FE`/`$D3DB`/`$C0xx` script bytecode streams against the
+  171 dynamic OAM configurations remains **HYPOTHESIS/open** (the dynamic OAM
+  snapshots can now serve as ground truth).
+- **Bank 7 / bank 9 / bank 10 data (VERIFIED pointers, HYPOTHESIS timing):**
+  the mode-0 bank-7 dispatch described in Section 5.2 (`$86D0` BCD add, `$8759`
+  timers/digits, `$881E` scroll/rows, `$890D`/`$8974` OAM/score updates) is
+  consistent with the observed per-frame timer/OAM/score state, but per-call
+  PCs were not traced here. Bank 9's record0 drives the scene descriptor and
+  palette/CHR fields; bank 0's record0 drives `$9316` and the `$8030` OAM base
+  table. Bank 10/12 `$C113`/`$BC03` text/nametable streams are the likely path
+  for the loss-screen text load at 5138-5139 (the exact script ops are not
+  decoded here; HYPOTHESIS/open).
+- **MMC2 bank programming:** dynamic register writes change `$C000` (FE lower)
+  and `$E000` (FE upper) at attack/hit state boundaries, matching the static
+  `$BF55`/`$BD00` family in Section 6.4; per-write CPU call-site PCs were not
+  recorded, so the exact caller site is **HYPOTHESIS** (values/registers are
+  VERIFIED).
+- **Sprite-0 split (VERIFIED dynamic):** line-94 split writes, `$2002` hit
+  polling, and `$22` split-lock gating (`$A09A` gate) match Section 12.6;
+  `$22=1` at 4199 explains the split stopping from 4200.
+- **Loss screen (VERIFIED dynamic):** `$00=$FD`, `$04C8` fade, `PPUCTRL`
+  0x94/0x90, horizontal mirroring, CHR 4/4/0/7 latches, loss palette/nametable
+  load 5137-5139 and title/loss C113-family text path (Section 12.5) produce
+  `"YOU LOST!"` etc; `"PUSH START!"` appears at 5204 after a 64-frame hold.
+  The exact `$C113/$BC03` script op stream for this screen was not decoded here.
+
+### 13.9 Remaining unknowns
+
+- External calibration of all reference-harness hashes is still pending.
+- Exact `$C890`/`$D3FE`/`$D3DB`/`$C0xx` OAM script op semantics and per-script
+  frame timing remain undecoded; dynamic OAM/tile snapshots are available as
+  ground truth for that work.
+- Meaning of `$92/$93/$9A`, the exact encoding of `$030B-$030E` HUD digits,
+  timer units for `$0306/$0307`, and `$03C1/$03C3/$03C4` health/KO candidates
+  are partially HYPOTHESIS/UNKNOWN.
+- Dynamic background nametable writes (1,028 change frames; e.g. 2035
+  `$2243..$2346`) are counted and sampled but not mapped to a specific
+  animation/script or reproduced as a per-frame tilemap stream.
+- The 300-cell sprite atlas covers this Glass Joe no-rematch timeline only;
+  other opponents/rounds/rematches and any 8x16 screen require new captures.
+- Audio is intentionally outside this capture (`traceApu=false`); see audio
+  tooling.
+- `MD/README.md` index entry / link-check update for
+  `MD/game/PUNCHOUT_GAMEPLAY_TRACES.md` was left to the parent task because the
+  task's write allowlist covers only this data-format doc and the new gameplay
+  trace doc.
+
 ## Appendix A — Verified measurement commands (static only)
 
 - Fixed disassembly coverage/JSON: `punchout-assets/disasm/fixed-bank.json`
