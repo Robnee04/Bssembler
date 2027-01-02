@@ -45,6 +45,10 @@ const SUITES = [
   { name: 'Punch-Out reference PPU/MMC2', script: 'tests/punchout-refppu-test.mjs' },
   { name: 'Punch-Out APU trace', script: 'tests/punchout-apu-trace-test.mjs' },
   { name: 'Punch-Out reference NES', script: 'tests/punchout-refnes-test.mjs' },
+  { name: 'Punch-Out scenarios', script: 'tests/punchout-scenario-test.mjs' },
+  { name: 'Punch-Out state dump', script: 'tests/punchout-state-dump-test.mjs' },
+  { name: 'Punch-Out audio format', script: 'tests/punchout-audio-format-test.mjs' },
+  { name: 'Punch-Out title prototype', script: 'tests/punchout-title-prototype-test.mjs' },
   { name: 'Test Lab', script: 'testLab/test-core.js' },
   { name: 'Editor intelligence', script: 'tests/editor-intelligence-test.js' },
 ];

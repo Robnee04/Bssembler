@@ -1,15 +1,21 @@
 # Punch-Out!! NES -> Bssembler — Implementation Plan
 
-Status: **Stages 0-1 tooling + Stage 2 reference harness implemented
-(2027-01-02); no game port or Bssembler engine changes yet.** Stage 1's
-extraction toolkit, bank audit, CHR sheets, disassembler, string/pointer scan,
-and initial static data-format doc are complete. The Stage 2 reference NES
-harness now boots the ROM deterministically to the title screen (provisional,
-uncalibrated captures); Glass Joe/opponent scenario traces and calibration
-remain. Stage 3 synthetic `TEXPOLY` benchmark holds 60 FPS (real-art prototype
-and Path A/B decision remain). This document fixes the source baseline,
-conventions, stage order, deliverables, and exit gates for porting *Mike
-Tyson's Punch-Out!!* (NES, Rev 1) to Bssembler/Bscript.
+Status: **Stages 0-2 tooling/reference harness + Stage 3 title-screen
+prototype implemented (2027-01-02); no game port or Bssembler engine changes
+yet.** Stage 1's extraction toolkit, bank audit, CHR sheets, disassembler,
+string/pointer scan, and data-format doc are complete, with Stage 2 dynamic
+extraction covering boot/fade timing, OAM/palettes, scene/opponent tables,
+text encoding, nametable/scroll, MMC2 latches, and the complete audio format
+(DMC samples, bank-6 boot DAC, bank 8/15 music/SFX tables). The Stage 2
+reference harness now has scripted boot/title/menu/Glass Joe traces (first
+player punch and Joe's first attack through Little Mac's hit reaction) with
+locked provisional harness-v1 goldens. Stage 3 real-art title-screen prototype
+renders the captured NES title through existing `TEXPOLY` opcodes with 0 pixel
+mismatches at 60 FPS. External calibration against a trusted NES emulator,
+Glass Joe real-art gameplay scene, and the Path A/B engine decision remain.
+This document fixes the source baseline, conventions, stage order, deliverables,
+and exit gates for porting *Mike Tyson's Punch-Out!!* (NES, Rev 1) to
+Bssembler/Bscript.
 
 Source ROM:
 `J:/thesloppening/Mike tyson punchout/Mike Tyson's Punch-Out!! (Japan, USA) (En) (Rev 1).nes`
@@ -25,9 +31,9 @@ Related prior-project examples for structure and verification conventions:
 ## Progress checklist
 
 - [x] Stage 0 — Source audit, scope, conventions, and staged plan (this document)
-- [ ] Stage 1 — ROM analysis toolkit and static asset extraction (toolkit, bank audit, CHR sheets/manifest, disasm, scan, deterministic `extract-punchout.mjs` + 71-file manifest, initial `PUNCHOUT_DATA_FORMAT.md` complete; dynamic scene/sprite/palette/audio format extraction continues with Stage 2 traces)
-- [ ] Stage 2 — Reference NES capture harness (dynamic oracle) (CPU, PPU, MMC2, APU trace, system bus/controller/DMA, frame capture, save/load state, and 240-frame deterministic ROM boot/title capture implemented; trusted calibration, Glass Joe and opponent scenarios, behavior notes pending)
-- [ ] Stage 3 — Bssembler rendering/runtime foundation and 60 FPS decision gate (synthetic 4 bpp BG + up to 64 sprite quads probe sustains 60 FPS at scales 1/2/4; real-art Glass Joe live prototype, pixel match, and Path A/B decision pending)
+- [ ] Stage 1 — ROM analysis toolkit and static asset extraction (toolkit, bank audit, CHR sheets/manifest, disasm, scan, deterministic `extract-punchout.mjs` + 71-file manifest, `PUNCHOUT_DATA_FORMAT.md` static + Stage 2 dynamic verification, and `PUNCHOUT_AUDIO_AUDIT.md` audio format extraction complete; remaining static items: `$AED4` computed-dispatch recognizer and full `$C113`/`$BC03` script semantics)
+- [ ] Stage 2 — Reference NES capture harness (dynamic oracle) (CPU, PPU, MMC2, APU trace, system bus/controller/DMA, frame capture, save/load state, scenario runner with boot/title/menu/Glass Joe traces through first exchange, state-dump/dynamic-table tools, audio extractor, and calibration comparator implemented; trusted external calibration, remaining opponent scenarios/signature mechanics, and gameplay script traces pending)
+- [ ] Stage 3 — Bssembler rendering/runtime foundation and 60 FPS decision gate (synthetic 4 bpp BG + up to 64 sprite quads probe sustains 60 FPS at scales 1/2/4; real-art title-screen `TEXPOLY` prototype renders 0 pixel mismatches at 60 FPS; real-art Glass Joe arena/fight live prototype, pixel match, dynamic effects, and Path A/B decision pending)
 - [ ] Stage 4 — Production asset importer and static screen renderer
 - [ ] Stage 5 — First playable vertical slice: complete Glass Joe bout
 - [ ] Stage 6 — General fight framework and all 14 bouts / 11 unique opponents
@@ -42,21 +48,38 @@ Related prior-project examples for structure and verification conventions:
 - **Stage 1 tooling** under `tools/punchout/`: `rom.mjs` (frozen identity/MMC2 map),
   `palette.mjs` (64-entry 2C02 NTSC palette), `rom-info.mjs`, `disasm6502.mjs` /
   `disasm-cli.mjs`, `png.mjs`, `chr.mjs` / `extract-chr.mjs`, `rom-scan.mjs`,
-  `extract-punchout.mjs`; 9 standalone tests under `tests/punchout-*.mjs` are
+  `extract-punchout.mjs`; Stage 2 additions `state-dump.mjs`, `dynamic-tables.mjs`,
+  `audio-format.mjs`, `title-prototype.mjs`, `refnes/scenario.mjs`, and
+  `refnes/calibrate.mjs`. 13 standalone tests under `tests/punchout-*.mjs` are
   registered in `tools/run-all-tests.js`.
 - **Extraction**: `node tools/punchout/extract-punchout.mjs` regenerates 71
   outputs + `punchout-assets/manifest.json` byte-identically (CHR 32 banks /
   8,192 slots / 7,292 unique tiles; fixed disassembly 6,123 instructions, 786
   labels, 1,425 xrefs). All generated under git-ignored `punchout-assets/`.
 - **Stage 2 reference harness** under `tools/punchout/refnes/`: `cpu6502.mjs`,
-  `mmc2.mjs`, `ppu2c02.mjs`, `apu-trace.mjs`, `nes.mjs`, `capture.mjs`.
-  `node tools/punchout/refnes/capture.mjs --frames 240` boots to the title
-  screen at frame 208 (provisional gated by calibration; APU trace has 50,545
-  events for 240 frames).
-- **Docs**: [PUNCHOUT_DATA_FORMAT.md](PUNCHOUT_DATA_FORMAT.md) (static analysis
-  + verified/hypothesis labels), [PUNCHOUT_RENDER_AUDIT.md](PUNCHOUT_RENDER_AUDIT.md)
-  (Stage 3 pre-work measurements), [PUNCHOUT_AUDIO_AUDIT.md](PUNCHOUT_AUDIO_AUDIT.md)
-  (Stage 8 input).
+  `mmc2.mjs`, `ppu2c02.mjs`, `apu-trace.mjs`, `nes.mjs`, `capture.mjs`,
+  `scenario.mjs`, `calibrate.mjs`. Deterministic scenario goldens cover
+  boot/title (opening card frame 208, title screen frame 642), menu flow
+  (title Start transition 780, ring quote 790, Glass Joe profile 945, arena
+  intro 1174), and Glass Joe through player punch and Joe's first attack
+  (round start 2034, punch 2066, first attack 3004/3048, Little Mac hit 3069).
+  `state-dump.mjs` + `dynamic-tables.mjs` verify boot/fade timing, OAM/palette
+  sources, scene/opponent records, font/text encoding, nametable queue, and
+  MMC2 latch behavior. `audio-format.mjs` decodes 8 DMC entries, the bank-6
+  boot DAC player (50,177 matched `$4011` writes), bank 8/15 music/SFX tables
+  and 32-cue catalog, and 240-frame APU trace timing. Goldens remain
+  provisional pending external calibration.
+- **Stage 3 prototype**: `tools/punchout/title-prototype.mjs` extracts the real
+  title state and renders it in live Bssembler with 2 `TEXPOLY` calls
+  (54 quads / 108 triangles): 0 pixel mismatches across 256x240, bottom 16 rows
+  black, 60 FPS, 260 headless checks. Synthetic benchmark holds 60 FPS across
+  7 load tiers x scales 1/2/4. Glass Joe real-art scene and Path A/B gate open.
+- **Docs**: [PUNCHOUT_DATA_FORMAT.md](PUNCHOUT_DATA_FORMAT.md) (static + dynamic
+  verified notes), [PUNCHOUT_SCENARIO_TRACES.md](PUNCHOUT_SCENARIO_TRACES.md)
+  (Stage 2 scenario inputs/goldens/calibration), [PUNCHOUT_RENDER_AUDIT.md](PUNCHOUT_RENDER_AUDIT.md)
+  (Stage 3 pre-work measurements), [PUNCHOUT_STAGE3_TITLE_PROTOTYPE.md](PUNCHOUT_STAGE3_TITLE_PROTOTYPE.md)
+  (real-art title prototype), and [PUNCHOUT_AUDIO_AUDIT.md](PUNCHOUT_AUDIO_AUDIT.md)
+  (Stage 8 input + audio format extraction).
 
 Stage order is dependency order, not a calendar estimate. A stage does not
 start until the previous stage's exit gate is green, unless a stage is
@@ -576,14 +599,18 @@ Exit gate:
 ## 6. Immediate next step
 
 1. Confirm Stage 0 display/palette/input/60 FPS defaults remain frozen.
-2. Finish **Stage 2**: calibrate the reference harness against trusted NES
-   captures/screenshots (or a known-good emulator comparison), lock golden
-   hashes, add scripted boot/menu/Glass Joe fight scenarios and per-opponent
-   signature-mechanic captures, and record behavior constants in
-   `PUNCHOUT_DATA_FORMAT.md`.
-3. Start **Stage 3** real-art prototype: extract Glass Joe arena/background and
-   composed sprite frames from Stage 2 captures, render them in live Chrome via
-   `TEXPOLY`, verify pixel match, decide Path A vs Path B, and freeze ROM/RAM
-   layout before Stage 4.
+2. Close **Stage 2 calibration**: supply a trusted NES reference capture (e.g.
+   a 256x240 screenshot from a known-good emulator) and run
+   `tools/punchout/refnes/calibrate.mjs` against the scenario frames, then
+   lock confirmed goldens. Add remaining per-opponent scenario/signature
+   captures and gameplay script traces (`$C890`/`$D3FE`, `$C0xx`, split-scroll,
+   full `$BC03/$C1xx` script semantics) as those stages need them.
+3. Complete **Stage 3** real-art Glass Joe arena/fight prototype: reuse the
+   reusable NES PPU-state -> BSROM exporter from the title prototype, add
+   scroll/nametable/sprite-0 split, dynamic sprite/animation composition,
+   HUD updates, behind-BG priority strategy if needed, and a full 60 Hz
+   gameplay-budget measurement; verify pixel match against Stage 2 Glass Joe
+   frames and decide **Path A** (existing `TEXPOLY`/2D opcodes) vs **Path B**
+   (engine additions). Freeze ROM/RAM layout before Stage 4.
 
 No Bssembler engine or game port code has been changed yet.
