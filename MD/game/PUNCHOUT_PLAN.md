@@ -1,20 +1,22 @@
 # Punch-Out!! NES -> Bssembler — Implementation Plan
 
-Status: **Stages 0-3 complete (2027-01-02); Stage 3 gate closed with Path A
-(existing opcodes); no Bssembler engine changes and no game port code yet.**
-Stage 1's extraction toolkit, disassembler, static/dynamic data-format docs,
-audio format extraction, and `$AED4` dispatch recovery are complete. The Stage
-2 reference harness has scripted boot/title/menu/Glass Joe traces through the
-KO/loss screen (frames 2034-5400) with locked provisional harness-v1 goldens
-and a dynamic trace catalog; trusted external calibration and remaining
-opponent scenarios stay tracked as Stage 2 follow-ups. Stage 3 proves
-pixel-exact real-art title, static Glass Joe frames, and full dynamic Glass
-Joe playback (3367 contiguous frames, 31 live checkpoints, 0 mismatches) at
-60 FPS using existing `TEXPOLY`/ROM/RAM opcodes, with frozen ROM/RAM budgets.
-Stage 4 (production importer and static screen renderer) is next. This
-document fixes the source baseline, conventions, stage order, deliverables,
-and exit gates for porting *Mike Tyson's Punch-Out!!* (NES, Rev 1) to
-Bssembler/Bscript.
+Status: **Stages 0-4 complete (2027-01-02); Path A (existing opcodes), no
+Bssembler engine changes and no game port code yet.** Stage 1's extraction
+toolkit, disassembler, static/dynamic data-format docs, audio format
+extraction, and `$AED4` dispatch recovery are complete. The Stage 2 reference
+harness has scripted boot/title/menu/Glass Joe traces through the KO/loss
+screen (frames 2034-5400) with locked provisional harness-v1 goldens and a
+dynamic trace catalog; trusted external calibration and remaining opponent
+scenarios stay tracked as Stage 2 follow-ups. Stage 3 proves pixel-exact
+real-art title, static Glass Joe frames, and full dynamic Glass Joe playback
+(3367 contiguous frames, 31 live checkpoints, 0 mismatches) at 60 FPS using
+existing `TEXPOLY`/ROM/RAM opcodes, with frozen ROM/RAM budgets. Stage 4 adds
+the deterministic production importer (`punchout.bsrom`: 68 banks = frozen
+Glass Joe 0-46 + seven static screens 47-67), all seven static screens
+pixel-exact live at 60+ FPS, and a 1409-check headless import test. Stage 5
+(playable Glass Joe bout) is next. This document fixes the source baseline,
+conventions, stage order, deliverables, and exit gates for porting *Mike
+Tyson's Punch-Out!!* (NES, Rev 1) to Bssembler/Bscript.
 
 Source ROM:
 `J:/thesloppening/Mike tyson punchout/Mike Tyson's Punch-Out!! (Japan, USA) (En) (Rev 1).nes`
@@ -33,7 +35,7 @@ Related prior-project examples for structure and verification conventions:
 - [x] Stage 1 — ROM analysis toolkit and static asset extraction (toolkit, bank audit, CHR sheets/manifest, disasm, deterministic `extract-punchout.mjs` + 71-file manifest, static+dynamic `PUNCHOUT_DATA_FORMAT.md`, audio format extraction, `$AED4` dispatch recovery closing the disasm conflict/coverage gap, and Glass Joe gameplay trace catalog complete; deeper `$C113`/`$BC03` script opcode details remain as implementation needs arise)
 - [ ] Stage 2 — Reference NES capture harness (dynamic oracle) (CPU, PPU, MMC2, APU trace, system bus/controller/DMA, frame capture, save/load state, scenario runner with boot/title/menu/Glass Joe traces through first exchange and KO/loss, state-dump/dynamic-table tools, audio extractor, gameplay trace catalog, and calibration comparator implemented; trusted external calibration, remaining opponent scenarios/signature mechanics, and full win-path Glass Joe trace pending)
 - [x] Stage 3 — Bssembler rendering/runtime foundation and 60 FPS decision gate (synthetic benchmark, real-art title, static Glass Joe frame 2100/2066, and full dynamic Glass Joe 2034-5400 playback all pixel-exact live; 31/31 checkpoints, 0 mismatches, 60 FPS with ~15 ms headroom, 47 ROM banks/36.8 KB RAM; **Path A selected** — no engine changes; ROM/RAM layout frozen)
-- [ ] Stage 4 — Production asset importer and static screen renderer
+- [x] Stage 4 — Production asset importer and static screen renderer (`tools/punchout/static-screens.mjs` + `import-punchout.mjs`: deterministic 68-bank `punchout.bsrom` + manifest with frozen Glass Joe banks 0-46 byte-identical to Stage 3 and seven static screens on banks 47-67; title, opening card, ring quote, profile card, arena intro, fight arena/HUD, loss screen all offline 0 mismatch and live pixel-exact at 60+ FPS; package determinism, 1409-check headless test, CLI + live verification)
 - [ ] Stage 5 — First playable vertical slice: complete Glass Joe bout
 - [ ] Stage 6 — General fight framework and all 14 bouts / 11 unique opponents
 - [ ] Stage 7 — Full game flow, menus, attract/demo, ending
@@ -50,9 +52,10 @@ Related prior-project examples for structure and verification conventions:
   `extract-punchout.mjs`, `dispatch-recovery.mjs`; dynamic/format tools
   `state-dump.mjs`, `dynamic-tables.mjs`, `audio-format.mjs`,
   `gameplay-capture.mjs`; prototype tools `render-bench.mjs`,
-  `title-prototype.mjs`, `glass-joe-prototype.mjs`, `glass-joe-dynamic.mjs`;
+  `title-prototype.mjs`, `glass-joe-prototype.mjs`, `glass-joe-dynamic.mjs`,
+  `static-screens.mjs`, `import-punchout.mjs`;
   reference harness `refnes/{cpu6502,mmc2,ppu2c02,apu-trace,nes,capture,scenario,calibrate}.mjs`.
-  17 standalone tests under `tests/punchout-*.mjs` are registered in
+  18 standalone tests under `tests/punchout-*.mjs` are registered in
   `tools/run-all-tests.js`.
 - **Extraction**: `node tools/punchout/extract-punchout.mjs` regenerates 71
   outputs + `punchout-assets/manifest.json` byte-identically (CHR 32 banks /
@@ -82,6 +85,19 @@ Related prior-project examples for structure and verification conventions:
   (~1.6-1.7 ms/frame task, ~1.1 ms script, ~15 ms headroom), 47/256 ROM banks
   (1.9 MB footprint), 36.8 KB RAM (`RAMH16(1152)`), binary 1,154 B. Frozen
   layout documented in [PUNCHOUT_STAGE3_GATE.md](PUNCHOUT_STAGE3_GATE.md).
+- **Stage 4 importer + static screens**: `tools/punchout/import-punchout.mjs`
+  builds deterministic `punchout.bsrom` (68/256 banks, footprint 2,501,952 B,
+  declared 1,990,845 B, SHA-256 `494540e0c95c32c888896bacca34dc51d38fab0c7530300383ea11a6fa2ddde9`)
+  with frozen Glass Joe banks 0-46 byte-identical to Stage 3 and seven static
+  screens on banks 47-67 (opening_card 47-49, title 50-52, ring_quote 53-55,
+  profile_card 56-58, arena_intro 59-61, fight_arena 62-64, loss_screen
+  65-67). `static-screens.mjs` bakes each scenario frame into palette-slot
+  4bpp BG/sprite atlases + base + vertex data with generated Bscript;
+  software decode/asset reconstruction 0 mismatches and live Chrome 7/7
+  pixel-exact (0 mismatch, bottom rows black, deterministic repeats, 65-68
+  FPS, 0 console errors/dialogs), plus dynamic spot checks on combined ROM.
+  Headless `tests/punchout-import-test.mjs` passes 1409 checks (~53 s).
+  Details in [PUNCHOUT_STAGE4_IMPORTER.md](PUNCHOUT_STAGE4_IMPORTER.md).
 - **Docs**: [PUNCHOUT_DATA_FORMAT.md](PUNCHOUT_DATA_FORMAT.md),
   [PUNCHOUT_SCENARIO_TRACES.md](PUNCHOUT_SCENARIO_TRACES.md),
   [PUNCHOUT_GAMEPLAY_TRACES.md](PUNCHOUT_GAMEPLAY_TRACES.md),
@@ -89,7 +105,8 @@ Related prior-project examples for structure and verification conventions:
   [PUNCHOUT_RENDER_AUDIT.md](PUNCHOUT_RENDER_AUDIT.md),
   [PUNCHOUT_STAGE3_TITLE_PROTOTYPE.md](PUNCHOUT_STAGE3_TITLE_PROTOTYPE.md),
   [PUNCHOUT_STAGE3_GLASS_JOE_PROTOTYPE.md](PUNCHOUT_STAGE3_GLASS_JOE_PROTOTYPE.md),
-  [PUNCHOUT_STAGE3_GATE.md](PUNCHOUT_STAGE3_GATE.md), and
+  [PUNCHOUT_STAGE3_GATE.md](PUNCHOUT_STAGE3_GATE.md),
+  [PUNCHOUT_STAGE4_IMPORTER.md](PUNCHOUT_STAGE4_IMPORTER.md), and
   [PUNCHOUT_AUDIO_AUDIT.md](PUNCHOUT_AUDIO_AUDIT.md).
 
 Stage order is dependency order, not a calendar estimate. A stage does not
@@ -614,19 +631,18 @@ Exit gate:
    `tools/punchout/refnes/calibrate.mjs` against the scenario frames and lock
    confirmed goldens; add remaining opponent scenarios/signature mechanics as
    Stages 5-6 need them.
-2. Start **Stage 4**: implement `tools/punchout/import-punchout.mjs` to build
-   the deterministic `punchout.bsrom` + manifest from extracted assets using
-   the frozen Path A layout in `PUNCHOUT_STAGE3_GATE.md` (per-palette 4bpp
-   cell atlases, palette-state blocks, vertex buffer templates, patch tables,
-   sprite draw states, descriptor tables, ROM bank allocation, `RAMH16`
-   layout). Add static-screen renderers for title, menu/circuit/profile cards,
-   HUD and static arenas (title + Glass Joe frames already pixel-matched; add
-   menu/profile/intro/loss screens and deterministic manifest tests + live
-   pixel comparison against Stage 2 reference PNGs).
-3. After Stage 4 static screens are green, begin **Stage 5** (first playable
-   Glass Joe bout): real controller input (`BTN`), game state/AI/timing tables
-   from the gameplay traces, hit/stamina/knockdown/KO flow, HUD clock/score,
+2. Stage 4 is complete: `import-punchout.mjs` emits the deterministic 68-bank
+   `punchout.bsrom` + manifest (frozen Glass Joe banks 0-46 + seven static
+   screens 47-67) and verified all static screens live (see
+   [PUNCHOUT_STAGE4_IMPORTER.md](PUNCHOUT_STAGE4_IMPORTER.md)). Keep
+   `--assets-only` / `tests/punchout-import-test.mjs` green in Stage 5.
+3. Begin **Stage 5** (first playable Glass Joe bout): replace descriptor
+   replay with the real 60 Hz runtime — controller input (`BTN`), Mac/Joe
+   state machines, hit/stamina/knockdown/KO flow, Glass Joe AI/timing tables
+   from the gameplay traces, HUD clock/score, KO/loss/rematch transitions,
    audio scheduler hookup, and replay verification against Stage 2 traces.
+   Start with Stage 5a minimal playable core (real input polling, movement,
+   punch/dodge/block, Joe attacks, health/stamina, timer, KO/win/loss).
 
 No Bssembler engine or game port code has been changed yet (Path A requires
 no engine additions).
